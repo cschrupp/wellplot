@@ -1,5 +1,11 @@
 # Agent / Code-Mode Current Active Baseline
 
+**Reasoning diagnostic closed:** all twelve first responses typed-valid;
+both S2 conditions lost the dependent objective despite correct ordering;
+S3 ON omitted unit and presentation constraints. Keep thinking disabled.
+See the [SOL adjudication and proposed S06 implementation sequence](architecture/WELLPLOT_V2_S06_REASONING_RECONCILIATION.md).
+Integrated S04/S05 remain blocked; no lifecycle change is authorized.
+
 ```yaml
 baseline: agent-code-mode-current-baseline
 effective_from: 13fd5384059da9649df0958527592ec24f1ae2e9
