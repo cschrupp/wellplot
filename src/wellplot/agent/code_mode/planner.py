@@ -46,7 +46,7 @@ from .obligations import (
     ScopeBindingStatus,
     ScopeDeclaration,
     compile_request_contract,
-    is_c2_request,
+    is_dependency_bearing_request,
     verify_anchor_coverage,
 )
 
@@ -1309,7 +1309,7 @@ class SemanticPlanner:
                 or request != _h1_case["request"]
                 or compilation.status.value != _h1_case["compiler_status"]
                 or compilation.requirements.dependencies
-                or is_c2_request(request)
+                or is_dependency_bearing_request(request)
                 or temperature != 0
                 or max_output_tokens != 4096
             ):
@@ -1331,7 +1331,7 @@ class SemanticPlanner:
                 "The authoritative request could not be compiled consistently.",
             )
 
-        if compilation.requirements.dependencies or is_c2_request(request):
+        if compilation.requirements.dependencies or is_dependency_bearing_request(request):
             raise PlannerSemanticFailure(
                 "dependency_execution_not_authorized",
                 "Compound request execution is not authorized.",
@@ -1656,7 +1656,9 @@ def _attach_compiled_requirements(
     request: str | None = None,
 ) -> SemanticPlan:
     """Bind already compiled request facts to plan tasks without reparsing text."""
-    if compilation.requirements.dependencies or (request is not None and is_c2_request(request)):
+    if compilation.requirements.dependencies or (
+        request is not None and is_dependency_bearing_request(request)
+    ):
         if request is None:
             raise ValueError("C2 attachment requires original request custody.")
         if compilation.status is not RequestCompilationStatus.EXTRACTION_COMPLETE:

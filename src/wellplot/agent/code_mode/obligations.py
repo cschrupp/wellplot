@@ -112,6 +112,7 @@ FieldName = Literal[
     "scale_minimum",
     "scale_maximum",
     "channel",
+    "other_binding",
     "label",
     "source",
     "color",
@@ -312,7 +313,7 @@ class RequestDependency(BaseModel):
     request_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
     predecessor_requirement_id: str = Field(min_length=1)
     dependent_requirement_id: str = Field(min_length=1)
-    relation: Literal["FILL_TARGET_SATISFIED_BY"]
+    relation: Literal["FILL_TARGET_SATISFIED_BY", "FILL_BETWEEN_CURVES_AFTER_BINDING"]
     provenance: tuple[RequirementProvenance, ...] = Field(min_length=2, max_length=2)
 
 
@@ -933,6 +934,30 @@ def extract_supported_anchors(request: str) -> tuple[SupportedAnchor, ...]:
     """Return the independent, bounded anchor inventory used for coverage."""
     data = request.encode("utf-8")
     anchors: list[SupportedAnchor] = []
+    between_curves = _BETWEEN_CURVES_REQUEST_RE.fullmatch(request)
+    if between_curves is not None:
+        spans = (
+            ("target", "target", None, *between_curves.span("track")),
+            ("channel", "explicit", None, *between_curves.span("channel")),
+            ("channel", "preservation", None, *between_curves.span("preserved")),
+            ("target", "explicit", None, *between_curves.span("target")),
+            ("other_binding", "explicit", None, *between_curves.span("other")),
+            ("kind", "explicit", "fill_geometry", *between_curves.span("geometry")),
+            ("color", "explicit", None, *between_curves.span("color")),
+        )
+        return tuple(
+            SupportedAnchor(
+                text=request[start:end],
+                start_byte=_byte_offset(request, start),
+                end_byte=_byte_offset(request, end),
+                field=field,
+                kind=kind,
+                family=family,
+            )
+            for field, kind, family, start, end in spans
+        )
+    if _is_between_curves_candidate(request):
+        raise ValueError("Unsupported dependent between-curves request form.")
     joint = _C2_REQUEST_RE.fullmatch(request)
     if joint is not None:
         plot_start = joint.end("section_prefix") if joint["section_prefix"] else 0
@@ -1146,6 +1171,11 @@ def extract_supported_obligations(request: str) -> tuple[RequestObligation, ...]
     if not isinstance(request, str) or not request.strip():
         raise ValueError("Authoritative request must be non-empty.")
     _, request_sha256 = _request_identity(request)
+    between_curves = _BETWEEN_CURVES_REQUEST_RE.fullmatch(request)
+    if between_curves is not None:
+        return _between_curves_requirement_set(request, between_curves, request_sha256).requirements
+    if _is_between_curves_candidate(request):
+        raise ValueError("Unsupported dependent between-curves request form.")
     # These complete clauses cannot authorize a subset of a more complex request.
     shorthand = _SCALAR_TRACK_SHORTHAND_RE.fullmatch(request)
     if shorthand is not None:
@@ -1993,6 +2023,21 @@ def compile_request_contract(request: str) -> RequestCompilationResult:
     if not isinstance(request, str) or not request.strip():
         raise ValueError("Authoritative request must be non-empty.")
     _, request_sha256 = _request_identity(request)
+    between_curves = _BETWEEN_CURVES_REQUEST_RE.fullmatch(request)
+    if between_curves is not None or _is_between_curves_candidate(request):
+        if between_curves is not None:
+            try:
+                return _compile_between_curves_request(request, between_curves, request_sha256)
+            except ValueError:
+                pass
+        return RequestCompilationResult(
+            requirements=CanonicalRequirementSet(
+                request_sha256=request_sha256,
+                language_version="wellplot-request-v1",
+            ),
+            status=RequestCompilationStatus.COVERAGE_FAILURE,
+            diagnostic_codes=("dependent_between_curves_coverage_failure",),
+        )
     joint = _C2_REQUEST_RE.fullmatch(request)
     if joint is not None or is_c2_request(request):
         if joint is not None and joint["channel"] == joint["fill_channel"]:
@@ -2119,6 +2164,7 @@ def _has_unsupported_curve_creation_or_baseline_fill(request: str) -> bool:
     return bool(
         _CURVE_CREATION_START_RE.match(request)
         or _BASELINE_FILL_REQUEST_RE.search(instruction_text)
+        or _is_between_curves_candidate(request)
     )
 
 
@@ -2179,6 +2225,12 @@ def verify_obligation_spans(request: str, obligations: tuple[RequestObligation, 
             if obligation.owner_kind is OwnerKind.FILL and obligation.field == "kind":
                 if obligation.value == "baseline_split" and _EXPLICIT_BASELINE_SPLIT_RE.fullmatch(
                     span.decode("utf-8")
+                ):
+                    continue
+                if obligation.value == "between_curves" and re.fullmatch(
+                    r"(?i:between)\s+[A-Z][A-Z0-9_]{1,11}\s+"
+                    r"(?i:and)\s+[A-Z][A-Z0-9_]{1,11}",
+                    span.decode("utf-8"),
                 ):
                     continue
                 raise ValueError("Fill geometry is not present in its request span.")
@@ -2264,6 +2316,8 @@ def verify_anchor_coverage(
     has_dependencies = isinstance(obligations, CanonicalRequirementSet) and bool(
         obligations.dependencies
     )
+    if not has_dependencies and _is_between_curves_candidate(request):
+        raise ValueError("Between-curves dependency custody is missing.")
     if not has_dependencies and _has_unsupported_curve_creation_or_baseline_fill(request):
         raise ValueError("Canonical requirement set lacks supported request coverage.")
     if isinstance(obligations, CanonicalRequirementSet):
@@ -2275,7 +2329,7 @@ def verify_anchor_coverage(
             _verify_request_dependencies(request, obligations)
             fresh = extract_supported_anchors(request)
             if anchors is not None and anchors != fresh:
-                raise ValueError("C2 anchor custody differs from the original request.")
+                raise ValueError("Dependency anchor custody differs from the original request.")
             anchors = fresh
         obligations = obligations.requirements
     anchors = anchors if anchors is not None else extract_supported_anchors(request)
@@ -2300,6 +2354,20 @@ _C2_REQUEST_RE = re.compile(
     r"\s+(?i:fill at baseline)\s+(?P<baseline>[+-]?\d{1,12}(?:\.\d{1,12})?)\.)\s*"
 )
 
+_BETWEEN_CURVES_REQUEST_RE = re.compile(
+    r"\s*(?P<add_clause>(?i:add)\s+(?P<channel>[A-Z][A-Z0-9_]{1,11})\s+"
+    r"(?i:to the existing)\s+(?P<track>[A-Z][A-Za-z0-9 _-]{1,48}?)\s+"
+    r"(?i:track)\.)\s*"
+    r"(?P<sequence>(?i:After)\s+(?P<verified_channel>[A-Z][A-Z0-9_]{1,11})\s+"
+    r"(?i:is verified there with)\s+(?P<verified_other>[A-Z][A-Z0-9_]{1,11}),\s*)"
+    r"(?P<fill_clause>(?i:shade)\s+(?P<color>[A-Za-z][A-Za-z0-9_-]*)\s+"
+    r"(?P<geometry>(?i:between)\s+(?P<target>[A-Z][A-Z0-9_]{1,11})\s+"
+    r"(?i:and)\s+(?P<other>[A-Z][A-Z0-9_]{1,11}))\.)\s*"
+    r"(?P<preservation_clause>(?i:Preserve)\s+"
+    r"(?P<preserved>[A-Z][A-Z0-9_]{1,11})\s+"
+    r"(?i:and do not add a fill before both curves are present on the same track)\.\s*)"
+)
+
 
 def is_c2_request(request: str) -> bool:
     """Recognize only the bounded compound family, including rejected forms."""
@@ -2316,6 +2384,11 @@ def is_c2_request(request: str) -> bool:
             if _BASELINE_FILL_REQUEST_RE.search(without_plot):
                 return True
     return False
+
+
+def is_dependency_bearing_request(request: str) -> bool:
+    """Identify bounded dependency requests that must remain pre-generation blocked."""
+    return is_c2_request(request) or _is_between_curves_candidate(request)
 
 
 def _c2_scope(request: str, match: re.Match[str], digest: str) -> ScopeDeclaration:
@@ -2427,11 +2500,185 @@ def _compile_c2_request(
     )
 
 
+def _is_between_curves_candidate(request: str) -> bool:
+    """Recognize only the compound family whose incomplete variants must fail closed."""
+    text = _QUOTED_REQUEST_LITERAL_RE.sub(lambda match: " " * len(match[0]), request)
+    return all(
+        re.search(pattern, text, re.IGNORECASE) is not None
+        for pattern in (
+            r"\badd\s+[A-Z][A-Z0-9_]{1,11}\s+to\s+the\s+existing\b"
+            r"[^.!?;\n]*\btrack\b",
+            r"\bafter\b[^.!?;\n]*\bthere\s+with\b",
+            r"\bshade\b[^.!?;\n]*\bbetween\b",
+            r"\bdo\s+not\s+add\s+a\s+fill\b",
+        )
+    )
+
+
+def _between_curves_requirement_set(
+    request: str,
+    match: re.Match[str],
+    digest: str,
+) -> CanonicalRequirementSet:
+    """Build facts for the one bounded prerequisite plus between-curves form."""
+    channel = match["channel"]
+    target = match["target"]
+    other = match["other"]
+    track = match["track"].strip()
+    if (
+        channel != match["verified_channel"]
+        or channel != target
+        or other != match["verified_other"]
+        or other != match["preserved"]
+        or channel == other
+    ):
+        raise ValueError("Dependent fill endpoints do not match the request clauses.")
+    scope = ScopeDeclaration(
+        declaration_id="scope.existing.request.1",
+        kind="EXISTING_SECTION",
+        selector_text=None,
+        origin="HOST_CONTEXT",
+    )
+
+    specifications = (
+        (
+            "track",
+            ObligationKind.TARGET_REFERENCE,
+            OwnerKind.TRACK,
+            track,
+            "target",
+            track,
+        ),
+        (
+            "channel",
+            ObligationKind.EXPLICIT_FIELD,
+            OwnerKind.BINDING,
+            track,
+            "channel",
+            channel,
+        ),
+        (
+            "preserved",
+            ObligationKind.PRESERVATION,
+            OwnerKind.BINDING,
+            track,
+            "channel",
+            other,
+        ),
+        (
+            "target",
+            ObligationKind.TARGET_REFERENCE,
+            OwnerKind.FILL,
+            "request.fill.1",
+            "target",
+            target,
+        ),
+        (
+            "other",
+            ObligationKind.TARGET_REFERENCE,
+            OwnerKind.FILL,
+            "request.fill.1",
+            "other_binding",
+            other,
+        ),
+        (
+            "geometry",
+            ObligationKind.EXPLICIT_FIELD,
+            OwnerKind.FILL,
+            "request.fill.1",
+            "kind",
+            "between_curves",
+        ),
+        (
+            "color",
+            ObligationKind.EXPLICIT_FIELD,
+            OwnerKind.FILL,
+            "request.fill.1",
+            "color",
+            match["color"].casefold(),
+        ),
+    )
+    facts = tuple(
+        _make_obligation(
+            request=request,
+            request_sha256=digest,
+            match=_re_span_match(request, *match.span(group)),
+            kind=kind,
+            owner_kind=owner_kind,
+            owner_ref=owner_ref,
+            field=field,
+            value=value,
+        ).model_copy(update={"scope_key": scope.declaration_id})
+        for group, kind, owner_kind, owner_ref, field, value in specifications
+    )
+    by_field = {item.field: item for item in facts if item.owner_kind is OwnerKind.FILL}
+    data = request.encode("utf-8")
+    dependency_provenance = tuple(
+        RequirementProvenance(
+            request_sha256=digest,
+            start_byte=start,
+            end_byte=end,
+            span_sha256=hashlib.sha256(data[start:end]).hexdigest(),
+        )
+        for group in ("sequence", "fill_clause")
+        for start, end in [tuple(_byte_offset(request, offset) for offset in match.span(group))]
+    )
+    return CanonicalRequirementSet(
+        request_sha256=digest,
+        language_version="wellplot-request-v1",
+        requirements=facts,
+        scopes=ScopeDeclarationSet(scopes=(scope,)),
+        dependencies=(
+            RequestDependency(
+                request_sha256=digest,
+                predecessor_requirement_id=next(
+                    item.requirement_id
+                    for item in facts
+                    if item.owner_kind is OwnerKind.BINDING and item.field == "channel"
+                ),
+                dependent_requirement_id=by_field["target"].requirement_id,
+                relation="FILL_BETWEEN_CURVES_AFTER_BINDING",
+                provenance=dependency_provenance,
+            ),
+        ),
+    )
+
+
+def _compile_between_curves_request(
+    request: str,
+    match: re.Match[str],
+    digest: str,
+) -> RequestCompilationResult:
+    """Compile and independently verify a bounded two-outcome objective."""
+    requirements = _between_curves_requirement_set(request, match, digest)
+    verify_obligation_spans(request, requirements.requirements)
+    anchors = extract_supported_anchors(request)
+    verify_anchor_coverage(request, requirements, anchors=anchors)
+    return RequestCompilationResult(
+        requirements=requirements,
+        anchors=anchors,
+        status=RequestCompilationStatus.EXTRACTION_COMPLETE,
+    )
+
+
 def _verify_request_dependencies(
     request: str,
     requirement_set: CanonicalRequirementSet,
 ) -> None:
     """Validate a finite joint form against original bytes, not repeated names alone."""
+    if (
+        len(requirement_set.dependencies) == 1
+        and requirement_set.dependencies[0].relation == "FILL_BETWEEN_CURVES_AFTER_BINDING"
+    ):
+        match = _BETWEEN_CURVES_REQUEST_RE.fullmatch(request)
+        if match is None:
+            raise ValueError("Between-curves dependency lacks complete supported request coverage.")
+        _, digest = _request_identity(request)
+        expected = _between_curves_requirement_set(request, match, digest)
+        if requirement_set != expected:
+            raise ValueError("Between-curves requirements or dependency provenance changed.")
+        verify_obligation_spans(request, requirement_set.requirements)
+        return
     match = _C2_REQUEST_RE.fullmatch(request)
     if match is None:
         raise ValueError("Dependency lacks complete supported request coverage.")
@@ -2896,10 +3143,7 @@ def _validate_sparse_binding_context(
             if _existing_track_handle(str(item.value), section_context) == action.target.handle:
                 return
         case (OwnerKind.SOURCE, "source"):
-            if (
-                len(section_context.sources) == 1
-                and _source_handle(item.value, section_context) == section_context.sources[0].handle
-            ):
+            if _source_handle(item.value, section_context) is not None:
                 return
     raise ValueError("Sparse binding context does not satisfy the request obligation.")
 
@@ -2921,6 +3165,8 @@ def validate_section_obligations(
             if item.state is ObligationState.FORBIDDEN:
                 if item.field == "channel" and binding.channel == item.value:
                     raise ValueError(f"Forbidden channel {item.value} was emitted.")
+                continue
+            if item.kind is ObligationKind.PRESERVATION:
                 continue
             if item.owner_kind is OwnerKind.BINDING and item.field == "channel":
                 if binding.kind != "curve" or binding.channel != item.value:
@@ -3049,6 +3295,8 @@ def validate_section_obligations(
                 and any(getattr(binding, "channel", None) == item.value for binding in bindings)
             ):
                 raise ValueError(f"Forbidden channel {item.value} was emitted.")
+            continue
+        if item.kind is ObligationKind.PRESERVATION:
             continue
         if item.owner_kind in {OwnerKind.TRACK, OwnerKind.ARRAY_TRACK}:
             if object_bindings is not None:
@@ -3427,6 +3675,112 @@ def _verify_bound_report_metadata(
             raise ValueError("Unrequested sibling report metadata slot changed.")
 
 
+def _verify_between_curves_fill_obligation(
+    sections: list[dict[str, Any]],
+    obligations: tuple[RequestObligation, ...],
+    fill_facts: tuple[RequestObligation, ...],
+    operations: Sequence[object],
+) -> None:
+    """Require both exact curve endpoints and fill geometry on one request track."""
+    by_field: dict[str, RequestObligation] = {}
+    for fact in fill_facts:
+        if fact.field in by_field or fact.state is not ObligationState.SET:
+            raise ValueError("Between-curves fill facts are duplicated or unresolved.")
+        by_field[fact.field] = fact
+    required = {"target", "other_binding", "kind", "color"}
+    if not required.issubset(by_field) or by_field["kind"].value != "between_curves":
+        raise ValueError("Between-curves fill facts lack endpoints, geometry, or explicit color.")
+    if set(by_field) - {"target", "other_binding", "kind", "color", "alpha"}:
+        raise ValueError("Between-curves fill contains an unsupported requirement field.")
+    if any(
+        fact.request_sha256 != fill_facts[0].request_sha256
+        or fact.scope_key != fill_facts[0].scope_key
+        or fact.owner_ref != fill_facts[0].owner_ref
+        for fact in fill_facts
+    ):
+        raise ValueError("Between-curves fill facts do not share one request scope.")
+    if (
+        by_field["target"].kind is not ObligationKind.TARGET_REFERENCE
+        or by_field["other_binding"].kind is not ObligationKind.TARGET_REFERENCE
+    ):
+        raise ValueError("Between-curves endpoints are not request-bound references.")
+
+    target_channel = str(by_field["target"].value)
+    other_channel = str(by_field["other_binding"].value)
+    if not target_channel or not other_channel or target_channel == other_channel:
+        raise ValueError("Between-curves endpoints must identify two distinct channels.")
+    track_facts = tuple(
+        item
+        for item in obligations
+        if item.owner_kind is OwnerKind.TRACK
+        and item.field == "target"
+        and item.scope_key == fill_facts[0].scope_key
+        and item.state is ObligationState.SET
+    )
+    if len(track_facts) != 1:
+        raise ValueError("Between-curves fill lacks one independently admitted track target.")
+    track_fact = track_facts[0]
+    track_name = str(track_fact.value)
+    matching_tracks = [
+        (section, track)
+        for section in sections
+        for track in section.get("tracks", ())
+        if track_name
+        in {
+            str(track.get("id", "")),
+            str(track.get("title", "")),
+            str(track.get("semantic_id", "")),
+        }
+    ]
+    if len(matching_tracks) != 1:
+        raise ValueError("Between-curves fill target track is absent or ambiguous.")
+    section, expected_track = matching_tracks[0]
+
+    operation_targets = {
+        (op.section_id, op.track_id, op.object_id)
+        for op in operations
+        if isinstance(op, AuthoringOperation) and op.object_kind == "fill" and op.action == "create"
+    }
+    matching_fills: list[dict[str, Any]] = []
+    for fill in expected_track.get("fills", ()):
+        if (
+            section.get("id"),
+            expected_track.get("id"),
+            fill.get("fill_id"),
+        ) not in operation_targets:
+            continue
+        target_bindings = [
+            binding
+            for binding in expected_track.get("bindings", ())
+            if binding.get("binding_id") == fill.get("binding_id")
+            and binding.get("kind") == "curve"
+            and binding.get("channel") == target_channel
+        ]
+        other_bindings = [
+            binding
+            for binding in expected_track.get("bindings", ())
+            if binding.get("binding_id") == fill.get("other_binding_id")
+            and binding.get("kind") == "curve"
+            and binding.get("channel") == other_channel
+        ]
+        if (
+            len(target_bindings) == 1
+            and len(other_bindings) == 1
+            and target_bindings[0].get("binding_id") != other_bindings[0].get("binding_id")
+            and fill.get("kind") == "between_curves"
+            and all(
+                fill.get(field) == fact.value
+                for field, fact in by_field.items()
+                if field not in {"target", "other_binding"}
+            )
+        ):
+            matching_fills.append(fill)
+    if len(matching_fills) != 1:
+        raise ValueError(
+            "Between-curves fill endpoints, track, geometry, or styling failed postcondition."
+        )
+
+
 def verify_document_obligations(
     document: object,
     obligations: tuple[RequestObligation, ...],
@@ -3459,6 +3813,19 @@ def verify_document_obligations(
         for item in obligations
         if item.owner_kind is OwnerKind.FILL and item.field == "target"
     }
+    between_fill_groups: dict[tuple[str | None, str], tuple[RequestObligation, ...]] = {}
+    for item in obligations:
+        if item.owner_kind is not OwnerKind.FILL:
+            continue
+        key = (item.scope_key, item.owner_ref)
+        between_fill_groups.setdefault(key, ())
+        between_fill_groups[key] += (item,)
+    between_fill_groups = {
+        key: facts
+        for key, facts in between_fill_groups.items()
+        if any(fact.field == "kind" and fact.value == "between_curves" for fact in facts)
+    }
+    verified_between_fills: set[tuple[str | None, str]] = set()
     for item in obligations:
         if item.owner_kind is OwnerKind.REPORT:
             continue
@@ -3612,6 +3979,17 @@ def verify_document_obligations(
         ):
             raise ValueError("Post-lowering section target obligation failed.")
         if item.owner_kind is OwnerKind.FILL:
+            between_key = (item.scope_key, item.owner_ref)
+            if between_key in between_fill_groups:
+                if between_key not in verified_between_fills:
+                    _verify_between_curves_fill_obligation(
+                        scoped_sections,
+                        obligations,
+                        between_fill_groups[between_key],
+                        grounded_operations,
+                    )
+                    verified_between_fills.add(between_key)
+                continue
             if (item.scope_key, item.owner_ref) in split_fill_targets:
                 _verify_split_fill_obligation(
                     scoped_sections,
@@ -3691,14 +4069,17 @@ def compile_semantic_publication_contract(
 ) -> SemanticPublicationContract:
     """Bind host channel classifications to exact request obligations.
 
-    Every compiled channel obligation must be classified as an explicit
-    physical selector, a semantic family request with a full expected-binding
-    record, or unresolved. Unclassified and unresolved requests fail closed.
+    Every actionable compiled channel obligation must be classified as an
+    explicit physical selector, a semantic family request with a full
+    expected-binding record, or unresolved. Preservation facts remain
+    verification constraints, not new channel selections.
     """
     channel_obligations = {
         item.requirement_id: item
         for item in obligations
-        if item.owner_kind is OwnerKind.BINDING and item.field == "channel"
+        if item.owner_kind is OwnerKind.BINDING
+        and item.field == "channel"
+        and item.kind is not ObligationKind.PRESERVATION
     }
     classified: dict[str, SemanticRequestClassification] = {}
     for item in classifications:
@@ -3857,6 +4238,7 @@ __all__ = [
     "compile_semantic_publication_contract",
     "extract_supported_anchors",
     "extract_supported_obligations",
+    "is_dependency_bearing_request",
     "validate_report_obligations",
     "validate_section_obligations",
     "verify_anchor_coverage",

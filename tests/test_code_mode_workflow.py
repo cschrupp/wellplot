@@ -653,6 +653,39 @@ def test_c2_graph_rejects_attached_plan_before_dispatch() -> None:
     assert not workers.completion_order
 
 
+def test_s06_between_curves_request_stops_before_enrichment_and_workers() -> None:
+    """The recognized S2 family stays outside the existing execution graph."""
+    from wellplot.agent.code_mode.planner import PlannerSemanticFailure
+
+    request = (
+        "Add UPPER to the existing Bounds track. After UPPER is verified there with LOWER, "
+        "shade blue between UPPER and LOWER. Preserve LOWER and do not add a fill before "
+        "both curves are present on the same track."
+    )
+    compilation = compile_request_contract(request)
+    plan = SemanticPlan(
+        summary="Retain the full dependent objective.",
+        section_tasks=(
+            SectionTask(
+                goal="Add UPPER and retain the blue fill objective.",
+                capability_ids=("section.log_plot", "binding.curve"),
+            ),
+        ),
+        requirement_compilation=compilation,
+    )
+    workers = _Workers()
+    enricher = _Enricher()
+    state = _state(plan)
+    state["request"] = request
+
+    with pytest.raises(PlannerSemanticFailure) as failure:
+        asyncio.run(_graph(plan, workers, enricher=enricher).ainvoke(state))
+
+    assert failure.value.code == "dependency_execution_not_authorized"
+    assert not enricher.contexts
+    assert not workers.completion_order
+
+
 def test_dispatch_failure_records_context_order_error() -> None:
     """A pre-dispatch order mismatch is captured before any worker is sent."""
 

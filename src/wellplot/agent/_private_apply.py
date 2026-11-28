@@ -43,7 +43,7 @@ from .code_mode.obligations import (
     RequestCompilationResult,
     RequestObligation,
     ScopeBindingResult,
-    is_c2_request,
+    is_dependency_bearing_request,
     verify_document_obligations,
     verify_document_postconditions,
     verify_document_preservation,
@@ -350,7 +350,7 @@ def _apply_private_authoring(
     if any(
         compilation is not None and compilation.requirements.dependencies
         for compilation in (requirement_compilation, retained)
-    ) or (request is not None and is_c2_request(request)):
+    ) or (request is not None and is_dependency_bearing_request(request)):
         if request is not None and requirement_compilation is not None and inspected is not None:
             try:
                 _verify_c2_receipt(

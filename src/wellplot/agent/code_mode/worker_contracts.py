@@ -34,6 +34,7 @@ from .enrichment import (
 )
 from .obligations import (
     _REPORT_METADATA_LABELS,
+    ObligationKind,
     ObligationState,
     OwnerKind,
     ReportMetadataBinding,
@@ -687,6 +688,96 @@ def _baseline_fill_target(
     )
 
 
+def _between_curves_fill_targets(
+    facts: Sequence[RequestObligation],
+    track_facts: Sequence[RequestObligation],
+    context: ResolvedSectionContext,
+) -> tuple[str, str, str]:
+    """Bind exact between-fill endpoints to refreshed, same-track source facts."""
+    values = {item.field: item.value for item in facts}
+    if (
+        len(values) != len(facts)
+        or values.get("kind") != "between_curves"
+        or not isinstance(values.get("target"), str)
+        or not isinstance(values.get("other_binding"), str)
+        or values["target"] == values["other_binding"]
+    ):
+        raise SectionWorkContractError(
+            "section_work_fill_unsupported",
+            "Between-curves work requires two distinct explicit endpoints.",
+        )
+    track_targets = [
+        item.value
+        for item in track_facts
+        if item.owner_kind is OwnerKind.TRACK and item.field == "target"
+    ]
+    if len(track_targets) != 1 or context.snapshot_id is None:
+        raise SectionWorkContractError(
+            "section_work_fill_scope_unresolved",
+            "Between-curves work requires one track and a refreshed snapshot.",
+        )
+    target_track_handle = _existing_track_handle(str(track_targets[0]), context)
+    target_track = next(
+        track for track in context.existing_tracks if track.handle == target_track_handle
+    )
+
+    def resolve_endpoint(channel_name: str) -> tuple[int, ExistingCurveContext, str]:
+        matches = [
+            (index, curve)
+            for index, curve in enumerate(context.existing_curves)
+            if curve.channel == channel_name and curve.track_id == target_track.track_id
+        ]
+        if len(matches) != 1:
+            raise SectionWorkContractError(
+                "section_work_fill_endpoint_unresolved",
+                "Between-curves endpoint is not uniquely present on the requested track.",
+            )
+        index, curve = matches[0]
+        sources = [source for source in context.sources if source.handle == curve.source_handle]
+        if (
+            curve.snapshot_id != context.snapshot_id
+            or len(sources) != 1
+            or sources[0].inspection_state != "inspected"
+            or not sources[0].revision_token
+            or curve.source_revision != sources[0].revision_token
+        ):
+            raise SectionWorkContractError(
+                "section_work_fill_snapshot_stale",
+                "Between-curves endpoint is not bound to the refreshed source snapshot.",
+            )
+        source = sources[0]
+        source_channels = [
+            channel for channel in source.channels if channel.mnemonic == channel_name
+        ]
+        if (
+            len(source_channels) != 1
+            or source_channels[0].kind != "scalar"
+            or source_channels[0].addressability != "ADDRESSABLE"
+            or not curve.physical_identity
+            or source_channels[0].physical_identity != curve.physical_identity
+        ):
+            raise SectionWorkContractError(
+                "section_work_fill_endpoint_unverified",
+                "Between-curves endpoint lacks exact inspected physical identity.",
+            )
+        return index, curve, source_channels[0].unit or ""
+
+    target_index, target_curve, target_unit = resolve_endpoint(str(values["target"]))
+    other_index, other_curve, other_unit = resolve_endpoint(str(values["other_binding"]))
+    if (
+        target_index == other_index
+        or target_curve.binding_id == other_curve.binding_id
+        or target_curve.track_id != other_curve.track_id
+        or not target_unit
+        or target_unit != other_unit
+    ):
+        raise SectionWorkContractError(
+            "section_work_fill_endpoints_incompatible",
+            "Between-curves endpoints must be distinct, co-located, and unit-compatible.",
+        )
+    return f"curve-{target_index + 1}", f"curve-{other_index + 1}", target_curve.track_id
+
+
 def _binding_id_for_slot(
     request_sha256: str,
     requirement_id: str,
@@ -782,6 +873,7 @@ def build_scalar_binding_slot(
         if item.owner_kind is OwnerKind.BINDING
         and item.field == "channel"
         and item.state is ObligationState.SET
+        and item.kind is not ObligationKind.PRESERVATION
     )
     if len(channel_facts) != 1:
         raise SectionWorkContractError(
@@ -893,7 +985,9 @@ def build_preworker_semantic_publication_contract(
         item
         for task in section_tasks
         for item in task.obligations
-        if item.owner_kind is OwnerKind.BINDING and item.field == "channel"
+        if item.owner_kind is OwnerKind.BINDING
+        and item.field == "channel"
+        and item.kind is not ObligationKind.PRESERVATION
     )
     if not any(not str(item.value).isupper() for item in channel_items):
         return None
@@ -912,7 +1006,9 @@ def build_preworker_semantic_publication_contract(
         for item in (
             item
             for item in task.obligations
-            if item.owner_kind is OwnerKind.BINDING and item.field == "channel"
+            if item.owner_kind is OwnerKind.BINDING
+            and item.field == "channel"
+            and item.kind is not ObligationKind.PRESERVATION
         ):
             matches = tuple(
                 rule
@@ -1110,6 +1206,7 @@ def build_section_work_contract(
             item
             for item in obligations
             if item.owner_kind is OwnerKind.BINDING
+            and item.kind is not ObligationKind.PRESERVATION
             and _track_handle_from_slot(item.slot_key, item.owner_ref) == handle
         ]
         slot_facts_by_key: dict[str, list[RequestObligation]] = {}
@@ -1209,7 +1306,10 @@ def build_section_work_contract(
 
     scalar_binding: tuple[RequestObligation, str, str, str, str] | None = None
     if not work_tracks and any(
-        item.owner_kind is OwnerKind.BINDING and item.field == "channel" for item in obligations
+        item.owner_kind is OwnerKind.BINDING
+        and item.field == "channel"
+        and item.kind is not ObligationKind.PRESERVATION
+        for item in obligations
     ):
         scalar_binding = build_scalar_binding_slot(task, section_context)
         fact, track_handle, _track_id, selected_source_handle, host_binding_id = scalar_binding
@@ -1312,6 +1412,16 @@ def build_section_work_contract(
             required_fill = {
                 item.field: item.value for item in fill_facts if item.field != "target"
             }
+        elif any(item.field == "other_binding" for item in fill_facts):
+            target_handle, other_handle, _ = _between_curves_fill_targets(
+                fill_facts, obligations, section_context
+            )
+            required_fill = {
+                item.field: item.value
+                for item in fill_facts
+                if item.field in {"kind", "color", "alpha"}
+            }
+            required_fill["other_binding"] = other_handle
         else:
             target_obligation = next(
                 (
