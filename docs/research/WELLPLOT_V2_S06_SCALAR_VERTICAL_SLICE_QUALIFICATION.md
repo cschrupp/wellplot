@@ -289,3 +289,50 @@ or S04/S05 activity occurred. This is not a live authority or a dependency
 change. S06 remains open.
 
 **DRIFT_CHECK: PASS.** Stop at independent corrective review.
+
+## Direct-session generation configuration corrective
+
+**Starting implementation baseline:** `1639afbd38f17b1ab99088da9f6b9fab52ac6566`.
+This provider-free corrective adds optional generation settings to the
+existing `create_direct_notebook_session()` path and propagates them through
+`_build_agent_session()` and `_provider_backend()` into the existing session
+configuration and `create_provider_backend()` request options. Omitted
+settings retain the previous defaults.
+
+The scalar mock composition explicitly binds planner temperature `0.0`, role
+temperature `0.0`, `max_output_tokens=4096`, and the already-established D5
+option `{"chat_template_kwargs": {"enable_thinking": false}}`. The existing
+independent-scalar opt-in continues to bind SDK `max_retries=0`.
+
+The actual mock HTTP handler parses and checks every serialized request body.
+All generation roles, including native correction requests, carry temperature
+zero, `max_completion_tokens=4096`, and the thinking-disabled option. The
+fault-injected correction chain reaches five HTTP requests: planner initial,
+planner correction, specialist initial, specialist correction, and response
+agent. Each request uses the existing expected response model; the first
+specialist request is `SectionSpecialistObservation`. All existing
+unauthorized-work rejection checks remain in that path. A separate default
+factory regression confirms omitted settings remain unset, `request_options`
+remain absent, and the ordinary SDK retry default remains unchanged.
+
+Qualification:
+
+- All **35 pre-existing scalar tests** and the new default-compatibility test
+  pass (36 total in `tests/test_s06_scalar_vertical_slice.py`).
+- The full scoped selection, including scalar, host safeguards, planner,
+  worker, direct-session, provider, notebook/MCP, manifest, and reachability
+  regressions, reports **581 passed, 5 failed**. The five failures are the
+  documented pre-existing two reachability-inventory failures requiring the
+  absent legacy `wellplot.agent.core` module and three report-boundary failures
+  with the established `section_work_action_ambiguous` diagnostics. The
+  production-manifest test passes after refresh.
+- Ruff lint, Ruff formatting, compilation, production-manifest attestation,
+  `git diff --check`, and the 98-component single-engine reachability audit
+  pass.
+
+Updated manifest SHA-256: `9823d31440ba72ee675c2c583f80ff325e858a83f5fe93e0ca2ae776cac78a66`.
+No live provider calls or model generations occurred. The separately
+authorized scalar smoke remains unconsumed pending review of this corrective
+and rebinding its authority to the successor checkpoint.
+
+**DRIFT_CHECK: PASS.** Stop at independent corrective review.

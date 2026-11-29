@@ -14,6 +14,25 @@ status: active project authority
 provider_model_calls: 0
 ```
 
+**S06 scalar corrective review (2026-11-29):** SOL accepted checkpoint
+`1639afbd38f17b1ab99088da9f6b9fab52ac6566` and closed IR01-IR04. This accepts
+the provider-free transaction custody, response freshness, bounded retry
+configuration, and opt-in direct-session composition for the qualified scalar
+fixture. One live scalar smoke is separately authorized, but no generation has
+been made. Non-generative LAN readiness succeeded against the configured
+`qwen3.6-35b-a3b` endpoint (`b12340-b8645ddda`, `n_ctx=65536`). The accepted
+direct-session factory omitted the smoke's required `temperature=0`,
+`max_output_tokens=4096`, and
+`chat_template_kwargs.enable_thinking=false`; the runtime advertises
+temperature `1.0` and unlimited output by default. A bounded provider-free
+corrective now propagates these settings through the existing direct session
+and provider construction path, verifies every serialized mock request,
+preserves unconfigured defaults, and refreshes the production manifest. The
+corrective is submitted for independent review; its live smoke has not run,
+and the existing authority remains unconsumed pending successor-checkpoint
+binding. This does not alter S03's negative result, close S06, or change
+integrated H2/S04 and S05 dependencies.
+
 This document is the concise current baseline for the agent/Code-Mode semantic
 boundary. It promotes accepted CM/TW/D5 knowledge into current project
 authority. Historical records remain immutable evidence and are cited for

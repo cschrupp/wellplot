@@ -199,6 +199,7 @@ def _provider_backend(
     base_url: str | None,
     timeout: float | None,
     max_retries: int | None = None,
+    request_options: Mapping[str, object] | None = None,
 ) -> tuple[object, str | None]:
     """Construct one shared provider-v2 backend and bounded credential label."""
     return (
@@ -209,6 +210,7 @@ def _provider_backend(
             api_key=api_key,
             base_url=base_url,
             timeout=timeout,
+            request_options=request_options,
             max_retries=max_retries,
         ),
         "configured",
@@ -224,11 +226,22 @@ def _build_agent_session(
     base_url: str | None,
     timeout: float | None,
     independent_scalar_section_decision: bool = False,
+    planner_temperature: float | None = 0.0,
+    temperature: float | None = None,
+    max_output_tokens: int | None = None,
+    request_options: Mapping[str, object] | None = None,
 ) -> tuple[AgentSession, str | None]:
     """Compose the direct notebook v2 graph without an MCP edge."""
-    session_config = AgentSessionConfig(
-        timeout_seconds=120.0 if timeout is None else timeout,
-    )
+    session_settings: dict[str, object] = {
+        "timeout_seconds": 120.0 if timeout is None else timeout,
+    }
+    if planner_temperature is not None:
+        session_settings["planner_temperature"] = planner_temperature
+    if temperature is not None:
+        session_settings["temperature"] = temperature
+    if max_output_tokens is not None:
+        session_settings["max_output_tokens"] = max_output_tokens
+    session_config = AgentSessionConfig(**session_settings)
     backend, credential_source = _provider_backend(
         provider=provider,
         model=model,
@@ -237,6 +250,7 @@ def _build_agent_session(
         base_url=base_url,
         timeout=timeout,
         max_retries=0 if independent_scalar_section_decision else None,
+        request_options=request_options,
     )
     return (
         AgentSession(
@@ -1168,6 +1182,10 @@ def create_direct_notebook_session(
     base_url: str | None,
     timeout: float | None,
     independent_scalar_section_decision: bool = False,
+    planner_temperature: float | None = 0.0,
+    temperature: float | None = None,
+    max_output_tokens: int | None = None,
+    request_options: Mapping[str, object] | None = None,
 ) -> DirectNotebookSession:
     """Create the direct v2 adapter used by ``ProjectSession``."""
     root = Path(server_root).expanduser().resolve()
@@ -1179,6 +1197,10 @@ def create_direct_notebook_session(
         base_url=base_url,
         timeout=timeout,
         independent_scalar_section_decision=independent_scalar_section_decision,
+        planner_temperature=planner_temperature,
+        temperature=temperature,
+        max_output_tokens=max_output_tokens,
+        request_options=request_options,
     )
     return DirectNotebookSession(
         session=session,

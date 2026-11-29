@@ -49,6 +49,7 @@ EXPECTED_RESPONSE_SCHEMA_SHA256 = "7cfe35615916d50c78f293870b72d72538b8e71b91d54
 EXPECTED_SECTION_SCHEMA_SHA256 = "ac2928f97643f08becb002a5229a950ecbfa6adae62140bb40d39c5ae1e401a1"
 EXPECTED_PLANNER_SCHEMA_SHA256 = "04c2111a29acd3914a47ce809e738798ca9fe0e7f473a0bc5447ba2e9d3e35b4"
 EVALUATIONS_ROOT = REPO_ROOT / "workspace/evaluations"
+S06_REQUEST_OPTIONS = {"chat_template_kwargs": {"enable_thinking": False}}
 
 
 def _fixture() -> dict[str, Any]:
@@ -259,12 +260,17 @@ def test_direct_factory_scalar_composition_over_mock_http(
     if scenario == "both_corrections":
         responses.insert(-1, _specialist_response()["decision"])
     requests: list[str] = []
+    request_bodies: list[dict[str, Any]] = []
     clients: list[AsyncOpenAI] = []
 
     def http_response(request: httpx.Request) -> httpx.Response:
         payload = json.loads(request.content)
+        request_bodies.append(payload)
         requests.append(payload["response_format"]["json_schema"]["name"])
         assert len(requests) <= len(schemas)
+        assert payload["temperature"] == 0.0
+        assert payload["max_completion_tokens"] == 4096
+        assert payload["chat_template_kwargs"] == {"enable_thinking": False}
         if scenario == "transport_503":
             return httpx.Response(503, json={"error": {"message": "synthetic unavailable"}})
         return httpx.Response(
@@ -298,6 +304,10 @@ def test_direct_factory_scalar_composition_over_mock_http(
                 base_url="http://mock.invalid/v1",
                 timeout=30,
                 independent_scalar_section_decision=True,
+                planner_temperature=0.0,
+                temperature=0.0,
+                max_output_tokens=4096,
+                request_options=S06_REQUEST_OPTIONS,
             )
         try:
             return await adapter.revise(
@@ -340,12 +350,39 @@ def test_direct_factory_scalar_composition_over_mock_http(
         else:
             result = asyncio.run(run(logfile_path))
         assert requests == schemas
+        assert len(request_bodies) == len(schemas)
+        assert all(body["temperature"] == 0.0 for body in request_bodies)
+        assert all(body["max_completion_tokens"] == 4096 for body in request_bodies)
+        assert all(
+            body["chat_template_kwargs"] == {"enable_thinking": False} for body in request_bodies
+        )
         assert clients[0].max_retries == 0
         if "ResponseAgentObservation" in schemas:
             assert result.response_agent_status == "succeeded"
         else:
             assert logfile_path.read_bytes() == original
             assert result.report_facts["host_stage_evidence"]["private_execution"] == "NOT_REACHED"
+
+
+def test_direct_factory_preserves_generation_defaults_when_not_explicitly_configured() -> None:
+    """Ordinary direct sessions retain the existing defaults without overrides."""
+    session = create_direct_notebook_session(
+        provider="openai_compat",
+        model="synthetic-s06-defaults",
+        server_root=REPO_ROOT,
+        api_key="synthetic",
+        base_url="http://mock.invalid/v1",
+        timeout=30,
+    )
+    backend = session.session.compiler.dependencies.planner.backend
+    try:
+        assert session.session.config.planner_temperature == 0.0
+        assert session.session.config.temperature is None
+        assert session.session.config.max_output_tokens is None
+        assert backend.request_options is None
+        assert backend.client.max_retries == 2
+    finally:
+        asyncio.run(backend.client.close())
 
 
 class _ScriptedBackend:
