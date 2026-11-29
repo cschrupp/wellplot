@@ -7,6 +7,7 @@ import json
 from collections.abc import Callable, Iterable, Mapping
 from contextlib import suppress
 from dataclasses import dataclass
+from pathlib import PureWindowsPath
 from typing import Any, cast
 
 from langgraph.graph import END, START, StateGraph
@@ -752,7 +753,9 @@ def _planner_source_summary(state: CodeModeGraphState) -> dict[str, object]:
         "version": "cm56r3.source-summary.v1",
         "sources": [
             {
-                "labels": list(candidate.labels),
+                "labels": list(
+                    dict.fromkeys((*candidate.labels, PureWindowsPath(candidate.path).name))
+                ),
                 "channels": [
                     {
                         "mnemonic": channel.mnemonic,

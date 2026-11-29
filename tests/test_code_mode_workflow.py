@@ -878,7 +878,7 @@ def test_graph_plans_at_zero_and_keeps_source_summary_path_free() -> None:
             "version": "cm56r3.source-summary.v1",
             "sources": [
                 {
-                    "labels": ["main pass"],
+                    "labels": ["main pass", "main.las"],
                     "channels": [{"mnemonic": "GR", "kind": "scalar", "unit": "gAPI"}],
                     "inspection_state": "inspected",
                 }
@@ -909,6 +909,7 @@ def test_uninspected_source_inventory_does_not_claim_channels_are_absent() -> No
     asyncio.run(_graph(plan, _Workers(), planner).ainvoke(state))
 
     assert planner.source_summaries[0]["sources"][0]["inspection_state"] == "not_inspected"
+    assert planner.source_summaries[0]["sources"][0]["labels"] == ["main pass", "source.las"]
     assert planner.source_summaries[0]["sources"][0]["channels"] == []
 
 

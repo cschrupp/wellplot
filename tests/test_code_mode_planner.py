@@ -2025,7 +2025,9 @@ def test_schema_validation_uses_a_bounded_schema_correction_request() -> None:
         "request": json.loads(request.removeprefix("USER REQUEST:\n")),
         "mode": "revise",
         "current_document_summary": json.loads(document.removeprefix("DOCUMENT CONTEXT:\n")),
-        "source_summary": json.loads(sources.removeprefix("INSPECTED SOURCES:\n")),
+        "source_summary": json.loads(
+            sources.removeprefix("SOURCE CONTEXT (see inspection_state):\n")
+        ),
         "capabilities": json.loads(catalog.removeprefix("PERMITTED CAPABILITIES:\n")),
     }
     retry_context = json.loads(retry.user_prompt.split("Schema correction context:\n", 1)[1])
@@ -2239,6 +2241,8 @@ def test_planner_prompt_examples_match_wire_and_local_validators() -> None:
     physical, semantic, add_track, abstain, revision = plans
     physical_intent = physical.section_tasks[0].scalar_intent
     assert physical_intent is not None
+    assert physical.section_tasks[0].source_hints == ("sonic.las",)
+    assert physical_intent.target_clue == "Transit"
     assert (physical_intent.channel_kind, physical_intent.channel_clue) == ("physical", "DTCX")
     semantic_intent = semantic.section_tasks[0].scalar_intent
     assert semantic_intent is not None

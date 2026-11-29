@@ -336,3 +336,58 @@ authorized scalar smoke remains unconsumed pending review of this corrective
 and rebinding its authority to the successor checkpoint.
 
 **DRIFT_CHECK: PASS.** Stop at independent corrective review.
+
+### Post-smoke forensic addendum (provider-free)
+
+Baseline 914674dd; original 002 review ZIP SHA-256
+`ff927ba2a528829b521c61d13baeb3010522ff963c1d07f9da221535a02c4efa`.
+Retain INCONCLUSIVE / MODEL_STRUCTURAL_FAILURE and the original archive.
+Both transmitted source summaries were uninspected, labeled only "main",
+with no channels. Independent preflight inspection was not planner evidence.
+The model was right not to certify GR availability, but the request did not
+ask it to certify availability. Both replies put the filename in target_clue
+and invented ordering before a depth track.
+
+Replayed each archived message.content verbatim through the mock OpenAI-compatible
+adapter with the production planner response model. Both failed the section
+validator at section_tasks[*]: scalar_intent plus scope_ref and nonempty
+presentation_constraints. Both are syntactically valid JSON. Against the actual
+advertised schemas the initial reply failed (work plus abstention), while the
+corrected reply passed. Neither was a usable typed plan. The nested error is
+the first surfaced locally; do not attribute the second failure to abstention.
+
+The planner now sees the declared basename as another label, not an inspected
+inventory or source discriminator. Its compact example separates the requested
+file from the existing destination track. The native replacement request can
+now carry the fixed validator reason naming all four incompatible fields;
+it does not receive the invalid payload. Schema, validator predicates,
+admission, inspection order, downstream verification and budgets are unchanged.
+
+**Decision: ADAPTED.** Data Formulator separates visual intent from lower-level
+transformation ([authors' paper](https://arxiv.org/abs/2309.10094)); NL4DV
+separates attributes and analytic tasks in a structured interpretation
+([authors' paper](https://arxiv.org/abs/2008.10723)). Cortex Analyst distinguishes
+suggestions for ambiguity from SQL answers ([product API](https://docs.snowflake.com/en/user-guide/snowflake-cortex/cortex-analyst/rest-api)).
+CRITIC provides empirical support for external feedback rather than unaided
+self-correction ([paper](https://arxiv.org/abs/2305.11738)); here the feedback
+source is the existing typed validator, not a new critic. PICARD demonstrated
+benefits from constrained decoding in text-to-SQL, not semantic correctness
+from syntactic validity ([paper](https://aclanthology.org/2021.emnlp-main.779/)).
+None establishes an effect size for this model or a reason to reinstall the
+schema overlay. After independent review, a separately authorized first-pass
+transaction should distinguish faithful slot binding, typed validity, native
+correction use and verified saved state. No model improvement is claimed here.
+
+Qualification: the scoped scalar/host/planner/workflow/enrichment/adapter/
+obligation/convergence selection above plus test_openai_v2: 500 passed,
+2 documented legacy inventory failures. Separate overlapping planner/session/
+CM-59A diagnostic/report-boundary selection: 234 passed, 5 failed (two
+historical protected-file pins and three documented report-boundary failures).
+Do not add these counts. The scalar positive test with the new exact
+planner-context assertion failed once during overlapping tests at transaction
+success, then passed independently (1 passed in 6.78s); cause not established.
+Scoped Ruff lint/format, compilation, diff check, manifest attestation and
+single-engine reachability passed. Manifest SHA-256:
+`d49ecc570eeb8dfb5a747c0acb3f4b49cccff8a15dd4a92650952e9a3617c4b2`.
+No live generation, schema change, dependency change or publication to
+production. DRIFT_CHECK: PASS.

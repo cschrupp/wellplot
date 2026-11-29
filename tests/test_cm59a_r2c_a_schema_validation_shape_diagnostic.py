@@ -110,6 +110,35 @@ def test_missing_field_shape_retains_only_declared_location() -> None:
     assert error.diagnostic_metadata() == {"response_reason": "schema_validation"}
 
 
+def test_compact_bookkeeping_feedback_is_actionable_without_candidate_data() -> None:
+    """Surface only the canonical compact-form rule after adapter validation."""
+    error = _run(
+        {
+            "version": "wellplot.semantic-plan.v2",
+            "summary": "test",
+            "section_tasks": [
+                {
+                    "goal": "plot TEMP",
+                    "existing_section_hint": "Thermal",
+                    "scalar_intent": {
+                        "action": "plot_curve",
+                        "channel_kind": "physical",
+                        "channel_clue": "TEMP",
+                    },
+                    "scope_ref": "private_identifier",
+                }
+            ],
+        },
+        _PlannerWirePlan,
+    )
+    assert error.validation_shape is not None
+    (issue,) = error.validation_shape.issues
+    assert issue.location == ("section_tasks", "*")
+    assert issue.reason == (
+        "For scalar_intent omit scope_ref, presentation_constraints, capability_ids and operations."
+    )
+
+
 def test_extra_field_and_input_value_are_redacted() -> None:
     """Unknown model fields and invalid values never enter shape evidence."""
     error = _run(

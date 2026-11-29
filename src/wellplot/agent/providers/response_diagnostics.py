@@ -31,8 +31,12 @@ UNKNOWN_ERROR_TYPE = "<unknown_error_type>"
 UNKNOWN_FIELD = "<unknown_field>"
 UNKNOWN_SEGMENT = "<unknown_segment>"
 TRUNCATED_LOCATION = "<truncated>"
+COMPACT_BOOKKEEPING_REASON = (
+    "For scalar_intent omit scope_ref, presentation_constraints, capability_ids and operations."
+)
 _CANONICAL_VALIDATION_REASONS = frozenset(
     {
+        COMPACT_BOOKKEEPING_REASON,
         "CREATE requires a request-local semantic_ref.",
         "ENSURE requires a request-local semantic_ref.",
         "UPDATE requires a natural-language target_clue.",

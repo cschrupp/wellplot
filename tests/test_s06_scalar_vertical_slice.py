@@ -581,6 +581,16 @@ def test_s06_scalar_turn_uses_canonical_planner_worker_transaction_and_response_
         assert _schema_sha256(backend.calls[1][1]) == EXPECTED_SECTION_SCHEMA_SHA256
         assert _schema_sha256(backend.calls[2][1]) == EXPECTED_RESPONSE_SCHEMA_SHA256
         assert all(REPO_ROOT.as_posix() not in request.user_prompt for request, _ in backend.calls)
+        planner_prompt = backend.calls[0][0].user_prompt
+        source_json = planner_prompt.split("SOURCE CONTEXT (see inspection_state):\n", 1)[1]
+        sources = json.loads(source_json.split("\n\n", 1)[0])["sources"]
+        assert sources == [
+            {
+                "labels": ["main", "30-23a-3 8117_d.las"],
+                "inspection_state": "not_inspected",
+                "channels": [],
+            }
+        ]
 
         specialist_request, specialist_model = backend.calls[1]
         assert specialist_model is SectionSpecialistObservation
