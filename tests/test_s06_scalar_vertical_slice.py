@@ -13,16 +13,19 @@ from pathlib import Path
 from typing import Any
 from unittest.mock import patch
 
+import httpx
 import pytest
 import yaml
+from openai import AsyncOpenAI
 from pydantic import BaseModel, ValidationError
 from tests._mcp_fixtures import REPO_ROOT, create_mcp_fixture_paths
 
 from wellplot.agent.code_mode.canonical_workers import SectionSpecialistObservation
 from wellplot.agent.code_mode.facade import CodeModeCompileResult
+from wellplot.agent.code_mode.obligations import ValidationIssue, ValidationIssueSet
 from wellplot.agent.code_mode.source_loader import LogfileSourceLoader
 from wellplot.agent.composition import create_canonical_compile_facade
-from wellplot.agent.direct_notebook import DirectNotebookSession
+from wellplot.agent.direct_notebook import DirectNotebookSession, create_direct_notebook_session
 from wellplot.agent.providers.base import (
     ProviderFailureCategory,
     ProviderMetrics,
@@ -31,6 +34,7 @@ from wellplot.agent.providers.base import (
     StructuredGenerationResult,
 )
 from wellplot.agent.response_agent import ResponseAgentObservation
+from wellplot.agent.results import AuthoringResult
 from wellplot.agent.session import AgentSession, AgentSessionConfig
 from wellplot.api.serialize import report_to_dict
 from wellplot.authoring_service import AuthoringService
@@ -159,6 +163,189 @@ def _specialist_response(
         "decision": decision,
         "rationale": "Use the inspected physical channel on the existing Main track.",
     }
+
+
+def _operation_plan(
+    *, extra_operation: bool = False, extra_report: bool = False, extra_section: bool = False
+) -> dict[str, Any]:
+    plan = _planner_response(extra_report_task=extra_report)
+    task = plan["section_tasks"][0]
+    task.pop("scalar_intent")
+    task["scope_ref"] = "section-main"
+    task["capability_ids"] = ["section.log_plot", "track.normal", "binding.curve"]
+    binding = {
+        "local_ref": "add-gr",
+        "scope_ref": "section-main",
+        "verb": "CREATE",
+        "object_kind": "binding",
+        "semantic_ref": "gr",
+        "target_clue": "Main",
+        "field_values": [{"field": "channel", "state": "SET", "value": "GR"}],
+    }
+    task["operations"] = [binding]
+    if extra_operation:
+        task["operations"].append(
+            {**binding, "local_ref": "extra-op", "semantic_ref": "extra-binding"}
+        )
+    if extra_section:
+        other = copy.deepcopy(task)
+        other["scope_ref"] = "section-other"
+        other["operations"][0].update(
+            scope_ref="section-other", local_ref="other-op", semantic_ref="other-binding"
+        )
+        plan["section_tasks"].append(other)
+    return plan
+
+
+@pytest.mark.parametrize(
+    ("scenario", "schemas"),
+    [
+        (
+            "compact",
+            ["PlannerWirePlan", "SectionSpecialistObservation", "ResponseAgentObservation"],
+        ),
+        (
+            "operation",
+            ["PlannerWirePlan", "SectionSpecialistObservation", "ResponseAgentObservation"],
+        ),
+        ("extra_operation", ["PlannerWirePlan"]),
+        ("extra_report", ["PlannerWirePlan"]),
+        ("extra_section", ["PlannerWirePlan"]),
+        ("corrected_extra", ["PlannerWirePlan", "PlannerWirePlan"]),
+        ("semantic_corrected_extra", ["PlannerWirePlan", "PlannerWirePlan"]),
+        (
+            "corrected_valid",
+            [
+                "PlannerWirePlan",
+                "PlannerWirePlan",
+                "SectionSpecialistObservation",
+                "ResponseAgentObservation",
+            ],
+        ),
+        ("transport_503", ["PlannerWirePlan"]),
+        (
+            "both_corrections",
+            [
+                "PlannerWirePlan",
+                "PlannerWirePlan",
+                "SectionSpecialistObservation",
+                "AddBindingAction",
+                "ResponseAgentObservation",
+            ],
+        ),
+    ],
+)
+def test_direct_factory_scalar_composition_over_mock_http(
+    scenario: str, schemas: list[str]
+) -> None:
+    """Exercise the opt-in factory, admission firewall and both native corrections."""
+    fixture = _fixture()
+    if scenario == "compact":
+        plan = _planner_response()
+    else:
+        plan = _operation_plan(
+            extra_operation=scenario
+            in {"extra_operation", "corrected_extra", "semantic_corrected_extra"},
+            extra_report=scenario == "extra_report",
+            extra_section=scenario == "extra_section",
+        )
+    responses = [plan, _specialist_response(), {"response": "GR is plotted."}]
+    if scenario.startswith("corrected_") or scenario == "both_corrections":
+        responses.insert(0, {})
+    elif scenario == "semantic_corrected_extra":
+        first = _operation_plan()
+        first["section_tasks"][0]["capability_ids"].append("unsupported.capability")
+        responses.insert(0, first)
+    if scenario == "both_corrections":
+        responses.insert(-1, _specialist_response()["decision"])
+    requests: list[str] = []
+    clients: list[AsyncOpenAI] = []
+
+    def http_response(request: httpx.Request) -> httpx.Response:
+        payload = json.loads(request.content)
+        requests.append(payload["response_format"]["json_schema"]["name"])
+        assert len(requests) <= len(schemas)
+        if scenario == "transport_503":
+            return httpx.Response(503, json={"error": {"message": "synthetic unavailable"}})
+        return httpx.Response(
+            200,
+            json={
+                "choices": [
+                    {
+                        "index": 0,
+                        "message": {"role": "assistant", "content": json.dumps(responses.pop(0))},
+                        "finish_reason": "stop",
+                    }
+                ],
+            },
+        )
+
+    def make_client(**kwargs: object) -> AsyncOpenAI:
+        assert kwargs["max_retries"] == 0
+        client = AsyncOpenAI(
+            **kwargs, http_client=httpx.AsyncClient(transport=httpx.MockTransport(http_response))
+        )
+        clients.append(client)
+        return client
+
+    async def run(logfile_path: Path) -> AuthoringResult:
+        with patch("openai.AsyncOpenAI", side_effect=make_client):
+            adapter = create_direct_notebook_session(
+                provider="openai_compat",
+                model="synthetic-s06",
+                server_root=REPO_ROOT,
+                api_key="synthetic",
+                base_url="http://mock.invalid/v1",
+                timeout=30,
+                independent_scalar_section_decision=True,
+            )
+        try:
+            return await adapter.revise(
+                feedback=fixture["request"], logfile_path=logfile_path, response_agent=True
+            )
+        finally:
+            await clients[0].close()
+
+    with tempfile.TemporaryDirectory(dir=EVALUATIONS_ROOT) as temporary_root:
+        logfile_path = _write_starting_document(Path(temporary_root))
+        original = logfile_path.read_bytes()
+        if scenario == "both_corrections":
+            from wellplot.agent.code_mode import typed_section_worker as worker
+
+            collect = worker._collect_validation_issues
+
+            def inject_transient_issue(*args: object, **kwargs: object) -> ValidationIssueSet:
+                actual = collect(*args, **kwargs)
+                assert not actual.issues
+                if len(requests) != 3:
+                    return actual
+                # Exercise the existing correction branch, not a new scalar repair policy.
+                requirement = next(item for item in args[1] if item.field == "channel")
+                return ValidationIssueSet(
+                    issues=(
+                        ValidationIssue(
+                            requirement_id=requirement.requirement_id,
+                            owner_kind=requirement.owner_kind,
+                            owner_ref=requirement.owner_ref,
+                            field=requirement.field,
+                            slot_key=requirement.slot_key,
+                            code="injected_transient_verification_issue",
+                            expected_value=requirement.value,
+                        ),
+                    ),
+                )
+
+            with patch.object(worker, "_collect_validation_issues", inject_transient_issue):
+                result = asyncio.run(run(logfile_path))
+        else:
+            result = asyncio.run(run(logfile_path))
+        assert requests == schemas
+        assert clients[0].max_retries == 0
+        if "ResponseAgentObservation" in schemas:
+            assert result.response_agent_status == "succeeded"
+        else:
+            assert logfile_path.read_bytes() == original
+            assert result.report_facts["host_stage_evidence"]["private_execution"] == "NOT_REACHED"
 
 
 class _ScriptedBackend:
@@ -528,6 +715,116 @@ def test_response_agent_failure_does_not_replay_or_invalidate_saved_transaction(
         assert result.response_agent_failure_code == "response_provider_validation"
         saved = _saved_document(logfile_path)
         assert saved.sections[0].tracks[0].bindings[0].channel == "GR"
+
+
+@pytest.mark.parametrize("changed_component", ["document", "source"])
+def test_response_agent_suppresses_text_when_state_changes_during_generation(
+    changed_component: str,
+) -> None:
+    """Suppress stale text without changing the completed transaction."""
+    fixture = _fixture()
+    with tempfile.TemporaryDirectory(
+        dir=EVALUATIONS_ROOT,
+        prefix="s06-scalar-response-race-",
+    ) as temporary_root:
+        root = Path(temporary_root)
+        source_copy = root / Path(fixture["source"]["path"]).name
+        shutil.copyfile(REPO_ROOT / fixture["source"]["path"], source_copy)
+        logfile_path = _write_starting_document(root, source_path=source_copy)
+        adapter, backend = _adapter(
+            [_planner_response(), _specialist_response(), {"response": "GR is plotted."}]
+        )
+
+        def mutate_after_response(
+            request: StructuredGenerationRequest, model: type[BaseModel], value: BaseModel
+        ) -> None:
+            if model is not ResponseAgentObservation:
+                return
+            if changed_component == "document":
+                mapping = yaml.safe_load(logfile_path.read_text(encoding="utf-8"))
+                mapping["name"] = "Concurrent edit"
+                logfile_path.write_text(
+                    yaml.safe_dump(mapping, sort_keys=False),
+                    encoding="utf-8",
+                )
+            else:
+                with source_copy.open("ab") as source_file:
+                    source_file.write(b"\n# concurrent source update\n")
+
+        backend.after_generation = mutate_after_response
+        result = asyncio.run(
+            adapter.revise(
+                feedback=fixture["request"], logfile_path=logfile_path, response_agent=True
+            )
+        )
+
+        assert result.report_facts["success"] is True
+        assert result.response_agent_status == "failed"
+        assert result.response_agent_text is None
+        assert len(backend.calls) == 3
+        if changed_component == "document":
+            assert result.response_agent_failure_code == "saved_document_changed_during_response"
+            assert _saved_document(logfile_path).name == "Concurrent edit"
+        else:
+            assert result.response_agent_failure_code == "inspected_source_changed_during_response"
+            assert _saved_document(logfile_path).sections[0].tracks[0].bindings[0].channel == "GR"
+
+
+@pytest.mark.parametrize("semantic_edit", [True, False])
+def test_persisted_edit_before_projection_uses_canonical_candidate_identity(
+    semantic_edit: bool,
+) -> None:
+    """Separate changed canonical state from harmless serialization differences."""
+    fixture = _fixture()
+    with tempfile.TemporaryDirectory(
+        dir=EVALUATIONS_ROOT,
+        prefix="s06-scalar-projection-race-",
+    ) as temporary_root:
+        logfile_path = _write_starting_document(Path(temporary_root))
+        adapter, backend = _adapter(
+            [_planner_response(), _specialist_response(), {"response": "GR is plotted."}]
+        )
+        from wellplot.agent import direct_notebook
+
+        persist = direct_notebook.mcp_service.persist_authoring_document
+
+        def persist_then_edit(document: AuthoringDocumentSpec, **kwargs: object) -> object:
+            result = persist(document, **kwargs)
+            if semantic_edit:
+                mapping = yaml.safe_load(logfile_path.read_text(encoding="utf-8"))
+                mapping["name"] = "Concurrent valid edit"
+                logfile_path.write_text(yaml.safe_dump(mapping, sort_keys=False), encoding="utf-8")
+            else:
+                with logfile_path.open("a", encoding="utf-8") as saved:
+                    saved.write("# Non-semantic formatting change\n")
+            return result
+
+        with patch.object(
+            direct_notebook.mcp_service,
+            "persist_authoring_document",
+            side_effect=persist_then_edit,
+        ):
+            result = asyncio.run(
+                adapter.revise(
+                    feedback=fixture["request"],
+                    logfile_path=logfile_path,
+                    response_agent=True,
+                )
+            )
+
+        readback = result.report_facts["publication_readback"]
+        assert readback["expected_content_sha256"] != readback["observed_content_sha256"]
+        assert readback["matches_candidate"] is not semantic_edit
+        if semantic_edit:
+            assert readback["expected_canonical_sha256"] != readback["observed_canonical_sha256"]
+            assert result.response_agent_status == "not_run"
+            assert result.response_agent_text is None
+            assert len(backend.calls) == 2
+            assert _saved_document(logfile_path).name == "Concurrent valid edit"
+        else:
+            assert readback["expected_canonical_sha256"] == readback["observed_canonical_sha256"]
+            assert result.response_agent_status == "succeeded"
+            assert len(backend.calls) == 3
 
 
 @pytest.mark.parametrize(

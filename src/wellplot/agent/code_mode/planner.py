@@ -1447,18 +1447,37 @@ class SemanticPlanner:
                     max_output_tokens=max_output_tokens,
                 )
             generated = await generate(retry_request, attempt=2)
-        self._trace("WIRE_TO_CANONICAL_ENTER", attempt=wire_attempt)
-        try:
-            plan = _canonical_plan_from_wire(generated.value, compilation)
-            if (
-                self.independent_scalar_section_decision
-                and any(task.scalar_intent is not None for task in generated.value.section_tasks)
-                and (plan.report_task is not None or len(plan.section_tasks) != 1)
-            ):
+
+        def convert(wire_plan: _PlannerWirePlan) -> SemanticPlan:
+            plan = _canonical_plan_from_wire(wire_plan, compilation)
+            if not self.independent_scalar_section_decision:
+                return plan
+            if plan.report_task is not None or len(plan.section_tasks) != 1:
                 raise PlannerHostRejection(
                     "scalar_intent_extra_work_not_authorized",
-                    "Independent scalar observation cannot include additional work units.",
+                    "Independent scalar work requires one section and no report work.",
                 )
+            task = plan.section_tasks[0]
+            if len(task.operations) == 1 and not task.presentation_constraints:
+                operation = task.operations[0]
+                if (
+                    operation.object_kind == "binding"
+                    and operation.verb in {"CREATE", "ENSURE"}
+                    and operation.condition is None
+                    and operation.parent_ref is None
+                    and len(operation.field_values) == 1
+                    and operation.field_values[0].field == "channel"
+                    and operation.field_values[0].state == "SET"
+                ):
+                    return plan
+            raise PlannerHostRejection(
+                "scalar_intent_extra_work_not_authorized",
+                "Independent scalar work requires exactly one unconditional channel binding.",
+            )
+
+        self._trace("WIRE_TO_CANONICAL_ENTER", attempt=wire_attempt)
+        try:
+            plan = convert(generated.value)
         except (ValidationError, PlannerSemanticFailure) as error:
             self._trace(
                 "WIRE_TO_CANONICAL_FAIL",
@@ -1532,7 +1551,7 @@ class SemanticPlanner:
             )
             self._trace("WIRE_TO_CANONICAL_ENTER", attempt=2)
             try:
-                corrected_plan = _canonical_plan_from_wire(corrected.value, compilation)
+                corrected_plan = convert(corrected.value)
             except (ValidationError, PlannerSemanticFailure) as error:
                 self._trace(
                     "WIRE_TO_CANONICAL_FAIL",
@@ -1599,7 +1618,7 @@ class SemanticPlanner:
             )
             self._trace("WIRE_TO_CANONICAL_ENTER", attempt=2)
             try:
-                corrected_plan = _canonical_plan_from_wire(corrected.value, compilation)
+                corrected_plan = convert(corrected.value)
             except (ValidationError, PlannerSemanticFailure) as error:
                 self._trace(
                     "WIRE_TO_CANONICAL_FAIL",

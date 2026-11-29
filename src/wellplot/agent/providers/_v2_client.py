@@ -67,6 +67,7 @@ def load_async_openai_client(
     api_key: str,
     base_url: str | None = None,
     timeout: float | None = None,
+    max_retries: int | None = None,
 ) -> object:
     """Construct the async OpenAI client required by provider-v2 adapters."""
     try:
@@ -84,6 +85,10 @@ def load_async_openai_client(
         if timeout <= 0:
             raise ValueError("OpenAI client timeout must be greater than zero seconds.")
         arguments["timeout"] = timeout
+    if max_retries is not None:
+        if max_retries < 0:
+            raise ValueError("OpenAI client max_retries cannot be negative.")
+        arguments["max_retries"] = max_retries
     return AsyncOpenAI(**arguments)
 
 

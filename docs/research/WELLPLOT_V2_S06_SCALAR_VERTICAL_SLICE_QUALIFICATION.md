@@ -214,3 +214,78 @@ dependencies. No Beads dependency or status change is made here.
 
 S06 remains open pending independent integrated scalar qualification review.
 **DRIFT_CHECK: PASS.**
+
+## IR01-IR04 corrective qualification
+
+**Reviewed parent:** `8e9ec19c8c60a398815950308b0499517bb2c075`.
+The results above describe that parent; the following records the corrective.
+The fixture, request, physical GR at index 7, native gAPI, LAS digest, manuals,
+and response schemas are unchanged.
+
+- **IR01:** The existing canonical publisher records the validated staged
+  logfile identity before replacement, independently of any read of the
+  destination. The response path compares the observed canonical document with
+  that expected identity, and records the byte hashes separately. A valid
+  concurrent name edit after persistence and before initial projection
+  produces a mismatch and no response-agent call. Adding only a YAML comment
+  changes the byte hash but preserves canonical equivalence and admits the
+  response. The concurrent edit is not undone.
+- **IR02:** After a valid response returns, the adapter rechecks saved bytes,
+  canonical identity and the original inspected source snapshot. Both the
+  mid-generation document edit and source edit suppress generated text,
+  retain the historical transaction outcome, and leave the concurrent state
+  untouched. These are freshness checks, not an atomic lock against future
+  edits.
+- **IR03:** The planner has one initial request and at most one of the
+  invalid-response, scope, or semantic corrections; those correction branches
+  do not stack. The admitted section worker has one generic decision and at
+  most one existing action-specific correction after the deterministic
+  completeness check. The response agent makes one request. Thus the composed
+  ceiling is **5 logical generations and 5 generation HTTP attempts** against
+  the bound non-redirecting endpoint with zero SDK retries. Mock HTTP exercised
+  five requests by injecting a transient worker completeness issue to reach
+  the existing repair branch after a planner wire correction. This is
+  control-flow qualification, not evidence that the unmodified fixture
+  normally needs worker correction. A mocked 503 resulted in one HTTP
+  attempt and no downstream dispatch. The opt-in factory passes zero through
+  the existing provider/SDK constructor; callers without the flag retain
+  the default policy.
+- **IR04:** The exact opt-in is
+  `create_direct_notebook_session(..., independent_scalar_section_decision=True)`
+  followed by `await session.revise(..., response_agent=True)`. Mock HTTP
+  verifies the first worker schema is `SectionSpecialistObservation` for both
+  compact and operation-form planner responses. The common conversion gate
+  rejects report work, a second section, additional operations and non-scalar
+  fields before downstream dispatch. It also runs on corrected plans;
+  tests exercise unauthorized additions after both wire and semantic
+  correction. No default routing changes.
+
+| Synthetic readback | Expected staged SHA-256 | Observed saved SHA-256 |
+| --- | --- | --- |
+| Unchanged, canonical | `52cdf62d5ce3a741da61db7299fabda5a66745ff6f16a6ebad97ec5df55f1f73` | Same |
+| Unchanged, content | `ba703f8f09bc5d1d6195e0d883cbb1ebc3437d1c289e4d089c24b6b9b6a4c398` | Same |
+| Concurrent name edit, canonical | `52cdf62d5ce3a741da61db7299fabda5a66745ff6f16a6ebad97ec5df55f1f73` | `073288751cca61b09867f9731eb05fe62d3336f3e095801dc81c66fd44ff7321` |
+| Concurrent name edit, content | `ba703f8f09bc5d1d6195e0d883cbb1ebc3437d1c289e4d089c24b6b9b6a4c398` | `821c5b8011f05ae8820c4f4fe6f8d51c0f95d1695ef804af7edec7408c1b8c12` |
+
+All three positive-path structured requests reproduced the archived mock
+exchange inputs byte-for-byte. The archival JSON is unchanged and is not
+relabeled as corrective evidence. The table above records the new independent
+hash derivation and the adverse readback.
+
+The final serial run used the same focused pytest selection above plus
+`tests/test_code_mode_report_boundary_safety.py`: **545 passed, 5 failed**
+in 120.39 seconds. All 35 scalar tests passed. The failures are the same
+two legacy reachability inventory and three report-boundary tests documented
+above. Two source-inspection failures seen during an earlier overlapping run
+did not recur in the serial run. Scoped Ruff lint and format, compilation,
+`git diff --check`, manifest attestation and the 98-component single-engine
+reachability audit passed. Manifest SHA-256:
+`a20249f683ea1d269255caa2f5268a3968fd3af9bbe2c096732ebeae6b6d8778`.
+
+The bounded correction uses the existing canonical staging, source snapshot,
+planner and SDK mechanisms (ADAPTED); no extra execution or serialization
+path is introduced. No live provider, production publication, holdout, C2,
+or S04/S05 activity occurred. This is not a live authority or a dependency
+change. S06 remains open.
+
+**DRIFT_CHECK: PASS.** Stop at independent corrective review.

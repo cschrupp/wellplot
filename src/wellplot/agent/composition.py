@@ -40,6 +40,7 @@ def create_provider_backend(
     base_url: str | None,
     timeout: float | None,
     request_options: Mapping[str, object] | None = None,
+    max_retries: int | None = None,
 ) -> object:
     """Construct the one provider-v2 backend used by all Code Mode adapters."""
     if provider == "openai":
@@ -58,7 +59,9 @@ def create_provider_backend(
 
         return OpenAIBackendV2(
             model=model,
-            client=load_async_openai_client(api_key=token, timeout=timeout),
+            client=load_async_openai_client(
+                api_key=token, timeout=timeout, max_retries=max_retries
+            ),
         )
 
     if base_url is None or not base_url.strip():
@@ -95,6 +98,7 @@ def create_provider_backend(
             api_key=token,
             base_url=normalized_base_url,
             timeout=timeout,
+            max_retries=max_retries,
         ),
         structured_output="json_schema",
         request_options=request_options,

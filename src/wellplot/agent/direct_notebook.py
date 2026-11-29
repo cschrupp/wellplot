@@ -15,7 +15,7 @@ from ..authoring_executor import AuthoringExecutionResult
 from ..authoring_service import AuthoringService
 from ..errors import AuthoringPublicationRecoveryError, AuthoringSnapshotConflictError
 from ..file_revision import file_revision_token
-from ..logfile import load_logfile_text, resolve_section_data_sources_for_logfile
+from ..logfile import LogFileSpec, load_logfile_text, resolve_section_data_sources_for_logfile
 from ..mcp import service as mcp_service
 from ..model.authoring import AuthoringDocumentSpec
 from ._private_apply import _apply_private_authoring
@@ -198,6 +198,7 @@ def _provider_backend(
     api_key: str | None,
     base_url: str | None,
     timeout: float | None,
+    max_retries: int | None = None,
 ) -> tuple[object, str | None]:
     """Construct one shared provider-v2 backend and bounded credential label."""
     return (
@@ -208,6 +209,7 @@ def _provider_backend(
             api_key=api_key,
             base_url=base_url,
             timeout=timeout,
+            max_retries=max_retries,
         ),
         "configured",
     )
@@ -221,6 +223,7 @@ def _build_agent_session(
     api_key: str | None,
     base_url: str | None,
     timeout: float | None,
+    independent_scalar_section_decision: bool = False,
 ) -> tuple[AgentSession, str | None]:
     """Compose the direct notebook v2 graph without an MCP edge."""
     session_config = AgentSessionConfig(
@@ -233,10 +236,15 @@ def _build_agent_session(
         api_key=api_key,
         base_url=base_url,
         timeout=timeout,
+        max_retries=0 if independent_scalar_section_decision else None,
     )
     return (
         AgentSession(
-            compiler=create_canonical_compile_facade(backend=backend, server_root=root),
+            compiler=create_canonical_compile_facade(
+                backend=backend,
+                server_root=root,
+                independent_scalar_section_decision=independent_scalar_section_decision,
+            ),
             config=session_config,
         ),
         credential_source,
@@ -254,6 +262,7 @@ def _apply_result(
     result: AgentSessionResult,
     root: Path,
     request: str | None = None,
+    staged_observer: Callable[[LogFileSpec, str], None] | None = None,
 ) -> tuple[
     bool,
     bool,
@@ -322,6 +331,7 @@ def _apply_result(
                 root=root,
                 expected_file_sha256=context.source_file_sha256,
                 expected_dependency_revisions=context.dependency_revisions,
+                staged_observer=staged_observer,
             )
         except AuthoringSnapshotConflictError as error:
             stages["persistence"] = "FAIL"
@@ -491,7 +501,7 @@ def _response_inspected_facts(
 def _response_transaction_view(
     *,
     projected_result: AuthoringResult,
-    saved_document_readback: bool,
+    saved_document: Mapping[str, object],
 ) -> dict[str, object]:
     """Describe actual transaction evidence without treating a model claim as proof."""
     facts = projected_result.report_facts
@@ -500,11 +510,7 @@ def _response_transaction_view(
         host_stages = {}
     private_hash = facts.get("private_candidate_sha256")
     persisted = host_stages.get("persistence") == "PASS"
-    serialized_candidate = projected_result.draft_text.encode("utf-8")
-    serialized_candidate_hash = hashlib.sha256(serialized_candidate).hexdigest()
-    saved_content_hash: str | None = None
-    candidate_document_hash: str | None = None
-    saved_document_hash: str | None = None
+    publication = facts["publication_readback"]
     private_verified = isinstance(private_hash, str) and all(
         host_stages.get(stage) == "PASS"
         for stage in (
@@ -518,33 +524,13 @@ def _response_transaction_view(
     )
     if "source_snapshot_recheck" in host_stages:
         private_verified = private_verified and host_stages["source_snapshot_recheck"] == "PASS"
-    readback_matches_candidate = False
-    try:
-        saved_bytes = projected_result.draft_path.read_bytes()
-        saved_content_hash = hashlib.sha256(saved_bytes).hexdigest()
-        candidate_spec = load_logfile_text(
-            serialized_candidate.decode("utf-8"),
-            base_dir=projected_result.draft_path.parent,
-            allowed_root=projected_result.server_root,
-        )
-        saved_spec = load_logfile_text(
-            saved_bytes.decode("utf-8"),
-            base_dir=projected_result.draft_path.parent,
-            allowed_root=projected_result.server_root,
-        )
-        candidate = AuthoringService.from_mapping(report_to_dict(candidate_spec)).document
-        reloaded = AuthoringService.from_mapping(report_to_dict(saved_spec)).document
-        candidate_document_hash = _canonical_document_sha256(candidate)
-        saved_document_hash = _canonical_document_sha256(reloaded)
-        readback_matches_candidate = (
-            saved_document_readback
-            and saved_bytes == serialized_candidate
-            and saved_document_hash == candidate_document_hash
-        )
-    except Exception:
-        readback_matches_candidate = False
+    candidate_document_hash = publication["expected_canonical_sha256"]
+    saved_document_hash = saved_document["canonical_document_sha256"]
+    readback_matches_candidate = (
+        isinstance(candidate_document_hash, str) and candidate_document_hash == saved_document_hash
+    )
 
-    if private_verified and persisted and saved_document_readback and readback_matches_candidate:
+    if private_verified and persisted and readback_matches_candidate:
         status = (
             "published_and_verified" if facts.get("changed") is True else "saved_state_verified"
         )
@@ -561,9 +547,9 @@ def _response_transaction_view(
     return {
         "status": status,
         "private_candidate_sha256": private_hash,
-        "serialized_candidate_sha256": serialized_candidate_hash,
+        "serialized_candidate_sha256": publication["expected_content_sha256"],
         "serialized_candidate_canonical_sha256": candidate_document_hash,
-        "saved_document_content_sha256": saved_content_hash,
+        "saved_document_content_sha256": saved_document["content_sha256"],
         "saved_document_canonical_sha256": saved_document_hash,
         "saved_state_readback_matches_candidate": readback_matches_candidate,
         "operation_outcomes": projected_result.operation_outcomes,
@@ -674,6 +660,18 @@ class DirectNotebookSession:
                 sources=context.source_candidates,
             )
         )
+        publication: dict[str, object] = {
+            "expected_content_sha256": None,
+            "expected_canonical_sha256": None,
+        }
+
+        def record_staged_identity(spec: LogFileSpec, text: str) -> None:
+            candidate = AuthoringService.from_mapping(report_to_dict(spec)).document
+            publication["expected_content_sha256"] = hashlib.sha256(
+                text.encode("utf-8")
+            ).hexdigest()
+            publication["expected_canonical_sha256"] = _canonical_document_sha256(candidate)
+
         (
             success,
             changed,
@@ -687,6 +685,7 @@ class DirectNotebookSession:
             context=context,
             result=result,
             root=self.server_root,
+            staged_observer=record_staged_identity if response_agent else None,
         )
         projected = self._project_result(
             request=request,
@@ -706,6 +705,10 @@ class DirectNotebookSession:
         )
         if not response_agent:
             return projected
+        if success and not changed:
+            publication["expected_content_sha256"] = context.source_file_sha256
+            publication["expected_canonical_sha256"] = _canonical_document_sha256(context.document)
+        projected.report_facts["publication_readback"] = publication
         return await self._generate_response_agent(
             request=request,
             logfile_path=logfile_path,
@@ -996,7 +999,12 @@ class DirectNotebookSession:
                 )
             transaction = _response_transaction_view(
                 projected_result=projected_result,
-                saved_document_readback=True,
+                saved_document=saved_document,
+            )
+            projected_result.report_facts["publication_readback"].update(
+                observed_content_sha256=transaction["saved_document_content_sha256"],
+                observed_canonical_sha256=transaction["saved_document_canonical_sha256"],
+                matches_candidate=transaction["saved_state_readback_matches_candidate"],
             )
             if transaction["status"] == "blocked_or_unverified":
                 facts = dict(projected_result.report_facts)
@@ -1040,6 +1048,49 @@ class DirectNotebookSession:
             )
         except Exception:
             return _response_agent_failure(projected_result, "response_generation_failed")
+
+        try:
+            current_bytes = logfile_path.read_bytes()
+            current_view = _saved_document_response_view(
+                current_bytes.decode("utf-8"),
+                logfile_path=logfile_path,
+                root=self.server_root,
+                content_sha256=hashlib.sha256(current_bytes).hexdigest(),
+            )
+        except Exception:
+            return _response_agent_failure(
+                projected_result,
+                "saved_document_changed_during_response",
+                final_text="The saved document could not be reverified after response generation.",
+            )
+        if (
+            current_view["content_sha256"] != saved_document["content_sha256"]
+            or current_view["canonical_document_sha256"]
+            != saved_document["canonical_document_sha256"]
+        ):
+            return _response_agent_failure(
+                projected_result,
+                "saved_document_changed_during_response",
+                final_text=(
+                    "The saved document changed while generating the response; "
+                    "review its current state."
+                ),
+            )
+        if (
+            _response_inspected_facts(
+                compile_result=compile_result,
+                original_context=original_context,
+            ).get("status")
+            == "stale"
+        ):
+            return _response_agent_failure(
+                projected_result,
+                "inspected_source_changed_during_response",
+                final_text=(
+                    "The inspected source changed while generating the response; "
+                    "review the saved result against the current source."
+                ),
+            )
 
         facts = dict(projected_result.report_facts)
         facts["response_agent"] = {"status": "succeeded"}
@@ -1116,6 +1167,7 @@ def create_direct_notebook_session(
     api_key: str | None,
     base_url: str | None,
     timeout: float | None,
+    independent_scalar_section_decision: bool = False,
 ) -> DirectNotebookSession:
     """Create the direct v2 adapter used by ``ProjectSession``."""
     root = Path(server_root).expanduser().resolve()
@@ -1126,6 +1178,7 @@ def create_direct_notebook_session(
         api_key=api_key,
         base_url=base_url,
         timeout=timeout,
+        independent_scalar_section_decision=independent_scalar_section_decision,
     )
     return DirectNotebookSession(
         session=session,

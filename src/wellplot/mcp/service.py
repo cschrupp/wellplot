@@ -27,7 +27,7 @@ import json
 import os
 import stat
 import tempfile
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from copy import deepcopy
 from dataclasses import dataclass
 from difflib import SequenceMatcher
@@ -1516,6 +1516,7 @@ def _persist_validated_logfile_mapping(
     validation_level: str = "structural",
     expected_file_sha256: str | None = None,
     expected_dependency_revisions: tuple[tuple[str, str], ...] = (),
+    staged_observer: Callable[[LogFileSpec, str], None] | None = None,
 ) -> LogFileSpec:
     """Persist one logfile through the canonical authoring projection."""
     canonical_mapping = deepcopy(mapping)
@@ -1570,6 +1571,8 @@ def _persist_validated_logfile_mapping(
             root=root,
             message_prefix="Staged logfile",
         )
+        if staged_observer is not None:
+            staged_observer(staged_spec, normalized_yaml)
 
         if expected_file_sha256 is not None:
             _require_expected_file_revision(logfile_path, expected_file_sha256)
@@ -1697,6 +1700,7 @@ def persist_authoring_document(
     validation_level: str = "structural",
     expected_file_sha256: str | None = None,
     expected_dependency_revisions: tuple[tuple[str, str], ...] = (),
+    staged_observer: Callable[[LogFileSpec, str], None] | None = None,
 ) -> LogFileSpec:
     """Persist one canonical authoring document through the logfile projection."""
     server_root = resolve_server_root(root)
@@ -1712,6 +1716,7 @@ def persist_authoring_document(
         validation_level=validation_level,
         expected_file_sha256=expected_file_sha256,
         expected_dependency_revisions=expected_dependency_revisions,
+        staged_observer=staged_observer,
     )
 
 
