@@ -32,7 +32,7 @@
     "src/wellplot/agent/code_mode/typed_section_worker.py": "601690307b1dc57d8d0a5897073cf96acc70ea589c7aaf27d5a466c2fd114c57",
     "src/wellplot/agent/code_mode/worker_contracts.py": "c34295a62cb9c2e6f43a641c112437ab8c0eeb7ac1394461d90f56b4f9724c2b",
     "src/wellplot/agent/code_mode/workflow.py": "4d7c9af83ab0512a2f8e6447d55119605ebff2d4d35fc92113bc987e6e28550d",
-    "src/wellplot/agent/composition.py": "b27eedb9c80323734812e56a1e532fa932e4635bb3dddbd85fc17e5534dca333",
+    "src/wellplot/agent/composition.py": "30a647b10f3bc8368e06550e74f3a9564235cbf0dc7226e580d68cdc8ef40eff",
     "src/wellplot/agent/direct_notebook.py": "fa73da66acf6038fab11d6d6b7f0202b408a9f86b5bb482eb32b37eeb053e7f7",
     "src/wellplot/agent/execution_trace.py": "746337a8dcc7580a4b71dc6ab42c91f11852dcb2f87afa623987e72f26db715e",
     "src/wellplot/agent/identity.py": "274c99ee1442e251561ef616918b0f9062dadd2459ca1f5642b5408d23b015ae",

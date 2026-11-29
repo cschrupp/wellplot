@@ -391,3 +391,33 @@ single-engine reachability passed. Manifest SHA-256:
 `d49ecc570eeb8dfb5a747c0acb3f4b49cccff8a15dd4a92650952e9a3617c4b2`.
 No live generation, schema change, dependency change or publication to
 production. DRIFT_CHECK: PASS.
+
+### Smoke 004 specialist identity corrective
+
+SOL verified the original smoke 004 archive (SHA-256
+`e78c5ded654b130b9c28deb5d929de6842633b4ca0a0dac9186c93123d8a9a49`).
+Retain its terminal unchanged: the planner passed on the first response and
+reached specialist dispatch without correction. The specialist chose the
+requested track and channel, but returned `gr` instead of `request.binding.1`.
+The host rejected it before lowering or publication. The previous manual
+encouraged a proposal-local identity and demonstrated an invented binding ID.
+
+The existing generic manual now requires verbatim reuse of assigned handles.
+Its add-track and fill examples identify when proposal-local naming applies.
+The original manual is retained at `fd063db04ffcf2186aacc4a2f9d9c49af60680c8`
+(SHA-256 `f2522ae3d1191eb6db265af04c230e93d7f71a03b3194027e334d69a724088e0`).
+The new manual SHA-256 is
+`ca335fe07467b16ddb4bb0ed73d033970cc4140064bf275cedaa0eaafecf3f1a`;
+the production manifest SHA-256 is
+`9c47db92f66db63cd5c2b320231a803eb5c15610145118ef1053ff5b2bd59f2b`.
+The scalar mock HTTP regression replays the captured JSON and a copy differing
+only in the binding ID. It checks the transmitted manual and binding-handle
+context, fail-closed rejection of the captured decision, and completion with the
+authorized handle. No admission predicate, schema, execution path or budget
+changed. No live generation is authorized or performed. DRIFT_CHECK: PASS.
+
+Serial qualification: 252 passed across scalar, isolated specialist, section
+work contract, S06 host safeguards, single-engine convergence, Code Mode
+workflow, and canonical delivery regression suites. Scoped Ruff lint and
+format, compilation, diff checks, manifest attestation and single-engine
+reachability passed.

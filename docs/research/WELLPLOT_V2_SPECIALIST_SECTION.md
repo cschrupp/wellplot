@@ -10,7 +10,7 @@ observation schema without executing or claiming publication.
 
 - **add_binding:** Add one addressable scalar to an appropriate existing
   track. Ground the track and source in inspection; supply the curve draft
-  with a proposal-local identity and exact channel. Preserve existing curves
+  with the exact channel and identity required below. Preserve existing curves
   and unrelated relationships. This is not a raster action or a move.
 - **add_track:** Create one track with its requested bindings when a suitable
   existing track is absent or a new track was requested. Preserve section,
@@ -29,6 +29,14 @@ observation schema without executing or claiming publication.
   objective with grounded source and track drafts. Do not reconstruct an
   existing section to work around a missing sparse action.
 
+Host-issued request-local handles are not names to invent. When
+`request_local_handles.bindings` supplies a handle for the requested binding,
+copy it verbatim into `binding.semantic_id`. Do not derive a replacement from
+the mnemonic. If the handle assignment is ambiguous, ask for clarification
+rather than guessing. Use a freely chosen proposal-local identity only for a
+new object for which no host identity is assigned and the action permits it.
+Use inspected handles verbatim when targeting existing objects.
+
 For dependent work, propose only the next supported action and carry the
 remaining objective explicitly. A proposed binding is not inspected state.
 Do not guess when several eligible sources apply; ask a targeted question.
@@ -44,12 +52,13 @@ Example: two eligible sources both contain literal CAL and the scope does
 not select one:
 `{"decision":{"disposition":"clarification","explanation":"Which inspected source should supply CAL: Run North or Run South?"},"rationale":"The source choice changes the scientific result."}`
 
-Example: a conductivity scalar is addressable in the assigned source and a
-compatible existing track has snapshot handle `track-2`:
-`{"decision":{"action":"add_binding","target":{"handle":"track-2"},"binding":{"semantic_id":"new-cond","channel":"EC"}},"rationale":"Use the existing track without changing its curves."}`
+Example: the assigned source Cedar Survey contains addressable scalar RESX;
+the existing destination has snapshot handle `track-2` and
+`request_local_handles.bindings` assigns `request.binding.8` to this binding:
+`{"decision":{"action":"add_binding","target":{"handle":"track-2"},"binding":{"semantic_id":"request.binding.8","channel":"RESX"}},"rationale":"Use the assigned binding handle on the existing track."}`
 
 Example: the user asks for a separate temperature track and the assigned
-source has addressable BHT:
+source has addressable BHT. No host identity is assigned to either new object:
 `{"decision":{"action":"add_track","track":{"semantic_id":"new-temperature","kind":"normal","title":"Temperature","bindings":[{"semantic_id":"bht","channel":"BHT"}]}},"rationale":"A separate track preserves existing track contents."}`
 
 Example: the inspected curve selector is `curve-2`, and the only request
@@ -58,5 +67,6 @@ is a linear display scale from 0 to 120 degC:
 
 For a between-curve fill, use `add_fill` only once both curve handles are
 grounded in the inspected track. For example, if the same track already
-contains the requested curves at `curve-a` and `curve-b`:
+contains the requested curves at `curve-a` and `curve-b`, and no host identity
+is assigned to the new fill:
 `{"decision":{"action":"add_fill","target":{"handle":"curve-a"},"fill":{"kind":"between_curves","semantic_id":"new-shade","target_binding":"curve-a","other_binding":"curve-b","color":"orange"}},"rationale":"Both fill endpoints are already inspected on the same track."}`

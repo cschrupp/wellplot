@@ -19,7 +19,7 @@ from .providers._v2_client import is_loopback_url, load_api_key, load_async_open
 ProviderName = Literal["openai", "openai_compat"]
 SECTION_SPECIALIST_MANUAL_PATH = Path("docs/research/WELLPLOT_V2_SPECIALIST_SECTION.md")
 SECTION_SPECIALIST_MANUAL_SHA256 = (
-    "f2522ae3d1191eb6db265af04c230e93d7f71a03b3194027e334d69a724088e0"
+    "ca335fe07467b16ddb4bb0ed73d033970cc4140064bf275cedaa0eaafecf3f1a"
 )
 
 

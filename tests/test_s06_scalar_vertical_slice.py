@@ -43,7 +43,7 @@ from wellplot.model.authoring import AuthoringDocumentSpec, AuthoringStyle
 
 FIXTURE_PATH = REPO_ROOT / "tests/fixtures/s06_scalar_vertical_slice.json"
 EXPECTED_SOURCE_SHA256 = "7e6c69c65713dc33303362ab91b767eb06371fd24a31856add8650e6d3bee1a9"
-EXPECTED_MANUAL_SHA256 = "f2522ae3d1191eb6db265af04c230e93d7f71a03b3194027e334d69a724088e0"
+EXPECTED_MANUAL_SHA256 = "ca335fe07467b16ddb4bb0ed73d033970cc4140064bf275cedaa0eaafecf3f1a"
 EXPECTED_RESPONSE_MANUAL_SHA256 = "782a1cf6b463b57211d3231aeb62214b50a681d5e4e69b68e6781c2555d33bcd"
 EXPECTED_RESPONSE_SCHEMA_SHA256 = "7cfe35615916d50c78f293870b72d72538b8e71b91d54c6ada4dc14a469f74ea"
 EXPECTED_SECTION_SCHEMA_SHA256 = "ac2928f97643f08becb002a5229a950ecbfa6adae62140bb40d39c5ae1e401a1"
@@ -209,6 +209,11 @@ def _operation_plan(
             "operation",
             ["PlannerWirePlan", "SectionSpecialistObservation", "ResponseAgentObservation"],
         ),
+        ("captured_handle", ["PlannerWirePlan", "SectionSpecialistObservation"]),
+        (
+            "authorized_handle",
+            ["PlannerWirePlan", "SectionSpecialistObservation", "ResponseAgentObservation"],
+        ),
         ("extra_operation", ["PlannerWirePlan"]),
         ("extra_report", ["PlannerWirePlan"]),
         ("extra_section", ["PlannerWirePlan"]),
@@ -241,7 +246,7 @@ def test_direct_factory_scalar_composition_over_mock_http(
 ) -> None:
     """Exercise the opt-in factory, admission firewall and both native corrections."""
     fixture = _fixture()
-    if scenario == "compact":
+    if scenario in {"compact", "captured_handle", "authorized_handle"}:
         plan = _planner_response()
     else:
         plan = _operation_plan(
@@ -251,6 +256,17 @@ def test_direct_factory_scalar_composition_over_mock_http(
             extra_section=scenario == "extra_section",
         )
     responses = [plan, _specialist_response(), {"response": "GR is plotted."}]
+    if scenario in {"captured_handle", "authorized_handle"}:
+        # Exact assistant content from smoke 004, then change only the binding identity.
+        captured = json.loads(
+            '{"decision":{"action":"add_binding","target":{"handle":"track-1"},"binding":{"se'
+            'mantic_id":"gr","channel":"GR"}},"rationale":"The assigned source contains an ad'
+            "dressable GR channel, and the Main track exists and is empty, making it the appr"
+            'opriate target for the requested binding."}'
+        )
+        if scenario == "authorized_handle":
+            captured["decision"]["binding"]["semantic_id"] = "request.binding.1"
+        responses[1] = captured
     if scenario.startswith("corrected_") or scenario == "both_corrections":
         responses.insert(0, {})
     elif scenario == "semantic_corrected_extra":
@@ -357,6 +373,18 @@ def test_direct_factory_scalar_composition_over_mock_http(
             body["chat_template_kwargs"] == {"enable_thinking": False} for body in request_bodies
         )
         assert clients[0].max_retries == 0
+        if scenario in {"captured_handle", "authorized_handle"}:
+            messages = request_bodies[1]["messages"]
+            assert messages[0]["content"] == (
+                REPO_ROOT / "docs/research/WELLPLOT_V2_SPECIALIST_SECTION.md"
+            ).read_text(encoding="utf-8")
+            context = json.loads(messages[-1]["content"])
+            assert context["request_local_handles"]["bindings"] == ["request.binding.1"]
+        if scenario == "captured_handle":
+            assert any(
+                item["code"] == "worker_contract_binding_mismatch"
+                for item in result.report_facts["compilation"]["diagnostics"]
+            )
         if "ResponseAgentObservation" in schemas:
             assert result.response_agent_status == "succeeded"
         else:
