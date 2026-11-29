@@ -107,6 +107,9 @@ class AuthoringResult:
     defaults_provenance: dict[str, str] = field(default_factory=dict)
     submitted_intent: dict[str, object] | None = None
     report_facts: dict[str, object] = field(default_factory=dict)
+    response_agent_status: str = "not_requested"
+    response_agent_text: str | None = None
+    response_agent_failure_code: str | None = None
 
     @property
     def draft_path(self) -> Path:

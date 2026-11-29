@@ -8,6 +8,7 @@ import re
 from collections import Counter
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
+from pathlib import Path
 from typing import Literal
 
 from pydantic import TypeAdapter, ValidationError
@@ -20,7 +21,11 @@ from ..providers.base import (
     StructuredGenerationResult,
 )
 from ..semantic_runtime import SemanticDiagnostic, SemanticMetrics, SemanticStageEvidence
-from .canonical_workers import SectionSemanticActionResponse, SectionSpecialistObservation
+from .canonical_workers import (
+    SectionSemanticActionResponse,
+    SectionSpecialistObservation,
+    SpecialistFinding,
+)
 from .enrichment import ResolvedSectionContext
 from .obligations import (
     ObligationKind,
@@ -59,6 +64,8 @@ from .worker_contracts import (
     SectionOperationContract,
     SectionWorkContract,
     SectionWorkContractError,
+    _channel_request_mnemonic,
+    _source_name,
     validate_section_action_contract,
 )
 
@@ -289,6 +296,8 @@ class CanonicalSectionWorker:
     """Generate and lower the one canonical section action contract."""
 
     backend: ModelBackendProtocol
+    independent_decision_manual: str | None = None
+    available_capability_ids: tuple[str, ...] = ()
 
     async def observe_first_response(
         self, request: StructuredGenerationRequest
@@ -440,24 +449,47 @@ class CanonicalSectionWorker:
                 normalization="PASS",
                 worker_obligation="FAIL",
             )
-        payload = {
-            "section_work_contract": _provider_work_contract(work_contract),
-            "operation_contract": _provider_operation_contract(operation_contract),
-            "section_task": _provider_section_task(task),
-            "section_context": _canonical_section_context(section_context, work_contract),
-            "authoritative_request": authoritative_request,
-            "authority_rules": {
-                "section_work_contract": "authoritative task-local requirements and action",
-                "operation_contract": "exact permitted operation refs, types, and request fields",
-                "section_context": "host-grounded source and existing-object facts",
-                "authoritative_request": "supporting context only",
-                "section_task": "supporting scoped decomposition only",
-            },
-        }
-        if work_contract.required_action != "add_binding":
-            payload["action_example"] = _section_action_example(work_contract.required_action)
-        request = StructuredGenerationRequest(
-            system_prompt=(
+        independent_decision = self.independent_decision_manual is not None
+        if independent_decision and not _is_supported_independent_scalar_decision(
+            task=task,
+            work_contract=work_contract,
+            operation_contract=operation_contract,
+        ):
+            return _canonical_failure(
+                "independent_section_decision_scope_unsupported",
+                "Independent decision observation is limited to one authorized scalar binding.",
+            )
+
+        if independent_decision:
+            payload = _independent_section_decision_payload(
+                task=task,
+                work_contract=work_contract,
+                context=section_context,
+                document=document,
+                authoritative_request=authoritative_request,
+                available_capability_ids=self.available_capability_ids,
+            )
+            system_prompt = self.independent_decision_manual
+        else:
+            payload = {
+                "section_work_contract": _provider_work_contract(work_contract),
+                "operation_contract": _provider_operation_contract(operation_contract),
+                "section_task": _provider_section_task(task),
+                "section_context": _canonical_section_context(section_context, work_contract),
+                "authoritative_request": authoritative_request,
+                "authority_rules": {
+                    "section_work_contract": "authoritative task-local requirements and action",
+                    "operation_contract": (
+                        "exact permitted operation refs, types, and request fields"
+                    ),
+                    "section_context": "host-grounded source and existing-object facts",
+                    "authoritative_request": "supporting context only",
+                    "section_task": "supporting scoped decomposition only",
+                },
+            }
+            if work_contract.required_action != "add_binding":
+                payload["action_example"] = _section_action_example(work_contract.required_action)
+            system_prompt = (
                 "You are the WellPlot section semantic serialization worker. The host has "
                 "already interpreted the request and resolved authoritative requirements. "
                 "The supplied SectionWorkContract is authoritative. Construct exactly one "
@@ -469,7 +501,9 @@ class CanonicalSectionWorker:
                 "Do not omit or invent objects. The example demonstrates structure only; its "
                 "values are not authoritative. Never emit canonical host IDs, filesystem paths, "
                 "programs, SDK calls, renderer state, or unrelated document state."
-            ),
+            )
+        request = StructuredGenerationRequest(
+            system_prompt=system_prompt,
             user_prompt=_json_payload(payload),
             timeout_seconds=timeout_seconds,
             temperature=temperature,
@@ -478,7 +512,11 @@ class CanonicalSectionWorker:
         try:
             generated = await self.backend.generate_structured(
                 request,
-                response_model=_ACTION_RESPONSE_MODELS[work_contract.required_action],
+                response_model=(
+                    SectionSpecialistObservation
+                    if independent_decision
+                    else _ACTION_RESPONSE_MODELS[work_contract.required_action]
+                ),
             )
         except ProviderRequestError:
             raise
@@ -487,9 +525,35 @@ class CanonicalSectionWorker:
                 "structured_schema_validation_failure",
                 "Section output did not match the canonical semantic action schema.",
             )
+        if independent_decision:
+            observation = SectionSpecialistObservation.model_validate(generated.value)
+            if observation.pending_objective is not None:
+                return _canonical_failure(
+                    "specialist_pending_objective_unresolved",
+                    "The scalar decision returned an additional unresolved objective.",
+                    normalization="PASS",
+                    worker_obligation="FAIL",
+                )
+            if isinstance(observation.decision, SpecialistFinding):
+                return _canonical_failure(
+                    f"specialist_finding_{observation.decision.disposition}",
+                    observation.decision.explanation,
+                    normalization="PASS",
+                    worker_obligation="FAIL",
+                )
+            proposed_decision = observation.decision
+        else:
+            proposed_decision = generated.value
         raw_action: SectionSemanticAction = TypeAdapter(SectionSemanticAction).validate_python(
-            generated.value
+            proposed_decision
         )
+        if independent_decision and not isinstance(raw_action, AddBindingAction):
+            return _canonical_failure(
+                "worker_contract_action_mismatch",
+                "Independent scalar decision selected an unauthorized action family.",
+                normalization="PASS",
+                worker_obligation="FAIL",
+            )
         try:
             error = self._validate_observed_action(
                 raw_action,
@@ -776,6 +840,138 @@ def _canonical_section_context(
             }
             for index, curve in enumerate(context.existing_curves, start=1)
         ],
+    }
+
+
+def _is_supported_independent_scalar_decision(
+    *,
+    task: SectionTask,
+    work_contract: SectionWorkContract,
+    operation_contract: SectionOperationContract | None,
+) -> bool:
+    """Keep the independent first-decision path inside the accepted scalar slice."""
+    if (
+        work_contract.required_action != "add_binding"
+        or operation_contract is None
+        or len(operation_contract.operations) != 1
+        or operation_contract.omitted_operations
+        or len(work_contract.required_bindings) != 1
+        or work_contract.required_tracks
+        or len(task.operations) != 1
+        or work_contract.target.kind != "existing_section"
+        or work_contract.target_handle is None
+        or work_contract.source_handle is None
+    ):
+        return False
+    operation = operation_contract.operations[0]
+    binding = work_contract.required_bindings[0]
+    return (
+        operation.operation_type == "ADD_BINDING"
+        and operation.condition_result == "UNCONDITIONAL"
+        and operation.parent_operation_id is None
+        and operation.requested_scale is None
+        and operation.requested_channel == binding.channel
+        and operation.target_handle == work_contract.target_handle
+        and binding.kind == "curve"
+        and binding.scale is None
+        and binding.color is None
+        and binding.line_style is None
+        and binding.line_width is None
+        and binding.alpha is None
+        and work_contract.source_handle == operation.source_handle
+    )
+
+
+def _independent_section_decision_payload(
+    *,
+    task: SectionTask,
+    work_contract: SectionWorkContract,
+    context: ResolvedSectionContext,
+    document: object,
+    authoritative_request: str,
+    available_capability_ids: tuple[str, ...],
+) -> dict[str, object]:
+    """Expose task outcomes and inspected facts without host-selected action contracts."""
+    document_dump = document.model_dump(mode="json")
+    document_sections = document_dump.get("sections", ())
+    matched_sections = [
+        section
+        for section in document_sections
+        if isinstance(section, dict) and section.get("id") == context.section_id
+    ]
+    if len(matched_sections) != 1:
+        raise ValueError("Independent scalar decision requires one resolved section.")
+    section = matched_sections[0]
+    existing_tracks = [
+        {"handle": track.handle, "title": track.title, "kind": track.kind}
+        for track in context.existing_tracks
+    ]
+    existing_curves = [
+        {
+            "handle": f"curve-{index}",
+            "track_title": curve.track_title,
+            "track_kind": curve.track_kind,
+            "channel": curve.channel,
+            "label": curve.label,
+        }
+        for index, curve in enumerate(context.existing_curves, start=1)
+    ]
+    inspected_sources: list[dict[str, object]] = []
+    for source in context.sources:
+        inspected_sources.append(
+            {
+                "handle": source.handle,
+                "basename": _source_name(source),
+                "labels": tuple(Path(label.replace("\\", "/")).name for label in source.labels),
+                "format": source.source_format,
+                "inspection_state": source.inspection_state,
+                "content_sha256": source.source_content_sha256,
+                "channels": [
+                    {
+                        "mnemonic": channel.mnemonic,
+                        "request_mnemonic": _channel_request_mnemonic(channel),
+                        "kind": channel.kind,
+                        "unit": channel.unit,
+                        "physical_identity": channel.physical_identity,
+                        "addressability": channel.addressability,
+                    }
+                    for channel in source.channels
+                ],
+            }
+        )
+    return {
+        "original_request": authoritative_request,
+        "assigned_objective": {
+            "goal": task.goal,
+            "requirements": task.requirements,
+            "source_hints": task.source_hints,
+        },
+        "request_constraints": task.constraints,
+        "document_facts": {
+            "name": document_dump.get("name"),
+            "title": document_dump.get("title"),
+            "subtitle": document_dump.get("subtitle"),
+            "section": {
+                "handle": context.section_handle,
+                "title": section.get("title"),
+                "tracks": existing_tracks,
+                "curves": existing_curves,
+            },
+        },
+        "inspected_sources": inspected_sources,
+        "available_capabilities": {
+            "capability_ids": available_capability_ids,
+            "object_kinds": ("section", "track", "binding", "curve", "fill"),
+        },
+        "request_local_handles": {
+            "section": context.section_handle,
+            "tracks": tuple(track.handle for track in context.existing_tracks),
+            "bindings": tuple(binding.handle for binding in work_contract.required_bindings),
+            "curves": tuple(
+                f"curve-{index}" for index in range(1, len(context.existing_curves) + 1)
+            ),
+            "sources": tuple(source.handle for source in context.sources),
+        },
     }
 
 

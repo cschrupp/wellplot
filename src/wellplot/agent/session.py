@@ -17,6 +17,7 @@ from ..model.intent import AuthoringDocumentIntent
 from ..semantic_catalog import SemanticPublicationContract
 from .code_mode.enrichment import ChannelContext, EnrichedSemanticContext, SourceCandidate
 from .code_mode.obligations import RequestCompilationResult, RequestObligation, ScopeBindingResult
+from .providers.base import StructuredGenerationRequest, StructuredGenerationResult
 from .semantic_runtime import SemanticStageEvidence
 
 CompilationMode = Literal["reconstruct", "revise"]
@@ -316,6 +317,14 @@ class _CompileFacadeProtocol(Protocol):
     ) -> _CompileResultLike:
         """Compile one host-owned document through the v2 graph."""
 
+    async def generate_structured(
+        self,
+        request: StructuredGenerationRequest,
+        *,
+        response_model: type[BaseModel],
+    ) -> StructuredGenerationResult[BaseModel]:
+        """Generate a response through the compiler's existing backend."""
+
 
 @dataclass(frozen=True, slots=True)
 class AgentSession:
@@ -323,6 +332,15 @@ class AgentSession:
 
     compiler: _CompileFacadeProtocol
     config: AgentSessionConfig = AgentSessionConfig()
+
+    async def generate_structured(
+        self,
+        request: StructuredGenerationRequest,
+        *,
+        response_model: type[BaseModel],
+    ) -> StructuredGenerationResult[BaseModel]:
+        """Generate through the compiler's canonical provider backend."""
+        return await self.compiler.generate_structured(request, response_model=response_model)
 
     async def build(
         self,

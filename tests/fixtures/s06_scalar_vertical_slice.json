@@ -1,0 +1,35 @@
+{
+  "fixture_version": "wellplot.s06.scalar-vertical-slice.v1",
+  "request": "In Main section, plot GR from 30-23a-3 8117_d.las on the Main track.",
+  "source": {
+    "path": "workspace/data/30-23a-3 8117_d.las",
+    "sha256": "7e6c69c65713dc33303362ab91b767eb06371fd24a31856add8650e6d3bee1a9",
+    "size_bytes": 5987785,
+    "format": "las",
+    "channel": {
+      "mnemonic": "GR",
+      "kind": "scalar",
+      "unit": "gAPI",
+      "physical_identity": {
+        "format": "LAS",
+        "curve_index": 7
+      }
+    }
+  },
+  "starting_document": {
+    "name": "S06 Synthetic R3 Scalar",
+    "section": {
+      "id": "main",
+      "title": "Main",
+      "subtitle": "Main",
+      "source_format": "las"
+    },
+    "track": {
+      "id": "main-track",
+      "title": "Main",
+      "kind": "normal",
+      "width_mm": 30,
+      "bindings": []
+    }
+  }
+}

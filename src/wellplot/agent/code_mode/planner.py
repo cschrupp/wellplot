@@ -1242,6 +1242,7 @@ class SemanticPlanner:
     backend: ModelBackendProtocol
     registry: CapabilityRegistry
     trace_callback: Callable[[Mapping[str, object]], None] | None = None
+    independent_scalar_section_decision: bool = False
 
     def _trace(self, event: str, **fields: object) -> None:
         """Emit opt-in, bounded planner observability without changing control flow."""
@@ -1449,6 +1450,15 @@ class SemanticPlanner:
         self._trace("WIRE_TO_CANONICAL_ENTER", attempt=wire_attempt)
         try:
             plan = _canonical_plan_from_wire(generated.value, compilation)
+            if (
+                self.independent_scalar_section_decision
+                and any(task.scalar_intent is not None for task in generated.value.section_tasks)
+                and (plan.report_task is not None or len(plan.section_tasks) != 1)
+            ):
+                raise PlannerHostRejection(
+                    "scalar_intent_extra_work_not_authorized",
+                    "Independent scalar observation cannot include additional work units.",
+                )
         except (ValidationError, PlannerSemanticFailure) as error:
             self._trace(
                 "WIRE_TO_CANONICAL_FAIL",

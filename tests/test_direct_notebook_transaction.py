@@ -186,7 +186,7 @@ def test_notebook_apply_rejects_unsatisfied_obligation_before_persist() -> None:
         ) as persist:
             applied = _apply_result(context=context, result=result, root=REPO_ROOT)
 
-        success, changed, rolled_back, errors, status, stages = applied
+        success, changed, rolled_back, errors, status, stages, _execution = applied
         assert success is False
         assert changed is False
         assert rolled_back is True
@@ -229,7 +229,7 @@ def test_notebook_semantic_stage_not_reached_before_verifier() -> None:
                 root=REPO_ROOT,
             )
 
-        success, changed, rolled_back, errors, status, stages = applied
+        success, changed, rolled_back, errors, status, stages, _execution = applied
         assert success is False
         assert changed is False
         assert rolled_back is False
@@ -296,7 +296,7 @@ def test_notebook_semantic_postcondition_fails_without_persistence() -> None:
         ):
             applied = _apply_result(context=context, result=result, root=REPO_ROOT)
 
-        success, changed, rolled_back, errors, status, stages = applied
+        success, changed, rolled_back, errors, status, stages, _execution = applied
         assert success is False
         assert changed is False
         assert rolled_back is True
@@ -339,7 +339,7 @@ def test_notebook_apply_rejects_unapproved_candidate_change_before_persist() -> 
                 "wellplot.agent.direct_notebook.mcp_service.persist_authoring_document"
             ) as persist,
         ):
-            success, changed, rolled_back, errors, status, stages = _apply_result(
+            success, changed, rolled_back, errors, status, stages, _execution = _apply_result(
                 context=context,
                 result=result,
                 root=REPO_ROOT,
@@ -393,7 +393,7 @@ def test_notebook_semantic_postcondition_passes_before_persistence() -> None:
                 side_effect=record_persist,
             ) as persist,
         ):
-            success, changed, rolled_back, errors, status, stages = _apply_result(
+            success, changed, rolled_back, errors, status, stages, _execution = _apply_result(
                 context=context,
                 result=result,
                 root=REPO_ROOT,
@@ -426,7 +426,7 @@ def test_notebook_apply_rejects_yaml_changed_after_snapshot() -> None:
         concurrent_bytes = b"# external change\n" + fixture_paths.single_logfile.read_bytes()
         fixture_paths.single_logfile.write_bytes(concurrent_bytes)
 
-        success, changed, rolled_back, errors, status, stages = _apply_result(
+        success, changed, rolled_back, errors, status, stages, _execution = _apply_result(
             context=context,
             result=_successful_result(),
             root=REPO_ROOT,
@@ -470,7 +470,7 @@ def test_notebook_apply_rejects_source_changed_after_snapshot() -> None:
         with fixture_paths.las_path.open("a", encoding="utf-8") as source_file:
             source_file.write("\n")
 
-        success, changed, rolled_back, errors, status, stages = _apply_result(
+        success, changed, rolled_back, errors, status, stages, _execution = _apply_result(
             context=context,
             result=_successful_result(),
             root=REPO_ROOT,
@@ -503,7 +503,7 @@ def test_notebook_apply_rejects_template_changed_after_snapshot() -> None:
         with template_path.open("a", encoding="utf-8") as template_file:
             template_file.write("\n# concurrent template edit\n")
 
-        success, changed, rolled_back, errors, status, stages = _apply_result(
+        success, changed, rolled_back, errors, status, stages, _execution = _apply_result(
             context=context,
             result=_successful_result(),
             root=REPO_ROOT,
@@ -569,7 +569,7 @@ def test_adapters_do_not_publish_partial_private_execution(adapter: str) -> None
                 notebook_context = _load_document_context(
                     fixture_paths.single_logfile, root=REPO_ROOT
                 )
-                success, changed, rolled_back, errors, status, _stages = _apply_result(
+                success, changed, rolled_back, errors, status, _stages, _execution = _apply_result(
                     context=notebook_context, result=result, root=REPO_ROOT
                 )
             else:
@@ -825,7 +825,7 @@ def test_notebook_classifies_publication_recovery_failure() -> None:
             "wellplot.agent.direct_notebook.mcp_service.persist_authoring_document",
             side_effect=error,
         ):
-            success, changed, rolled_back, errors, status, stages = _apply_result(
+            success, changed, rolled_back, errors, status, stages, _execution = _apply_result(
                 context=context,
                 result=_successful_result(),
                 root=REPO_ROOT,

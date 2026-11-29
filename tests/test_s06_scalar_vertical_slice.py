@@ -1,0 +1,774 @@
+"""Provider-free end-to-end qualification for the bounded S06 scalar turn."""
+
+from __future__ import annotations
+
+import asyncio
+import copy
+import hashlib
+import json
+import shutil
+import tempfile
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any
+from unittest.mock import patch
+
+import pytest
+import yaml
+from pydantic import BaseModel, ValidationError
+from tests._mcp_fixtures import REPO_ROOT, create_mcp_fixture_paths
+
+from wellplot.agent.code_mode.canonical_workers import SectionSpecialistObservation
+from wellplot.agent.code_mode.facade import CodeModeCompileResult
+from wellplot.agent.code_mode.source_loader import LogfileSourceLoader
+from wellplot.agent.composition import create_canonical_compile_facade
+from wellplot.agent.direct_notebook import DirectNotebookSession
+from wellplot.agent.providers.base import (
+    ProviderFailureCategory,
+    ProviderMetrics,
+    ProviderRequestError,
+    StructuredGenerationRequest,
+    StructuredGenerationResult,
+)
+from wellplot.agent.response_agent import ResponseAgentObservation
+from wellplot.agent.session import AgentSession, AgentSessionConfig
+from wellplot.api.serialize import report_to_dict
+from wellplot.authoring_service import AuthoringService
+from wellplot.logfile import load_logfile_text
+from wellplot.model.authoring import AuthoringDocumentSpec, AuthoringStyle
+
+FIXTURE_PATH = REPO_ROOT / "tests/fixtures/s06_scalar_vertical_slice.json"
+EXPECTED_SOURCE_SHA256 = "7e6c69c65713dc33303362ab91b767eb06371fd24a31856add8650e6d3bee1a9"
+EXPECTED_MANUAL_SHA256 = "f2522ae3d1191eb6db265af04c230e93d7f71a03b3194027e334d69a724088e0"
+EXPECTED_RESPONSE_MANUAL_SHA256 = "782a1cf6b463b57211d3231aeb62214b50a681d5e4e69b68e6781c2555d33bcd"
+EXPECTED_RESPONSE_SCHEMA_SHA256 = "7cfe35615916d50c78f293870b72d72538b8e71b91d54c6ada4dc14a469f74ea"
+EXPECTED_SECTION_SCHEMA_SHA256 = "ac2928f97643f08becb002a5229a950ecbfa6adae62140bb40d39c5ae1e401a1"
+EXPECTED_PLANNER_SCHEMA_SHA256 = "04c2111a29acd3914a47ce809e738798ca9fe0e7f473a0bc5447ba2e9d3e35b4"
+EVALUATIONS_ROOT = REPO_ROOT / "workspace/evaluations"
+
+
+def _fixture() -> dict[str, Any]:
+    return json.loads(FIXTURE_PATH.read_text(encoding="utf-8"))
+
+
+def _planner_response(
+    *,
+    section_hint: str = "Main",
+    source_hint: str = "30-23a-3 8117_d.las",
+    channel: str = "GR",
+    target: str = "Main",
+    extra_report_task: bool = False,
+    extra_section_task: bool = False,
+    omit_scalar_intent: bool = False,
+) -> dict[str, object]:
+    """Return a compact planner observation, not a host-selected assignment."""
+    section_task: dict[str, object] = {
+        "goal": "Plot the requested physical channel on the named track.",
+        "existing_section_hint": section_hint,
+        "source_hints": [source_hint],
+    }
+    if not omit_scalar_intent:
+        section_task["scalar_intent"] = {
+            "action": "plot_curve",
+            "channel_kind": "physical",
+            "channel_clue": channel,
+            "target_clue": target,
+        }
+    section_tasks = [section_task]
+    if extra_section_task:
+        section_tasks.append(copy.deepcopy(section_task))
+    response: dict[str, object] = {
+        "version": "wellplot.semantic-plan.v2",
+        "summary": "Plot the requested physical channel.",
+        "section_tasks": section_tasks,
+    }
+    if extra_report_task:
+        response["report_task"] = {
+            "goal": "Change the report title.",
+            "operations": [
+                {
+                    "local_ref": "extra-report-title",
+                    "scope_ref": "report",
+                    "verb": "SET",
+                    "object_kind": "report_field",
+                    "target_clue": "report title",
+                    "field_values": [{"field": "title", "state": "SET", "value": "Unauthorized"}],
+                }
+            ],
+        }
+    return response
+
+
+def _specialist_response(
+    *,
+    action: str = "add_binding",
+    channel: str = "GR",
+    target: str = "track-1",
+    binding_id: str = "request.binding.1",
+    finding_disposition: str = "clarification",
+    scale: dict[str, object] | None = None,
+    style: dict[str, object] | None = None,
+) -> dict[str, object]:
+    if action == "finding":
+        decision: dict[str, object] = {
+            "disposition": finding_disposition,
+            "explanation": "Which inspected source should supply the requested curve?",
+        }
+    elif action == "add_track":
+        decision = {
+            "action": "add_track",
+            "track": {
+                "semantic_id": "unrequested-track",
+                "kind": "normal",
+                "title": "Extra",
+                "bindings": [{"semantic_id": "extra-gr", "channel": "GR"}],
+            },
+        }
+    elif action == "reconstruct":
+        decision = {
+            "action": "reconstruct",
+            "section": {
+                "title": "Main",
+                "source_candidate": "source-1",
+                "tracks": [
+                    {
+                        "semantic_id": "main-track",
+                        "kind": "normal",
+                        "title": "Main",
+                        "width_mm": 30,
+                        "bindings": [
+                            {"semantic_id": binding_id, "channel": channel},
+                            {"semantic_id": "unrequested-cgr", "channel": "CGR"},
+                        ],
+                    }
+                ],
+            },
+        }
+    else:
+        binding: dict[str, object] = {"semantic_id": binding_id, "channel": channel}
+        if scale is not None:
+            binding["scale"] = scale
+        if style is not None:
+            binding["style"] = style
+        decision = {
+            "action": action,
+            "target": {"handle": target},
+            "binding": binding,
+        }
+    return {
+        "decision": decision,
+        "rationale": "Use the inspected physical channel on the existing Main track.",
+    }
+
+
+class _ScriptedBackend:
+    """Inject typed role observations at the canonical provider boundary."""
+
+    def __init__(self, responses: list[dict[str, object]]) -> None:
+        self.responses = list(responses)
+        self.calls: list[tuple[StructuredGenerationRequest, type[BaseModel]]] = []
+        self.raw_responses: list[dict[str, object]] = []
+        self.canonical_results: list[CodeModeCompileResult] = []
+        self.after_generation: (
+            Callable[[StructuredGenerationRequest, type[BaseModel], BaseModel], None] | None
+        ) = None
+
+    async def generate_structured(
+        self,
+        request: StructuredGenerationRequest,
+        *,
+        response_model: type[BaseModel],
+    ) -> StructuredGenerationResult:
+        self.calls.append((request, response_model))
+        if not self.responses:
+            raise AssertionError("The canonical path made an unexpected generation call.")
+        raw = self.responses.pop(0)
+        self.raw_responses.append(copy.deepcopy(raw))
+        try:
+            value = response_model.model_validate(raw)
+        except ValidationError as error:
+            raise ProviderRequestError(
+                ProviderFailureCategory.VALIDATION,
+                "Injected response failed local typed validation.",
+            ) from error
+        if self.after_generation is not None:
+            self.after_generation(request, response_model, value)
+        return StructuredGenerationResult(
+            value=value,
+            metrics=ProviderMetrics(input_tokens=10, output_tokens=10, total_tokens=20),
+        )
+
+
+def _write_starting_document(root: Path, *, source_path: Path | None = None) -> Path:
+    fixture = _fixture()
+    paths = create_mcp_fixture_paths(root / "fixture")
+    mapping = yaml.safe_load(paths.single_logfile.read_text(encoding="utf-8"))
+    mapping["name"] = fixture["starting_document"]["name"]
+    layout = mapping["document"]["layout"]
+    section = copy.deepcopy(layout["log_sections"][0])
+    section["id"] = fixture["starting_document"]["section"]["id"]
+    section["title"] = fixture["starting_document"]["section"]["title"]
+    section["subtitle"] = fixture["starting_document"]["section"]["subtitle"]
+    section["data"]["source_path"] = str(source_path or REPO_ROOT / fixture["source"]["path"])
+    section["data"]["source_format"] = fixture["source"]["format"]
+    track = copy.deepcopy(fixture["starting_document"]["track"])
+    track.pop("bindings", None)
+    section["tracks"] = [track]
+    layout["log_sections"] = [section]
+    mapping["document"]["bindings"]["channels"] = []
+    paths.single_logfile.write_text(yaml.safe_dump(mapping, sort_keys=False), encoding="utf-8")
+    return paths.single_logfile
+
+
+def _adapter(responses: list[dict[str, object]]) -> tuple[DirectNotebookSession, _ScriptedBackend]:
+    backend = _ScriptedBackend(responses)
+    facade = create_canonical_compile_facade(
+        backend=backend,
+        server_root=REPO_ROOT,
+        independent_scalar_section_decision=True,
+        result_callback=backend.canonical_results.append,
+    )
+    session = AgentSession(
+        compiler=facade,
+        config=AgentSessionConfig(
+            timeout_seconds=30.0,
+            temperature=0.0,
+            max_output_tokens=4096,
+        ),
+    )
+    return (
+        DirectNotebookSession(
+            session=session,
+            provider="provider-free-test-double",
+            model="provider-free-test-double",
+            credential_source=None,
+            server_root=REPO_ROOT,
+        ),
+        backend,
+    )
+
+
+def _saved_document(path: Path) -> AuthoringDocumentSpec:
+    spec = load_logfile_text(
+        path.read_text(encoding="utf-8"),
+        base_dir=path.parent,
+        allowed_root=REPO_ROOT,
+    )
+    return AuthoringService.from_mapping(report_to_dict(spec)).document
+
+
+def _without_legacy_compatibility_metadata(value: object) -> object:
+    """Compare user-authored state apart from serializer-maintained legacy mirrors."""
+    if isinstance(value, dict):
+        normalized: dict[str, object] = {}
+        for key, item in value.items():
+            if key == "extensions" and isinstance(item, dict):
+                remaining = {
+                    name: _without_legacy_compatibility_metadata(nested)
+                    for name, nested in item.items()
+                    if name != "compatibility"
+                }
+                if remaining:
+                    normalized[key] = remaining
+            else:
+                normalized[key] = _without_legacy_compatibility_metadata(item)
+        return normalized
+    if isinstance(value, list):
+        return [_without_legacy_compatibility_metadata(item) for item in value]
+    return value
+
+
+def _schema_sha256(model: type[BaseModel]) -> str:
+    payload = json.dumps(
+        model.model_json_schema(),
+        sort_keys=True,
+        separators=(",", ":"),
+    ).encode("utf-8")
+    return hashlib.sha256(payload).hexdigest()
+
+
+def test_s06_scalar_turn_uses_canonical_planner_worker_transaction_and_response_agent() -> None:
+    """Run the exact request through the real compiler, worker, private apply and reload."""
+    fixture = _fixture()
+    source_path = REPO_ROOT / fixture["source"]["path"]
+    assert source_path.stat().st_size == fixture["source"]["size_bytes"]
+    assert hashlib.sha256(source_path.read_bytes()).hexdigest() == EXPECTED_SOURCE_SHA256
+    assert (
+        hashlib.sha256(
+            (REPO_ROOT / "docs/research/WELLPLOT_V2_SPECIALIST_SECTION.md").read_bytes()
+        ).hexdigest()
+        == EXPECTED_MANUAL_SHA256
+    )
+    assert (
+        hashlib.sha256(
+            (REPO_ROOT / "docs/research/WELLPLOT_V2_RESPONSE_AGENT_INSTRUCTIONS.md").read_bytes()
+        ).hexdigest()
+        == EXPECTED_RESPONSE_MANUAL_SHA256
+    )
+    schema_bytes = json.dumps(
+        ResponseAgentObservation.model_json_schema(),
+        sort_keys=True,
+        separators=(",", ":"),
+    ).encode("utf-8")
+    assert hashlib.sha256(schema_bytes).hexdigest() == EXPECTED_RESPONSE_SCHEMA_SHA256
+
+    backend_responses = [
+        _planner_response(),
+        _specialist_response(),
+        {"response": "Physical GR is now plotted on the Main track from the named LAS."},
+    ]
+    with tempfile.TemporaryDirectory(
+        dir=EVALUATIONS_ROOT,
+        prefix="s06-scalar-transaction-",
+    ) as temporary_root:
+        logfile_path = _write_starting_document(Path(temporary_root))
+        from wellplot.agent.direct_notebook import _load_document_context
+
+        original = _load_document_context(logfile_path, root=REPO_ROOT).document
+        original_saved_state = _saved_document(logfile_path)
+        adapter, backend = _adapter(backend_responses)
+        result = asyncio.run(
+            adapter.revise(
+                feedback=fixture["request"],
+                logfile_path=logfile_path,
+                response_agent=True,
+            )
+        )
+
+        assert result.report_facts["success"] is True
+        assert result.response_agent_status == "succeeded"
+        assert result.response_agent_text == result.final_text
+        assert len(backend.canonical_results) == 1
+        canonical_result = backend.canonical_results[0]
+        assert canonical_result.success is True
+        assert canonical_result.requirement_compilation is not None
+        assert canonical_result.scope_binding is not None
+        assert canonical_result.requirement_compilation.requirements.request_sha256 == (
+            hashlib.sha256(fixture["request"].encode("utf-8")).hexdigest()
+        )
+        assert len(backend.calls) == 3
+        assert backend.raw_responses == backend_responses
+        assert [model.__name__ for _, model in backend.calls] == [
+            "_PlannerWirePlan",
+            "SectionSpecialistObservation",
+            "ResponseAgentObservation",
+        ]
+        assert _schema_sha256(backend.calls[0][1]) == EXPECTED_PLANNER_SCHEMA_SHA256
+        assert _schema_sha256(backend.calls[1][1]) == EXPECTED_SECTION_SCHEMA_SHA256
+        assert _schema_sha256(backend.calls[2][1]) == EXPECTED_RESPONSE_SCHEMA_SHA256
+        assert all(REPO_ROOT.as_posix() not in request.user_prompt for request, _ in backend.calls)
+
+        specialist_request, specialist_model = backend.calls[1]
+        assert specialist_model is SectionSpecialistObservation
+        specialist_payload = json.loads(specialist_request.user_prompt)
+        assert specialist_request.system_prompt == (
+            REPO_ROOT / "docs/research/WELLPLOT_V2_SPECIALIST_SECTION.md"
+        ).read_text(encoding="utf-8")
+        assert specialist_payload["original_request"] == fixture["request"]
+        assert specialist_payload["assigned_objective"]["goal"]
+        assert specialist_payload["assigned_objective"]["source_hints"] == ["30-23a-3 8117_d.las"]
+        assert specialist_payload["request_constraints"] == []
+        assert specialist_payload["inspected_sources"][0]["content_sha256"] == (
+            EXPECTED_SOURCE_SHA256
+        )
+        assert specialist_payload["inspected_sources"][0]["basename"] == ("30-23a-3 8117_d.las")
+        source_channel = next(
+            item
+            for item in specialist_payload["inspected_sources"][0]["channels"]
+            if item["mnemonic"] == "GR"
+        )
+        assert source_channel["kind"] == fixture["source"]["channel"]["kind"]
+        assert source_channel["unit"] == "gAPI"
+        assert source_channel["physical_identity"] == {
+            "format": "LAS",
+            "curve_index": 7,
+        }
+        assert specialist_payload["document_facts"]["section"]["title"] == "Main"
+        assert specialist_payload["document_facts"]["section"]["tracks"] == [
+            {"handle": "track-1", "title": "Main", "kind": "normal"}
+        ]
+        assert specialist_payload["available_capabilities"]["capability_ids"]
+        assert specialist_payload["available_capabilities"]["object_kinds"]
+        assert specialist_payload["request_local_handles"]["tracks"] == ["track-1"]
+        assert specialist_payload["request_local_handles"]["bindings"] == ["request.binding.1"]
+        assert REPO_ROOT.as_posix() not in specialist_request.user_prompt
+        for forbidden in (
+            "section_work_contract",
+            "operation_contract",
+            "required_action",
+            "action_example",
+            "ADD_BINDING",
+            "add_binding",
+        ):
+            assert forbidden not in specialist_request.user_prompt
+
+        response_request, response_model = backend.calls[2]
+        assert response_model is ResponseAgentObservation
+        response_payload = json.loads(response_request.user_prompt)
+        assert response_payload["original_request"] == fixture["request"]
+        assert response_payload["verified_outcome"]["status"] == "published_and_verified"
+        assert response_payload["verified_outcome"]["saved_state_readback_matches_candidate"]
+        assert (
+            response_payload["verified_outcome"]["private_candidate_sha256"]
+            == (result.report_facts["private_candidate_sha256"])
+        )
+        assert response_payload["verified_outcome"]["serialized_candidate_sha256"] == (
+            hashlib.sha256(logfile_path.read_bytes()).hexdigest()
+        )
+        assert response_payload["verified_outcome"]["saved_document_content_sha256"] == (
+            hashlib.sha256(logfile_path.read_bytes()).hexdigest()
+        )
+        assert (
+            response_payload["verified_outcome"]["serialized_candidate_canonical_sha256"]
+            == (response_payload["saved_document"]["canonical_document_sha256"])
+        )
+        outcomes = response_payload["verified_outcome"]["operation_outcomes"]
+        assert len(outcomes) == 1
+        assert outcomes[0]["action"] == "create"
+        assert outcomes[0]["object_kind"] == "curve_binding"
+        assert outcomes[0]["status"] == "completed"
+        assert outcomes[0]["postcondition_verified"] is True
+        assert outcomes[0]["after_document_sha256"]
+        assert response_payload["saved_document"]["title"] == original.title
+        assert response_payload["inspected_facts"]["status"] == "verified"
+        assert REPO_ROOT.as_posix() not in response_request.user_prompt
+
+        persisted = _saved_document(logfile_path)
+        assert persisted.name == fixture["starting_document"]["name"]
+        assert len(persisted.sections) == 1
+        section = persisted.sections[0]
+        assert section.id == "main"
+        assert section.title == "Main"
+        assert Path(section.data_source.source_path).resolve() == source_path.resolve()
+        assert len(section.tracks) == 1
+        track = section.tracks[0]
+        assert track.id == "main-track"
+        assert track.title == "Main"
+        assert track.kind == "normal"
+        assert track.width_mm == 30
+        assert len(track.bindings) == 1
+        binding = track.bindings[0]
+        assert binding.channel == "GR"
+        assert binding.scale is None
+        assert binding.label == "GR"
+        assert binding.style == AuthoringStyle()
+
+        final_without_new_binding = persisted.model_dump(mode="json")
+        final_without_new_binding["sections"][0]["tracks"][0]["bindings"] = []
+        assert _without_legacy_compatibility_metadata(final_without_new_binding) == (
+            _without_legacy_compatibility_metadata(original_saved_state.model_dump(mode="json"))
+        )
+
+        inspected_source = LogfileSourceLoader(runtime_root=REPO_ROOT).load(
+            source_path,
+            "las",
+        )
+        actual_gr = next(
+            channel for channel in inspected_source.channels if channel.mnemonic == "GR"
+        )
+        assert actual_gr.physical_identity == {"format": "LAS", "curve_index": 7}
+        assert actual_gr.unit == "gAPI"
+        assert hashlib.sha256(source_path.read_bytes()).hexdigest() == EXPECTED_SOURCE_SHA256
+        assert result.operation_outcomes[0]["postcondition_verified"] is True
+        assert result.report_facts["private_candidate_sha256"]
+        assert result.report_facts["host_stage_evidence"]["private_execution"] == "PASS"
+        for stage in (
+            "reconciliation",
+            "private_execution",
+            "source_snapshot_recheck",
+            "canonical_validation",
+            "post_lowering_obligation",
+            "preservation",
+            "semantic_postcondition",
+            "persistence",
+            "reload",
+        ):
+            assert result.report_facts["host_stage_evidence"][stage] == "PASS"
+
+
+def test_response_agent_failure_does_not_replay_or_invalidate_saved_transaction() -> None:
+    """An invalid response-agent output cannot undo verified canonical authoring."""
+    fixture = _fixture()
+    with tempfile.TemporaryDirectory(
+        dir=EVALUATIONS_ROOT,
+        prefix="s06-scalar-response-failure-",
+    ) as temporary_root:
+        logfile_path = _write_starting_document(Path(temporary_root))
+        adapter, backend = _adapter(
+            [
+                _planner_response(),
+                _specialist_response(),
+                {"response": "   "},
+            ]
+        )
+
+        result = asyncio.run(
+            adapter.revise(
+                feedback=fixture["request"],
+                logfile_path=logfile_path,
+                response_agent=True,
+            )
+        )
+
+        assert len(backend.calls) == 3
+        assert backend.raw_responses == [
+            _planner_response(),
+            _specialist_response(),
+            {"response": "   "},
+        ]
+        assert [model.__name__ for _, model in backend.calls] == [
+            "_PlannerWirePlan",
+            "SectionSpecialistObservation",
+            "ResponseAgentObservation",
+        ]
+        assert result.report_facts["success"] is True
+        assert result.report_facts["host_stage_evidence"]["persistence"] == "PASS"
+        assert result.operation_outcomes[0]["postcondition_verified"] is True
+        assert result.response_agent_status == "failed"
+        assert result.response_agent_failure_code == "response_provider_validation"
+        saved = _saved_document(logfile_path)
+        assert saved.sections[0].tracks[0].bindings[0].channel == "GR"
+
+
+@pytest.mark.parametrize(
+    ("planner_options", "expected_code"),
+    [
+        ({"omit_scalar_intent": True}, "provider.validation"),
+        ({"section_hint": "Other"}, "scalar_intent_not_authorized"),
+        ({"target": "Other"}, "scalar_intent_not_authorized"),
+        ({"source_hint": "other.las"}, "scalar_intent_not_authorized"),
+        ({"channel": "CGR"}, "scalar_intent_not_authorized"),
+        ({"extra_section_task": True}, "scalar_intent_extra_work_not_authorized"),
+        ({"extra_report_task": True}, "scalar_intent_extra_work_not_authorized"),
+    ],
+)
+def test_planner_scope_source_channel_and_extra_objectives_fail_before_apply(
+    planner_options: dict[str, object],
+    expected_code: str,
+) -> None:
+    """Do not let planner proposals escape original scalar scope or add work."""
+    with tempfile.TemporaryDirectory(
+        dir=EVALUATIONS_ROOT,
+        prefix="s06-scalar-planner-negative-",
+    ) as temporary_root:
+        logfile_path = _write_starting_document(Path(temporary_root))
+        before = logfile_path.read_bytes()
+        adapter, backend = _adapter([_planner_response(**planner_options)])
+        with (
+            patch("wellplot.agent._private_apply.execute_authoring_plan") as execute,
+            patch(
+                "wellplot.agent.direct_notebook.mcp_service.persist_authoring_document"
+            ) as persist,
+        ):
+            result = asyncio.run(
+                adapter.revise(feedback=_fixture()["request"], logfile_path=logfile_path)
+            )
+        execute.assert_not_called()
+        persist.assert_not_called()
+        assert len(backend.calls) == 1
+        assert logfile_path.read_bytes() == before
+        diagnostics = result.report_facts["compilation"]["diagnostics"]
+        assert any(expected_code in item["code"] for item in diagnostics)
+
+
+@pytest.mark.parametrize(
+    ("specialist_options", "expected_code"),
+    [
+        ({"action": "add_track"}, "worker_contract_action_mismatch"),
+        ({"action": "reconstruct"}, "worker_contract_action_mismatch"),
+        ({"binding_id": "invented-binding"}, "worker_contract_binding_mismatch"),
+        ({"channel": "CGR"}, "worker_contract_binding_mismatch"),
+        ({"target": "unknown-track"}, "worker_contract_binding_mismatch"),
+        (
+            {"scale": {"kind": "linear", "minimum": 0, "maximum": 150, "unit": "gAPI"}},
+            "worker_contract_binding_mismatch",
+        ),
+        ({"style": {"color": "red"}}, "worker_contract_binding_mismatch"),
+        ({"action": "finding"}, "specialist_finding_clarification"),
+        (
+            {"action": "finding", "finding_disposition": "unavailable"},
+            "specialist_finding_unavailable",
+        ),
+    ],
+)
+def test_incorrect_or_non_executable_specialist_decisions_never_mutate(
+    specialist_options: dict[str, object],
+    expected_code: str,
+) -> None:
+    """Reject wrong action, source clue, track, display changes and findings."""
+    with tempfile.TemporaryDirectory(
+        dir=EVALUATIONS_ROOT,
+        prefix="s06-scalar-specialist-negative-",
+    ) as temporary_root:
+        logfile_path = _write_starting_document(Path(temporary_root))
+        before = logfile_path.read_bytes()
+        adapter, backend = _adapter(
+            [_planner_response(), _specialist_response(**specialist_options)]
+        )
+        with (
+            patch("wellplot.agent._private_apply.execute_authoring_plan") as execute,
+            patch(
+                "wellplot.agent.direct_notebook.mcp_service.persist_authoring_document"
+            ) as persist,
+        ):
+            result = asyncio.run(
+                adapter.revise(
+                    feedback=_fixture()["request"],
+                    logfile_path=logfile_path,
+                    response_agent=True,
+                )
+            )
+        execute.assert_not_called()
+        persist.assert_not_called()
+        assert len(backend.calls) == 2
+        assert backend.raw_responses == [
+            _planner_response(),
+            _specialist_response(**specialist_options),
+        ]
+        assert result.response_agent_status == "not_run"
+        assert "cannot confirm completion" in result.final_text
+        assert logfile_path.read_bytes() == before
+        diagnostics = result.report_facts["compilation"]["diagnostics"]
+        assert any(expected_code in item["code"] for item in diagnostics)
+
+
+def test_changed_source_digest_after_private_execution_blocks_persistence() -> None:
+    """A source changed during private execution invalidates the candidate."""
+    fixture = _fixture()
+    original_source = REPO_ROOT / fixture["source"]["path"]
+    with tempfile.TemporaryDirectory(
+        dir=EVALUATIONS_ROOT,
+        prefix="s06-scalar-stale-source-",
+    ) as temporary_root:
+        root = Path(temporary_root)
+        copied_source = root / "source" / original_source.name
+        copied_source.parent.mkdir()
+        shutil.copyfile(original_source, copied_source)
+        logfile_path = _write_starting_document(root, source_path=copied_source)
+        before_document = logfile_path.read_bytes()
+        adapter, backend = _adapter([_planner_response(), _specialist_response()])
+        from wellplot.agent import _private_apply
+
+        execute_authoring_plan = _private_apply.execute_authoring_plan
+
+        def execute_then_change_source(*args: object, **kwargs: object) -> object:
+            execution = execute_authoring_plan(*args, **kwargs)
+            with copied_source.open("ab") as source_file:
+                source_file.write(b"\\n")
+            return execution
+
+        with (
+            patch(
+                "wellplot.agent._private_apply.execute_authoring_plan",
+                side_effect=execute_then_change_source,
+            ) as execute,
+            patch(
+                "wellplot.agent.direct_notebook.mcp_service.persist_authoring_document"
+            ) as persist,
+        ):
+            result = asyncio.run(
+                adapter.revise(
+                    feedback=fixture["request"],
+                    logfile_path=logfile_path,
+                    response_agent=True,
+                )
+            )
+
+        execute.assert_called_once()
+        persist.assert_not_called()
+        assert len(backend.calls) == 2
+        assert result.report_facts["apply_status"] == "stale_snapshot_conflict"
+        assert result.report_facts["host_stage_evidence"]["private_execution"] == "PASS"
+        assert result.report_facts["host_stage_evidence"]["source_snapshot_recheck"] == "FAIL"
+        assert result.report_facts["host_stage_evidence"]["persistence"] == "NOT_REACHED"
+        assert result.response_agent_status == "not_run"
+        assert logfile_path.read_bytes() == before_document
+        assert hashlib.sha256(original_source.read_bytes()).hexdigest() == EXPECTED_SOURCE_SHA256
+
+
+def test_changed_document_prevents_response_agent_success_claim() -> None:
+    """A stale saved document is not overwritten or described as completed."""
+    fixture = _fixture()
+    with tempfile.TemporaryDirectory(
+        dir=EVALUATIONS_ROOT,
+        prefix="s06-scalar-stale-document-",
+    ) as temporary_root:
+        logfile_path = _write_starting_document(Path(temporary_root))
+        adapter, backend = _adapter([_planner_response(), _specialist_response()])
+        external_state: dict[str, bytes] = {}
+
+        def alter_document_during_compilation(
+            _request: StructuredGenerationRequest,
+            response_model: type[BaseModel],
+            _value: BaseModel,
+        ) -> None:
+            if response_model is SectionSpecialistObservation:
+                mapping = yaml.safe_load(logfile_path.read_text(encoding="utf-8"))
+                mapping["name"] = "External concurrent edit"
+                external_state["bytes"] = yaml.safe_dump(
+                    mapping,
+                    sort_keys=False,
+                ).encode("utf-8")
+                logfile_path.write_bytes(external_state["bytes"])
+
+        backend.after_generation = alter_document_during_compilation
+        result = asyncio.run(
+            adapter.revise(
+                feedback=fixture["request"],
+                logfile_path=logfile_path,
+                response_agent=True,
+            )
+        )
+        assert len(backend.calls) == 2
+        assert result.report_facts["host_stage_evidence"]["private_execution"] == "PASS"
+        assert result.report_facts["apply_status"] == "stale_snapshot_conflict"
+        assert result.report_facts["host_stage_evidence"]["persistence"] == "FAIL"
+        assert result.response_agent_status == "not_run"
+        assert "cannot confirm completion" in result.final_text
+        assert logfile_path.read_bytes() == external_state["bytes"]
+
+
+def test_source_changed_after_persistence_prevents_response_generation() -> None:
+    """A stale inspected source cannot support a response-agent success claim."""
+    fixture = _fixture()
+    original_source = REPO_ROOT / fixture["source"]["path"]
+    with tempfile.TemporaryDirectory(
+        dir=EVALUATIONS_ROOT,
+        prefix="s06-scalar-post-persist-source-change-",
+    ) as temporary_root:
+        root = Path(temporary_root)
+        copied_source = root / "source" / original_source.name
+        copied_source.parent.mkdir()
+        shutil.copyfile(original_source, copied_source)
+        logfile_path = _write_starting_document(root, source_path=copied_source)
+        adapter, backend = _adapter([_planner_response(), _specialist_response()])
+        from wellplot.agent.direct_notebook import mcp_service
+
+        persist_authoring_document = mcp_service.persist_authoring_document
+
+        def persist_then_change_source(*args: object, **kwargs: object) -> object:
+            publication = persist_authoring_document(*args, **kwargs)
+            with copied_source.open("ab") as source_file:
+                source_file.write(b"\n# Changed after persistence\n")
+            return publication
+
+        with patch(
+            "wellplot.agent.direct_notebook.mcp_service.persist_authoring_document",
+            side_effect=persist_then_change_source,
+        ) as persist:
+            result = asyncio.run(
+                adapter.revise(
+                    feedback=fixture["request"],
+                    logfile_path=logfile_path,
+                    response_agent=True,
+                )
+            )
+
+        persist.assert_called_once()
+        assert len(backend.calls) == 2
+        assert result.report_facts["success"] is True
+        assert result.report_facts["host_stage_evidence"]["persistence"] == "PASS"
+        assert result.response_agent_status == "not_run"
+        assert "source changed after verification" in result.final_text
+        saved = _saved_document(logfile_path)
+        assert saved.sections[0].tracks[0].bindings[0].channel == "GR"

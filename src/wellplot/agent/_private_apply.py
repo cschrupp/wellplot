@@ -337,13 +337,19 @@ def _apply_private_authoring(
     """Reconcile, execute on a private service, and verify the candidate."""
     stages: dict[str, str] = {}
 
-    def rejected(status: str, *errors: str, rolled_back: bool = False) -> _PrivateApplyResult:
+    def rejected(
+        status: str,
+        *errors: str,
+        rolled_back: bool = False,
+        execution: AuthoringExecutionResult | None = None,
+    ) -> _PrivateApplyResult:
         return _PrivateApplyResult(
             candidate=None,
             stages=stages,
             failure_status=status,
             errors=errors,
             rolled_back=rolled_back,
+            execution=execution,
         )
 
     retained = inspected.plan.requirement_compilation if inspected is not None else None
@@ -465,9 +471,25 @@ def _apply_private_authoring(
         execution = execute_authoring_plan(private_service, plan)
     if not execution.success:
         return rejected(
-            "execution_failed", *(str(error) for error in execution.errors), rolled_back=True
+            "execution_failed",
+            *(str(error) for error in execution.errors),
+            rolled_back=True,
+            execution=execution,
         )
     stages["private_execution"] = "PASS"
+
+    if inspected is not None:
+        try:
+            validate_enriched_snapshot(inspected, document)
+        except ValueError as error:
+            stages["source_snapshot_recheck"] = "FAIL"
+            return rejected(
+                "stale_snapshot_conflict",
+                f"stale_or_invalid_inspection_snapshot: {error}",
+                rolled_back=True,
+                execution=execution,
+            )
+        stages["source_snapshot_recheck"] = "PASS"
 
     validation = private_service.validate()
     if not validation.valid:
@@ -505,5 +527,5 @@ def _apply_private_authoring(
         stages=stages,
         changed=document.model_dump(mode="json") != candidate.model_dump(mode="json"),
         plan=plan if _admitted_plan is not None else None,
-        execution=execution if _admitted_plan is not None else None,
+        execution=execution,
     )

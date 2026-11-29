@@ -404,15 +404,12 @@ def _source_handle(
         return "source-1" if len(section_context.sources) == 1 else None
     requested_name = re.split(r"[/\\]", str(requested_source))[-1]
     wanted = _work_handle(requested_name)
-    matches = [
-        index
-        for index, source in enumerate(section_context.sources)
-        if wanted
-        in {
-            _work_handle(_source_name(source)),
-            *(_work_handle(label) for label in source.labels),
-        }
-    ]
+    matches: list[int] = []
+    for index, source in enumerate(section_context.sources):
+        identities = {_work_handle(_source_basename(source))}
+        identities.update(_work_handle(re.split(r"[/\\]", label)[-1]) for label in source.labels)
+        if wanted in identities:
+            matches.append(index)
     if len(matches) != 1:
         code = "section_work_source_missing" if not matches else "section_work_source_ambiguous"
         raise SectionWorkContractError(code, "The requested source is not uniquely inspected.")
@@ -578,15 +575,17 @@ def _channel_request_mnemonic(channel: ChannelContext) -> str | None:
 
 
 def _source_name(source: object) -> str:
-    """Project a basename only; never expose a canonical source path."""
-    labels = tuple(getattr(source, "labels", ()))
+    """Project the canonical basename without exposing a source path."""
+    basename = _source_basename(source)
+    return basename or "source"
+
+
+def _source_basename(source: object) -> str:
+    """Return the canonical basename or a bounded non-path source identity."""
     canonical_path = getattr(source, "canonical_path", None)
-    fallback = (
-        Path(canonical_path).name if canonical_path else getattr(source, "candidate_id", "source")
-    )
-    raw = labels[0] if labels else str(fallback)
-    name = re.split(r"[/\\]", raw)[-1].strip()
-    return name or "source"
+    fallback = getattr(source, "name", None) or getattr(source, "candidate_id", "source")
+    raw = Path(canonical_path).name if canonical_path else str(fallback)
+    return re.split(r"[/\\]", raw)[-1].strip()
 
 
 def _existing_curve_handle(

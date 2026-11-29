@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any, Literal
@@ -16,6 +17,18 @@ from .code_mode.workflow import CodeModeGraphDependencies
 from .providers._v2_client import is_loopback_url, load_api_key, load_async_openai_client
 
 ProviderName = Literal["openai", "openai_compat"]
+SECTION_SPECIALIST_MANUAL_PATH = Path("docs/research/WELLPLOT_V2_SPECIALIST_SECTION.md")
+SECTION_SPECIALIST_MANUAL_SHA256 = (
+    "f2522ae3d1191eb6db265af04c230e93d7f71a03b3194027e334d69a724088e0"
+)
+
+
+def _load_independent_section_manual(server_root: Path) -> str:
+    """Load the accepted section manual only for the bounded opt-in path."""
+    manual = (server_root / SECTION_SPECIALIST_MANUAL_PATH).read_bytes()
+    if hashlib.sha256(manual).hexdigest() != SECTION_SPECIALIST_MANUAL_SHA256:
+        raise ValueError("Accepted section-specialist manual identity does not match.")
+    return manual.decode("utf-8")
 
 
 def create_provider_backend(
@@ -96,16 +109,28 @@ def create_canonical_dependencies(
     trace_callback: Callable[[Mapping[str, Any]], None] | None = None,
     section_action_callback: Callable[[Mapping[str, object]], None] | None = None,
     section_action_capture_mode: Literal["off", "diagnostics", "validated_dto"] = "off",
+    independent_scalar_section_decision: bool = False,
 ) -> CodeModeGraphDependencies:
     """Build one worker composition shared by notebook, MCP, and experiments."""
     from ..capabilities import create_builtin_registry
 
     registry = create_builtin_registry()
+    independent_manual = (
+        _load_independent_section_manual(server_root)
+        if independent_scalar_section_decision
+        else None
+    )
+    section_capabilities = tuple(
+        capability.capability_id
+        for capability in registry
+        if capability.category in {"section", "track", "binding", "fill", "annotation"}
+    )
     return CodeModeGraphDependencies(
         planner=SemanticPlanner(
             backend=backend,
             registry=registry,
             trace_callback=trace_callback,
+            independent_scalar_section_decision=independent_scalar_section_decision,
         ),
         enricher=SemanticEnricher(
             loader=LogfileSourceLoader(runtime_root=server_root),
@@ -114,6 +139,8 @@ def create_canonical_dependencies(
         report_compiler=CanonicalReportWorker(backend=backend),
         section_compiler=CanonicalSectionWorker(
             backend=backend,
+            independent_decision_manual=independent_manual,
+            available_capability_ids=section_capabilities,
             action_observer=section_action_callback,
             action_capture_mode=section_action_capture_mode,
         ),
@@ -131,6 +158,7 @@ def create_canonical_compile_facade(
     result_callback: Callable[[CodeModeCompileResult], None] | None = None,
     section_action_callback: Callable[[Mapping[str, object]], None] | None = None,
     section_action_capture_mode: Literal["off", "diagnostics", "validated_dto"] = "off",
+    independent_scalar_section_decision: bool = False,
 ) -> CodeModeCompileFacade:
     """Construct the shared planner, workers, workflow, and facade."""
     return CodeModeCompileFacade(
@@ -141,6 +169,7 @@ def create_canonical_compile_facade(
             trace_callback=trace_callback,
             section_action_callback=section_action_callback,
             section_action_capture_mode=section_action_capture_mode,
+            independent_scalar_section_decision=independent_scalar_section_decision,
         ),
         result_callback=result_callback,
     )

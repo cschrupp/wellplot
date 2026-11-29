@@ -3,13 +3,15 @@
 from __future__ import annotations
 
 import hashlib
+import json
 from collections.abc import Callable, Mapping
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from enum import Enum
 from pathlib import Path
 from typing import Literal, TypeVar
 
 from ..api.serialize import report_to_dict
+from ..authoring_executor import AuthoringExecutionResult
 from ..authoring_service import AuthoringService
 from ..errors import AuthoringPublicationRecoveryError, AuthoringSnapshotConflictError
 from ..file_revision import file_revision_token
@@ -19,6 +21,8 @@ from ..model.authoring import AuthoringDocumentSpec
 from ._private_apply import _apply_private_authoring
 from .code_mode.enrichment import validate_enriched_snapshot
 from .composition import create_canonical_compile_facade, create_provider_backend
+from .providers.base import ProviderRequestError, StructuredGenerationRequest
+from .response_agent import ResponseAgentObservation
 from .results import AuthoringResult, AuthoringRunState, AuthoringUserReport
 from .session import (
     AgentSession,
@@ -41,6 +45,8 @@ class _NotebookDocumentContext:
 
 
 _ProjectionValue = TypeVar("_ProjectionValue")
+RESPONSE_AGENT_MANUAL_PATH = Path("docs/research/WELLPLOT_V2_RESPONSE_AGENT_INSTRUCTIONS.md")
+RESPONSE_AGENT_MANUAL_SHA256 = "782a1cf6b463b57211d3231aeb62214b50a681d5e4e69b68e6781c2555d33bcd"
 
 
 def _capture_projection(
@@ -85,6 +91,31 @@ def _relative_path(path: Path, *, root: Path) -> str:
         return path.resolve().relative_to(root.resolve()).as_posix()
     except ValueError:
         return str(path.resolve())
+
+
+def _canonical_document_sha256(document: AuthoringDocumentSpec) -> str:
+    """Hash one canonical document model for private-candidate provenance."""
+    payload = document.model_dump(mode="json")
+    encoded = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    return hashlib.sha256(encoded).hexdigest()
+
+
+def _safe_operation_outcomes(
+    execution: AuthoringExecutionResult | None,
+) -> tuple[dict[str, object], ...]:
+    """Project executor outcomes without exposing host object identities."""
+    if execution is None:
+        return ()
+    return tuple(
+        {
+            "action": outcome.action.value,
+            "object_kind": outcome.object_kind.value,
+            "status": outcome.status.value,
+            "postcondition_verified": outcome.postcondition_verified,
+            "after_document_sha256": outcome.after_document_sha256,
+        }
+        for outcome in execution.outcomes
+    )
 
 
 def _declared_source_inventory(
@@ -223,7 +254,15 @@ def _apply_result(
     result: AgentSessionResult,
     root: Path,
     request: str | None = None,
-) -> tuple[bool, bool, bool, list[str], str, dict[str, str]]:
+) -> tuple[
+    bool,
+    bool,
+    bool,
+    list[str],
+    str,
+    dict[str, str],
+    AuthoringExecutionResult | None,
+]:
     """Apply one v2 intent through a private canonical transaction."""
     stages = {
         "reconciliation": "NOT_REACHED",
@@ -235,7 +274,7 @@ def _apply_result(
         "persistence": "NOT_REACHED",
     }
     if not result.success:
-        return False, False, False, _diagnostic_text(result), "compile_failed", stages
+        return False, False, False, _diagnostic_text(result), "compile_failed", stages, None
     if result.intent is None:
         return (
             False,
@@ -244,6 +283,7 @@ def _apply_result(
             ["Compilation succeeded without an intent."],
             "compile_failed",
             stages,
+            None,
         )
 
     inspected = result.inspection_context
@@ -269,6 +309,7 @@ def _apply_result(
             list(private.errors),
             private.failure_status,
             stages,
+            private.execution,
         )
     changed = private.changed
     if changed:
@@ -291,6 +332,7 @@ def _apply_result(
                 [str(error)],
                 "stale_snapshot_conflict",
                 stages,
+                private.execution,
             )
         except AuthoringPublicationRecoveryError as error:
             stages["persistence"] = "RECOVERY_FAIL"
@@ -301,9 +343,232 @@ def _apply_result(
                 [str(error)],
                 "publication_recovery_failed",
                 stages,
+                private.execution,
             )
     stages["persistence"] = "PASS"
-    return True, changed, False, [], "persisted" if changed else "no_op", stages
+    return (
+        True,
+        changed,
+        False,
+        [],
+        "persisted" if changed else "no_op",
+        stages,
+        private.execution,
+    )
+
+
+def _response_agent_failure(
+    result: AuthoringResult,
+    failure_code: str,
+    *,
+    final_text: str | None = None,
+) -> AuthoringResult:
+    """Record response failure separately without changing transaction success."""
+    facts = dict(result.report_facts)
+    facts["response_agent"] = {"status": "failed", "failure_code": failure_code}
+    return replace(
+        result,
+        final_text=result.final_text if final_text is None else final_text,
+        response_agent_status="failed",
+        response_agent_failure_code=failure_code,
+        report_facts=facts,
+    )
+
+
+def _saved_document_response_view(
+    draft_text: str,
+    *,
+    logfile_path: Path,
+    root: Path,
+    content_sha256: str,
+) -> dict[str, object]:
+    """Project the reloaded saved document without exposing filesystem paths or IDs."""
+    spec = load_logfile_text(
+        draft_text,
+        base_dir=logfile_path.parent,
+        allowed_root=root,
+    )
+    document = AuthoringService.from_mapping(report_to_dict(spec)).document
+    sections: list[dict[str, object]] = []
+    for section in document.sections:
+        source_path = section.data_source.source_path if section.data_source else None
+        tracks: list[dict[str, object]] = []
+        for track in section.tracks:
+            bindings: list[dict[str, object]] = []
+            for binding in getattr(track, "bindings", ()):
+                bindings.append(
+                    {
+                        "channel": binding.channel,
+                        "label": binding.label,
+                        "scale": (
+                            binding.scale.model_dump(mode="json")
+                            if binding.scale is not None
+                            else None
+                        ),
+                        "style": binding.style.model_dump(mode="json"),
+                    }
+                )
+            tracks.append(
+                {
+                    "title": track.title,
+                    "kind": track.kind,
+                    "width_mm": track.width_mm,
+                    "bindings": bindings,
+                }
+            )
+        sections.append(
+            {
+                "title": section.title,
+                "subtitle": section.subtitle,
+                "source_basename": Path(source_path).name if source_path else None,
+                "tracks": tracks,
+            }
+        )
+    return {
+        "content_sha256": content_sha256,
+        "canonical_document_sha256": _canonical_document_sha256(document),
+        "name": document.name,
+        "title": document.title,
+        "subtitle": document.subtitle,
+        "sections": sections,
+    }
+
+
+def _response_inspected_facts(
+    *,
+    compile_result: AgentSessionResult,
+    original_context: _NotebookDocumentContext,
+) -> dict[str, object]:
+    """Use only source facts that still match the original inspected snapshot."""
+    inspected = compile_result.inspection_context
+    if inspected is None:
+        return {"status": "not_available", "sections": []}
+    try:
+        validate_enriched_snapshot(inspected, original_context.document)
+    except ValueError:
+        return {"status": "stale", "sections": []}
+
+    sections: list[dict[str, object]] = []
+    for section_context in inspected.sections:
+        document_sections = [
+            section
+            for section in original_context.document.sections
+            if section.id == section_context.section_id
+        ]
+        section_title = document_sections[0].title if len(document_sections) == 1 else None
+        sections.append(
+            {
+                "title": section_title,
+                "sources": [
+                    {
+                        "basename": Path(source.canonical_path).name
+                        if source.canonical_path
+                        else None,
+                        "labels": tuple(
+                            Path(label.replace("\\", "/")).name for label in source.labels
+                        ),
+                        "format": source.source_format,
+                        "inspection_state": source.inspection_state,
+                        "content_sha256": source.source_content_sha256,
+                        "channels": [
+                            {
+                                "mnemonic": channel.mnemonic,
+                                "kind": channel.kind,
+                                "unit": channel.unit,
+                                "physical_identity": channel.physical_identity,
+                                "addressability": channel.addressability,
+                            }
+                            for channel in source.channels
+                        ],
+                    }
+                    for source in section_context.sources
+                ],
+            }
+        )
+    return {"status": "verified", "sections": sections}
+
+
+def _response_transaction_view(
+    *,
+    projected_result: AuthoringResult,
+    saved_document_readback: bool,
+) -> dict[str, object]:
+    """Describe actual transaction evidence without treating a model claim as proof."""
+    facts = projected_result.report_facts
+    host_stages = facts.get("host_stage_evidence", {})
+    if not isinstance(host_stages, Mapping):
+        host_stages = {}
+    private_hash = facts.get("private_candidate_sha256")
+    persisted = host_stages.get("persistence") == "PASS"
+    serialized_candidate = projected_result.draft_text.encode("utf-8")
+    serialized_candidate_hash = hashlib.sha256(serialized_candidate).hexdigest()
+    saved_content_hash: str | None = None
+    candidate_document_hash: str | None = None
+    saved_document_hash: str | None = None
+    private_verified = isinstance(private_hash, str) and all(
+        host_stages.get(stage) == "PASS"
+        for stage in (
+            "reconciliation",
+            "private_execution",
+            "canonical_validation",
+            "post_lowering_obligation",
+            "preservation",
+            "semantic_postcondition",
+        )
+    )
+    if "source_snapshot_recheck" in host_stages:
+        private_verified = private_verified and host_stages["source_snapshot_recheck"] == "PASS"
+    readback_matches_candidate = False
+    try:
+        saved_bytes = projected_result.draft_path.read_bytes()
+        saved_content_hash = hashlib.sha256(saved_bytes).hexdigest()
+        candidate_spec = load_logfile_text(
+            serialized_candidate.decode("utf-8"),
+            base_dir=projected_result.draft_path.parent,
+            allowed_root=projected_result.server_root,
+        )
+        saved_spec = load_logfile_text(
+            saved_bytes.decode("utf-8"),
+            base_dir=projected_result.draft_path.parent,
+            allowed_root=projected_result.server_root,
+        )
+        candidate = AuthoringService.from_mapping(report_to_dict(candidate_spec)).document
+        reloaded = AuthoringService.from_mapping(report_to_dict(saved_spec)).document
+        candidate_document_hash = _canonical_document_sha256(candidate)
+        saved_document_hash = _canonical_document_sha256(reloaded)
+        readback_matches_candidate = (
+            saved_document_readback
+            and saved_bytes == serialized_candidate
+            and saved_document_hash == candidate_document_hash
+        )
+    except Exception:
+        readback_matches_candidate = False
+
+    if private_verified and persisted and saved_document_readback and readback_matches_candidate:
+        status = (
+            "published_and_verified" if facts.get("changed") is True else "saved_state_verified"
+        )
+    else:
+        status = "blocked_or_unverified"
+    unresolved_work: list[str] = []
+    if status == "blocked_or_unverified":
+        unresolved_work.extend(str(item) for item in projected_result.user_report.why_not)
+        unresolved_work.extend(str(item) for item in projected_result.user_report.could_not_do)
+        if not unresolved_work:
+            unresolved_work.append(
+                "Canonical execution or saved-state verification did not complete."
+            )
+    return {
+        "status": status,
+        "private_candidate_sha256": private_hash,
+        "serialized_candidate_sha256": serialized_candidate_hash,
+        "serialized_candidate_canonical_sha256": candidate_document_hash,
+        "saved_document_content_sha256": saved_content_hash,
+        "saved_document_canonical_sha256": saved_document_hash,
+        "saved_state_readback_matches_candidate": readback_matches_candidate,
+        "operation_outcomes": projected_result.operation_outcomes,
+        "unresolved_work": tuple(unresolved_work),
+    }
 
 
 @dataclass(frozen=True, slots=True)
@@ -365,6 +630,7 @@ class DirectNotebookSession:
         feedback: str,
         logfile_path: str | Path,
         max_rounds: int = 12,
+        response_agent: bool = False,
     ) -> AuthoringResult:
         """Compile and privately apply one sparse v2 revision."""
         resolved_logfile = self._resolve(logfile_path, field_name="logfile_path")
@@ -377,6 +643,7 @@ class DirectNotebookSession:
             example_id=None,
             source_logfile_path=None,
             max_rounds=max_rounds,
+            response_agent=response_agent,
         )
 
     async def _compile_and_project(
@@ -388,6 +655,7 @@ class DirectNotebookSession:
         example_id: str | None,
         source_logfile_path: str | None,
         max_rounds: int,
+        response_agent: bool = False,
     ) -> AuthoringResult:
         """Compile, apply, inspect, and project one direct v2 operation."""
         del max_rounds
@@ -406,13 +674,21 @@ class DirectNotebookSession:
                 sources=context.source_candidates,
             )
         )
-        success, changed, rolled_back, errors, apply_status, host_stage_evidence = _apply_result(
+        (
+            success,
+            changed,
+            rolled_back,
+            errors,
+            apply_status,
+            host_stage_evidence,
+            execution,
+        ) = _apply_result(
             request=request,
             context=context,
             result=result,
             root=self.server_root,
         )
-        return self._project_result(
+        projected = self._project_result(
             request=request,
             mode=mode,
             logfile_path=logfile_path,
@@ -426,6 +702,16 @@ class DirectNotebookSession:
             example_id=example_id,
             source_logfile_path=source_logfile_path,
             host_stage_evidence=host_stage_evidence,
+            execution=execution,
+        )
+        if not response_agent:
+            return projected
+        return await self._generate_response_agent(
+            request=request,
+            logfile_path=logfile_path,
+            original_context=context,
+            compile_result=result,
+            projected_result=projected,
         )
 
     def _project_result(
@@ -444,6 +730,7 @@ class DirectNotebookSession:
         example_id: str | None,
         source_logfile_path: str | None,
         host_stage_evidence: dict[str, str],
+        execution: AuthoringExecutionResult | None = None,
     ) -> AuthoringResult:
         """Build the existing notebook result envelope from bounded v2 evidence."""
         projection_status: dict[str, str] = {}
@@ -586,6 +873,12 @@ class DirectNotebookSession:
             "changed": changed,
             "rolled_back": rolled_back,
             "host_stage_evidence": host_stage_evidence,
+            "private_candidate_sha256": (
+                _canonical_document_sha256(execution.document)
+                if execution is not None and execution.success
+                else None
+            ),
+            "operation_outcomes": _safe_operation_outcomes(execution),
         }
         if final_success:
             user_report = AuthoringUserReport(
@@ -635,6 +928,7 @@ class DirectNotebookSession:
             section_preview_png=section_preview,
             run_state=AuthoringRunState(),
             user_report=user_report,
+            operation_outcomes=_safe_operation_outcomes(execution),
             submitted_intent=(
                 None
                 if result.intent is None
@@ -645,6 +939,116 @@ class DirectNotebookSession:
                 )
             ),
             report_facts=report_facts,
+        )
+
+    async def _generate_response_agent(
+        self,
+        *,
+        request: str,
+        logfile_path: Path,
+        original_context: _NotebookDocumentContext,
+        compile_result: AgentSessionResult,
+        projected_result: AuthoringResult,
+    ) -> AuthoringResult:
+        """Answer from the actual saved document and canonical transaction evidence."""
+        try:
+            manual_bytes = (self.server_root / RESPONSE_AGENT_MANUAL_PATH).read_bytes()
+            if hashlib.sha256(manual_bytes).hexdigest() != RESPONSE_AGENT_MANUAL_SHA256:
+                return _response_agent_failure(
+                    projected_result,
+                    "response_manual_identity_mismatch",
+                )
+            actual_bytes = logfile_path.read_bytes()
+            if actual_bytes.decode("utf-8") != projected_result.draft_text:
+                return _response_agent_failure(
+                    projected_result,
+                    "saved_document_changed_before_response",
+                    final_text=(
+                        "The saved document changed before verification; "
+                        "I cannot confirm its current state."
+                    ),
+                )
+            saved_document = _saved_document_response_view(
+                projected_result.draft_text,
+                logfile_path=logfile_path,
+                root=self.server_root,
+                content_sha256=hashlib.sha256(actual_bytes).hexdigest(),
+            )
+            inspected_facts = _response_inspected_facts(
+                compile_result=compile_result,
+                original_context=original_context,
+            )
+            if inspected_facts.get("status") == "stale":
+                facts = dict(projected_result.report_facts)
+                facts["response_agent"] = {
+                    "status": "not_run",
+                    "reason": "inspected_source_state_stale",
+                }
+                return replace(
+                    projected_result,
+                    final_text=(
+                        "The inspected source changed after verification; "
+                        "I cannot confirm the result against the current source."
+                    ),
+                    response_agent_status="not_run",
+                    response_agent_failure_code=None,
+                    report_facts=facts,
+                )
+            transaction = _response_transaction_view(
+                projected_result=projected_result,
+                saved_document_readback=True,
+            )
+            if transaction["status"] == "blocked_or_unverified":
+                facts = dict(projected_result.report_facts)
+                facts["response_agent"] = {
+                    "status": "not_run",
+                    "reason": "transaction_not_verified",
+                }
+                return replace(
+                    projected_result,
+                    final_text=(
+                        "The transaction could not be verified against the saved document; "
+                        "I cannot confirm completion."
+                    ),
+                    response_agent_status="not_run",
+                    response_agent_failure_code=None,
+                    report_facts=facts,
+                )
+            payload = {
+                "original_request": request,
+                "ordered_dialogue": [{"role": "user", "content": request}],
+                "saved_document": saved_document,
+                "inspected_facts": inspected_facts,
+                "verified_outcome": transaction,
+            }
+            generation_request = StructuredGenerationRequest(
+                system_prompt=manual_bytes.decode("utf-8"),
+                user_prompt=json.dumps(payload, ensure_ascii=False, sort_keys=True),
+                timeout_seconds=self.session.config.timeout_seconds,
+                temperature=self.session.config.temperature,
+                max_output_tokens=self.session.config.max_output_tokens,
+            )
+            generated = await self.session.generate_structured(
+                generation_request,
+                response_model=ResponseAgentObservation,
+            )
+            observation = ResponseAgentObservation.model_validate(generated.value)
+        except ProviderRequestError as error:
+            return _response_agent_failure(
+                projected_result,
+                f"response_provider_{error.category.value}",
+            )
+        except Exception:
+            return _response_agent_failure(projected_result, "response_generation_failed")
+
+        facts = dict(projected_result.report_facts)
+        facts["response_agent"] = {"status": "succeeded"}
+        return replace(
+            projected_result,
+            final_text=observation.response,
+            response_agent_status="succeeded",
+            response_agent_text=observation.response,
+            report_facts=facts,
         )
 
     async def render_logfile_to_file(

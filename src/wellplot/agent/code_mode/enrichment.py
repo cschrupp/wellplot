@@ -177,6 +177,7 @@ class SnapshotSource(_EnrichmentModel):
     handle: str = Field(min_length=1)
     inspection_state: Literal["inspected", "not_inspected", "unavailable"]
     revision_token: str | None = None
+    source_content_sha256: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
 
 
 class DocumentInspectionSnapshot(_EnrichmentModel):
@@ -378,6 +379,7 @@ class SemanticEnricher:
                 handle=source.handle,
                 inspection_state=source.inspection_state,
                 revision_token=source.revision_token,
+                source_content_sha256=source.source_content_sha256,
             )
             for source in sorted(sources_by_handle.values(), key=lambda item: item.handle)
         )
@@ -1225,6 +1227,7 @@ def validate_enriched_snapshot(
             handle=source.handle,
             inspection_state=source.inspection_state,
             revision_token=source.revision_token,
+            source_content_sha256=source.source_content_sha256,
         )
         for source in sorted(sources_by_handle.values(), key=lambda item: item.handle)
     )
@@ -1254,6 +1257,19 @@ def validate_enriched_snapshot(
                 EnrichmentErrorCode.SNAPSHOT_STALE,
                 "An inspected source changed before canonical publication.",
             )
+        if source.source_content_sha256 is not None:
+            try:
+                current_sha256 = sha256_file(source.canonical_path)
+            except OSError as exc:
+                raise SemanticEnrichmentError(
+                    EnrichmentErrorCode.SNAPSHOT_STALE,
+                    "An inspected source is no longer readable.",
+                ) from exc
+            if current_sha256 != source.source_content_sha256:
+                raise SemanticEnrichmentError(
+                    EnrichmentErrorCode.SNAPSHOT_STALE,
+                    "An inspected source's content changed before canonical publication.",
+                )
 
 
 def _general_slot_ids(document: AuthoringDocumentSpec) -> tuple[str, ...]:

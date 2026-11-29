@@ -15,7 +15,12 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from ...model.authoring import AuthoringDocumentSpec
 from ...model.intent import AuthoringDocumentIntent
 from ...semantic_catalog import SemanticCatalogTrustError, SemanticPublicationContract
-from ..providers.base import ProviderFailureCategory, ProviderRequestError
+from ..providers.base import (
+    ProviderFailureCategory,
+    ProviderRequestError,
+    StructuredGenerationRequest,
+    StructuredGenerationResult,
+)
 from ..providers.response_diagnostics import (
     ProviderResponseFailureReason,
     StructuredResponseProviderError,
@@ -182,6 +187,18 @@ class CodeModeCompileFacade:
     def __post_init__(self) -> None:
         """Build one private graph owned by this internal facade."""
         object.__setattr__(self, "_graph", build_compile_graph(self.dependencies))
+
+    async def generate_structured(
+        self,
+        request: StructuredGenerationRequest,
+        *,
+        response_model: type[BaseModel],
+    ) -> StructuredGenerationResult[BaseModel]:
+        """Generate through the same provider backend already bound to the planner."""
+        return await self.dependencies.planner.backend.generate_structured(
+            request,
+            response_model=response_model,
+        )
 
     async def compile(
         self,

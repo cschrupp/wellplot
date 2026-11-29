@@ -1330,6 +1330,80 @@ def test_binding_channel_kind_uses_the_explicitly_selected_source() -> None:
     assert contract.required_bindings[0].kind == "curve"
 
 
+def test_requested_source_matches_canonical_basename_without_matching_label() -> None:
+    """The inspected canonical basename is a source identity alongside labels."""
+    context = _two_source_context()
+    first, second = context.sources
+    context = context.model_copy(
+        update={
+            "sources": (
+                first,
+                second.model_copy(
+                    update={
+                        "labels": ("well file two",),
+                        "canonical_path": "/private/nested/second.las",
+                    }
+                ),
+            )
+        }
+    )
+
+    contract = _contract(_source_selection_request(), context=context)
+
+    assert contract.source_handle == "source-2"
+
+
+def test_duplicate_canonical_source_basenames_fail_closed() -> None:
+    """A basename shared by multiple inspected files is not a unique selector."""
+    context = _two_source_context()
+    first, second = context.sources
+    context = context.model_copy(
+        update={
+            "sources": (
+                first.model_copy(
+                    update={
+                        "labels": ("well file one",),
+                        "canonical_path": "/private/first/shared.las",
+                    }
+                ),
+                second.model_copy(
+                    update={
+                        "labels": ("well file two",),
+                        "canonical_path": "/private/second/shared.las",
+                    }
+                ),
+            )
+        }
+    )
+
+    with pytest.raises(SectionWorkContractError) as caught:
+        _contract(_source_selection_request('Use source "shared.las". '), context=context)
+
+    assert caught.value.code == "section_work_source_ambiguous"
+
+
+def test_duplicate_source_labels_fail_closed_even_with_distinct_basenames() -> None:
+    """A repeated authorized label cannot select one source by inventory order."""
+    context = _two_source_context()
+    first, second = context.sources
+    context = context.model_copy(
+        update={
+            "sources": (
+                first.model_copy(update={"labels": ("shared-source.las",)}),
+                second.model_copy(update={"labels": ("shared-source.las",)}),
+            )
+        }
+    )
+
+    with pytest.raises(SectionWorkContractError) as caught:
+        _contract(
+            _source_selection_request('Use source "shared-source.las". '),
+            context=context,
+        )
+
+    assert caught.value.code == "section_work_source_ambiguous"
+
+
 def test_snapshot_source_handle_maps_to_its_host_candidate() -> None:
     """A non-local ordinal handle resolves by its snapshot mapping, not position."""
     context = _two_source_context()
