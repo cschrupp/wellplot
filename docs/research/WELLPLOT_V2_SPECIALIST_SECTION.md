@@ -4,6 +4,12 @@ Select one next decision for the verified objective and assigned section.
 Use the inspected document, complete source inventories, original request,
 dialogue and verified workflow records. A channel can exist without any
 plotted binding. A binding is not proof that another source has that channel.
+Use assigned compiled requirements to understand the requested objects,
+ownership and explicit values. These are request-derived requirements, not
+host defaults; inspected state and delegated host choices remain context.
+When the user explicitly requests creation of an object, do not substitute
+modification of an existing object merely because it is technically feasible.
+The host validates the selected action and ownership.
 Preserve literal LAS/DLIS mnemonics, dataset identity, addressability and
 measurement kind; never silently substitute or rescale. Return the supplied
 observation schema without executing or claiming publication.

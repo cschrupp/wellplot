@@ -572,6 +572,39 @@ regression covers omitted section hints as well as contextual section names.
 No admission, schema, worker, correction budget or authoring change; no live
 generation. DRIFT_CHECK: PASS.
 
+### Specialist compiled-objective fidelity corrective
+
+The accepted provider-free add-track smoke-002 archive remains unchanged
+(`291c3536209bc0ed9f8f58f34bc919c0961597d2acdc026577c8d7dcacef7e08`).
+Its structurally valid specialist response chose `add_binding` on the existing
+Main track although the request-owned objective required a new GR track; the
+existing admission rejected it with `worker_contract_action_mismatch` before
+mutation.
+
+The independent-decision context now projects the existing task obligations
+with kind, owner kind/reference, field, state, value, slot and provenance
+derivation. Source-valued requirements are basename-only. Request-owned
+compiled facts are labeled separately from inspected document state and host
+defaults. Existing request-local track and binding handles remain in their
+existing context fields. No operation answer, required action, or replacement
+response is supplied. The manual states that an explicitly requested object
+creation cannot be replaced by modification of an existing object merely
+because the latter is feasible.
+
+Provider-free mock replay uses the captured specialist answer unchanged and
+retains `worker_contract_action_mismatch`; the valid add-track observation
+continues through canonical admission, disposable authoring, readback and
+rendering. Existing add-binding, implicit context, ambiguity, wrong ownership,
+presentation and additional-work cases remain in the serial selection.
+This qualifies objective visibility and deterministic rejection only; it is
+not evidence of improved live model competence. No live generation,
+production activation or dependency change. DRIFT_CHECK: PASS.
+
+Serial regression selection for this corrective: 258 passed across the complete
+S06 scalar integration, R3 scalar intents, section work contract, planner and
+workflow tests. Scoped Ruff, format, compilation, production-manifest
+attestation, single-engine reachability and diff checks passed.
+
 Serial qualification: 200 passed across the scalar integration, R3 scalar
 intent, planner and provider suites. The final expanded ambiguity selection
 passed all four cases separately (overlapping selection). Scoped Ruff lint

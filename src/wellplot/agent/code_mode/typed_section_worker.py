@@ -999,6 +999,24 @@ def _independent_section_decision_payload(
         "assigned_objective": {
             "goal": task.goal,
             "requirements": task.requirements,
+            "compiled_requirements": [
+                {
+                    "kind": item.kind.value,
+                    "owner_kind": item.owner_kind.value,
+                    "owner_ref": item.owner_ref,
+                    "field": item.field,
+                    "state": item.state.value,
+                    "value": (
+                        Path(str(item.value).replace("\\", "/")).name
+                        if item.owner_kind.value == "source" and item.value is not None
+                        else item.value
+                    ),
+                    "slot_key": item.slot_key,
+                    "provenance": [entry.derivation for entry in item.provenance],
+                    "authority": "compiled_request_obligation",
+                }
+                for item in task.obligations
+            ],
             "source_hints": task.source_hints,
         },
         "request_constraints": task.constraints,

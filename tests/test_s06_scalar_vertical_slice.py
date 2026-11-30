@@ -43,7 +43,7 @@ from wellplot.model.authoring import AuthoringDocumentSpec, AuthoringStyle
 
 FIXTURE_PATH = REPO_ROOT / "tests/fixtures/s06_scalar_vertical_slice.json"
 EXPECTED_SOURCE_SHA256 = "7e6c69c65713dc33303362ab91b767eb06371fd24a31856add8650e6d3bee1a9"
-EXPECTED_MANUAL_SHA256 = "58a1ec9be8f409f42c33732f76cafdfa58b155416543b1fb7d4c6dcac2c4d6d8"
+EXPECTED_MANUAL_SHA256 = "07bf8a290c3b15db6fc30000b7e6d5e431acc1364f6902cf7561a4e267532038"
 EXPECTED_RESPONSE_MANUAL_SHA256 = "782a1cf6b463b57211d3231aeb62214b50a681d5e4e69b68e6781c2555d33bcd"
 EXPECTED_RESPONSE_SCHEMA_SHA256 = "7cfe35615916d50c78f293870b72d72538b8e71b91d54c6ada4dc14a469f74ea"
 EXPECTED_SECTION_SCHEMA_SHA256 = "ac2928f97643f08becb002a5229a950ecbfa6adae62140bb40d39c5ae1e401a1"
@@ -219,6 +219,7 @@ def _operation_plan(
             "track_valid",
             ["PlannerWirePlan", "SectionSpecialistObservation", "ResponseAgentObservation"],
         ),
+        ("track_wrong_action", ["PlannerWirePlan", "SectionSpecialistObservation"]),
         ("track_wrong_source", ["PlannerWirePlan"]),
         ("track_captured_selectors", ["PlannerWirePlan", "PlannerWirePlan"]),
         (
@@ -317,6 +318,16 @@ def test_direct_factory_scalar_composition_over_mock_http(
             "decision": {"action": "add_track", "track": track},
             "rationale": "Add the requested scalar in a new track.",
         }
+        if scenario == "track_wrong_action":
+            worker_response = (
+                '{"decision":{"action":"add_binding","target":{"handle":"track-1"},'
+                '"binding":{"semantic_id":"gr.binding.1","channel":"GR"}},'
+                '"rationale":"The objective is to add a GR track. The existing Main '
+                "track (track-1) is a normal track suitable for this data. The source "
+                "source-1 contains an addressable scalar GR. The request_local_handles "
+                "assigns gr.binding.1 to this new binding. Adding this binding to the "
+                'existing track satisfies the objective without creating a redundant track."}'
+            )
         if scenario == "track_reconstruct":
             worker_response = _specialist_response(action="reconstruct")
         if scenario == "track_batch":
@@ -518,6 +529,25 @@ def test_direct_factory_scalar_composition_over_mock_http(
             assert context["request_local_handles"]["new_tracks"] == ["gr"]
             assert context["request_local_handles"]["bindings"] == ["gr.binding.1"]
             assert "required_action" not in context
+            requirements = context["assigned_objective"]["compiled_requirements"]
+            assert requirements
+            assert all(item["authority"] == "compiled_request_obligation" for item in requirements)
+            assert all(item["provenance"] for item in requirements)
+            assert REPO_ROOT.as_posix() not in json.dumps(requirements)
+            assert any(
+                item["owner_kind"] == "track" and item["field"] == "title" and item["value"] == "GR"
+                for item in requirements
+            )
+            assert any(
+                item["owner_kind"] == "binding"
+                and item["field"] == "channel"
+                and item["value"] == "GR"
+                for item in requirements
+            )
+            if scenario == "track_wrong_action":
+                assert result.report_facts["compilation"]["diagnostics"][0]["code"] == (
+                    "worker_contract_action_mismatch"
+                )
         if scenario in {"track_valid", "track_both_corrections"}:
             saved = _saved_document(logfile_path).model_dump(mode="json")
             tracks = saved["sections"][0]["tracks"]
