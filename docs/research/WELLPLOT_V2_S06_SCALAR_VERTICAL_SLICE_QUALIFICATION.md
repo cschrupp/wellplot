@@ -1,6 +1,6 @@
 # WellPlot V2 S06 Scalar Vertical-Slice Qualification
 
-**Status:** Provider-free implementation candidate; independent integrated review pending.
+**Status:** Provider-free scalar implementation accepted; first add-track live smoke inconclusive.
 **Baseline:** `28c2e8b80a2453282cd7c9f45838964cd9257ea7`
 **Active slice:** One bounded scalar conversational transaction through canonical planner, section specialist, authoring, verification, and response-agent boundaries.
 **DRIFT_CHECK:** PASS.
@@ -521,3 +521,59 @@ Ruff lint/format, compilation, diff checks, manifest attestation and
 single-engine reachability passed. Manifest SHA-256:
 `7f61cec59819e1eb0c9848ac82134e742fca943cf278f2d39d73ed677c29d64b`.
 DRIFT_CHECK: PASS. Stop for independent review.
+
+### Independent scalar add-track acceptance and live smoke
+
+SOL accepted the bounded provider-free add-track implementation at
+`882a0b5906a78c6f03b214e419e549a2ead805b8`. The authorized live add-track
+transaction was attempted once in a fresh disposable namespace. Preserve the
+sealed evidence at
+`workspace/evaluations/wellplot-s06-scalar-track-smoke-20261130-001-review.zip`
+(SHA-256
+`25381460940860dfe8423a4c42093cd9eba9bb75b8c1836e10791e9c63aecc39`).
+
+Disposition: `INCONCLUSIVE / PLANNER_ADMISSION_FAILURE`. One `revise()` call
+produced two planner generations and two physical HTTP attempts, with zero SDK
+retries. The initial reply represented physical GR and `add_track` in Main but
+combined compact scalar intent with `scope_ref`: advertised JSON Schema
+validation passed, while the local `_PlannerWirePlan` cross-field validator
+rejected it. The existing native correction was used once. Its response passed
+both advertised-schema and local typed validation, but canonical planner
+admission rejected the proposal with
+`planner.scalar_intent_not_authorized`. The specialist was not reached; there
+was no lowering, mutation, publication, response-agent call or rendering. The
+saved document is byte-identical to the bound starting document, including
+the original Main track and CALI binding. Source SHA-256 remained
+`7e6c69c65713dc33303362ab91b767eb06371fd24a31856add8650e6d3bee1a9`.
+
+The two responses reported 4,805 input tokens (3,064 cached), 264 output
+tokens, and 20.10 seconds combined HTTP latency. The first-pass planner did not
+pass the local typed contract; corrected planner output did not pass
+deterministic host admission. No response was manually repaired and the
+transaction was not replayed. This is one exposed live failure, not evidence
+against or a generalization of the provider-free implementation acceptance.
+S06 remains open; no production routing, dependency or C2 status changed.
+DRIFT_CHECK: PASS.
+
+### Compact selector ownership corrective
+
+SOL verified the sealed track smoke. Preserve its original terminal and ZIP.
+The exact two assistant messages are replayed in the scalar mock HTTP test:
+the first triggers the compact bookkeeping validation diagnostic, and the
+second fails host admission because its two contextual source labels do not
+match the empty set of explicit source selectors compiled from the request.
+
+The existing compact instructions now reserve source and section selectors
+for choices expressed by the user. Without a section selector the planner
+returns null; without a source selector it omits the hints or returns an empty
+list. Existing host-context resolution is unchanged. The positive track
+fixture exercises specialist dispatch with absent selectors, and the ambiguity
+regression covers omitted section hints as well as contextual section names.
+No admission, schema, worker, correction budget or authoring change; no live
+generation. DRIFT_CHECK: PASS.
+
+Serial qualification: 200 passed across the scalar integration, R3 scalar
+intent, planner and provider suites. The final expanded ambiguity selection
+passed all four cases separately (overlapping selection). Scoped Ruff lint
+and format, compilation, diff check, manifest attestation and canonical
+reachability passed.

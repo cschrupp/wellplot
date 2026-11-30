@@ -220,6 +220,7 @@ def _operation_plan(
             ["PlannerWirePlan", "SectionSpecialistObservation", "ResponseAgentObservation"],
         ),
         ("track_wrong_source", ["PlannerWirePlan"]),
+        ("track_captured_selectors", ["PlannerWirePlan", "PlannerWirePlan"]),
         (
             "track_both_corrections",
             [
@@ -327,6 +328,45 @@ def test_direct_factory_scalar_composition_over_mock_http(
                 ],
             }
         responses = [wire, worker_response, {"response": "Saved and verified the new GR track."}]
+        if scenario == "track_captured_selectors":
+            # Exact assistant content from the sealed live smoke.
+            responses = [
+                """{
+  "version": "wellplot.semantic-plan.v2",
+  "summary": "Add an exact physical GR track to the Main section.",
+  "section_tasks": [
+    {
+      "goal": "Add an exact physical GR track.",
+      "existing_section_hint": "Main",
+      "scope_ref": "main-section",
+      "scalar_intent": {
+        "action": "add_track",
+        "channel_kind": "physical",
+        "channel_clue": "GR"
+      }
+    }
+  ]
+}""",
+                """{
+  "version": "wellplot.semantic-plan.v2",
+  "summary": "Add an exact physical GR track.",
+  "section_tasks": [
+    {
+      "goal": "Add an exact physical GR track.",
+      "existing_section_hint": "Main",
+      "source_hints": [
+        "main",
+        "30-23a-3 8117_d.las"
+      ],
+      "scalar_intent": {
+        "action": "add_track",
+        "channel_kind": "physical",
+        "channel_clue": "GR"
+      }
+    }
+  ]
+}""",
+            ]
         if scenario == "track_both_corrections":
             responses.insert(0, {})
             responses.insert(-1, worker_response["decision"])
@@ -363,13 +403,17 @@ def test_direct_factory_scalar_composition_over_mock_http(
         assert payload["chat_template_kwargs"] == {"enable_thinking": False}
         if scenario == "transport_503":
             return httpx.Response(503, json={"error": {"message": "synthetic unavailable"}})
+        reply = responses.pop(0)
         return httpx.Response(
             200,
             json={
                 "choices": [
                     {
                         "index": 0,
-                        "message": {"role": "assistant", "content": json.dumps(responses.pop(0))},
+                        "message": {
+                            "role": "assistant",
+                            "content": reply if isinstance(reply, str) else json.dumps(reply),
+                        },
                         "finish_reason": "stop",
                     }
                 ],
@@ -461,6 +505,13 @@ def test_direct_factory_scalar_composition_over_mock_http(
             body["chat_template_kwargs"] == {"enable_thinking": False} for body in request_bodies
         )
         assert clients[0].max_retries == 0
+        if scenario == "track_captured_selectors":
+            assert (
+                "For scalar_intent omit scope_ref" in request_bodies[1]["messages"][-1]["content"]
+            )
+            assert result.report_facts["compilation"]["diagnostics"][0]["code"] == (
+                "planner.scalar_intent_not_authorized"
+            )
         if scenario.startswith("track_") and "SectionSpecialistObservation" in schemas:
             index = schemas.index("SectionSpecialistObservation")
             context = json.loads(request_bodies[index]["messages"][-1]["content"])

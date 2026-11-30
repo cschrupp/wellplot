@@ -2762,10 +2762,13 @@ for a measurement name. Copy the requested channel_clue verbatim: do not
 translate a semantic clue to a mnemonic or substitute a different channel.
 Carry a requested literal as intent, not a claim of verified availability.
 A declared but uninspected source is not unavailable. Enrichment and admission
-verify feasibility later. Use source_hints for the named source; target_clue
-identifies the requested target track, not the source. Set existing_section_hint to the supplied
-section name if explicitly targeted; otherwise use null and let the host
-determine scope. Do not include operations, capability_ids, scope_ref or
+verify feasibility later. Use source_hints only for source selectors explicitly
+expressed in USER REQUEST; otherwise omit source_hints or use an empty list.
+Set existing_section_hint to the explicitly selected section, or null if none
+was selected. Context labels describe available sources and sections; do not
+copy them as user selections. The host resolves unspecified context and rejects
+ambiguity. target_clue identifies the requested target track, not the source.
+Do not include operations, capability_ids, scope_ref or
 presentation_constraints in a compact task. Do not add a depth track, invent
 settings or convert units.
 

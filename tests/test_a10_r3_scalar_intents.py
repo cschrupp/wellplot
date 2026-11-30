@@ -337,14 +337,15 @@ def test_unapproved_terms_and_substitutions_cannot_dispatch(
 
 
 @pytest.mark.parametrize("second_source", [False, True])
+@pytest.mark.parametrize("section_hint", [None, "Main"])
 def test_model_hint_cannot_resolve_implicit_context_ambiguity(
-    tmp_path: Path, second_source: bool
+    tmp_path: Path, second_source: bool, section_hint: str | None
 ) -> None:
     """A partial intent cannot dispatch on ambiguous section or source context."""
     result, calls = _compile(
         tmp_path,
         "Plot physical GR.",
-        [_wire("plot_curve", "GR", hint="Main")],
+        [_wire("plot_curve", "GR", hint=section_hint)],
         _document(ambiguous=not second_source),
         second_source=second_source,
     )
