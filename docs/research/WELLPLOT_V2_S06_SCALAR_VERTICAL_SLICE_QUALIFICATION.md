@@ -421,3 +421,103 @@ work contract, S06 host safeguards, single-engine convergence, Code Mode
 workflow, and canonical delivery regression suites. Scoped Ruff lint and
 format, compilation, diff checks, manifest attestation and single-engine
 reachability passed.
+
+### Smoke 005 independent acceptance
+
+SOL independently accepted `S06_LIVE_SCALAR_TRANSACTION_PASS` at
+`da2c001fe70c390564f59bec8b57b2d5cc39e0e7`. The immutable evidence is
+`workspace/evaluations/wellplot-s06-scalar-smoke-20261129-005-review.zip`
+(SHA-256 `a312b615c56d3f93bb4399f8072f914a30bab04fb5a4fddcbd7cb50a57330462`).
+
+The planner preserved the named LAS, physical GR, and Main section and track
+on its first response. The independent specialist chose `add_binding` and
+reused `request.binding.1` on its first response. Canonical admission,
+lowering, private execution, preservation, disposable persistence, canonical
+readback, and report and section rendering passed. The saved document gained
+exactly one GR binding; unrelated state and the source LAS were unchanged.
+The response agent accurately reported the verified outcome on its first
+response. No production document was published.
+
+| Role | HTTP latency | Input tokens | Cached input | Output tokens |
+| --- | ---: | ---: | ---: | ---: |
+| Planner | 8.91 s | 2,301 | 2,297 | 184 |
+| Section specialist | 13.34 s | 2,252 | 0 | 62 |
+| Response agent | 11.18 s | 2,248 | 336 | 51 |
+| Total | 33.43 s | 6,801 | 2,633 | 297 |
+
+One revise invocation used three generations and three HTTP attempts with
+zero native corrections and zero SDK retries. The planner cache hit covered
+2,297 of 2,301 input tokens; latency savings were not isolated by a matched
+cold run. Combined HTTP latency is not end-to-end transaction latency.
+
+**Frozen reference for the next generalization experiment:** accepted commit
+and captured HTTP payloads; canonical direct-session factory with independent
+scalar specialist enabled and response agent requested; `qwen3.6-35b-a3b`,
+llama.cpp `b12340-b8645ddda`, context 65,536; temperature zero for every role,
+4,096 output tokens per generation, thinking disabled, zero SDK retries.
+The prompts and advertised schemas are identified by the sealed HTTP bodies.
+The revised specialist manual SHA-256 remains
+`ca335fe07467b16ddb4bb0ed73d033970cc4140064bf275cedaa0eaafecf3f1a`.
+
+Smoke 005 qualifies only the exposed fixture. Earlier harness, planner
+structural and specialist admission failures remain intact. S06 stays open,
+C2 stays inactive, and production routing and dependency edges are unchanged.
+This recording does not authorize another live invocation. DRIFT_CHECK: PASS.
+
+### G01-G03 independent acceptance
+
+SOL accepted `S06_SCALAR_GENERALIZATION_PASS` at
+`da2c001fe70c390564f59bec8b57b2d5cc39e0e7`, sealed review ZIP SHA-256
+`d23fd758c8714596f54f815f7a2720d1b26606e593ab010727f669e0e283762f`.
+All three transactions verified. First-pass planner success was 2/3;
+first-pass independent specialist and response-agent success were 3/3 each.
+G02 initially mixed abstention with work and invented ordering; the existing
+native correction removed both and retained TT, its source and destination.
+The initial response and correction are preserved. Ten generations and HTTP
+attempts used zero SDK retries, unchanged prompts, schemas and inference
+controls. G03 preserved the existing ILD binding. This is development-case
+evidence within the bounded scalar contract, not generalized competence.
+
+### Independent scalar add-track extension (provider-free)
+
+The opt-in planner admits the existing full-input scalar-track shorthand
+without a scale clause: for example, `Add an exact physical GR track.` in a
+document with one eligible existing section. This does not add grammar or
+authorize named-source/section syntax that the compiler does not already
+represent. The canonical compact conversion emits one unconditional CREATE
+track with its one owned scalar binding, not a second scheduled operation or
+a scientific dependency. Ordinary track-form proposals do not open this gate.
+
+The worker requires one normal track and one scalar binding, the contract's
+assigned track and binding slots, and one inspected LAS source matching the
+existing section's source and the exact addressable physical channel. The
+generic observation schema and action selection are unchanged. Only this
+request context adds `new_tracks` to the handle inventory; the manual clarifies
+that the assigned handle belongs in `track.semantic_id`. Canonical admission
+checks exact handle, track kind, title, ownership and channel. An additional
+opt-in guard rejects unrequested width, grid, labels, scale and style on
+initial and corrected proposals. Lowering, reconciliation, execution and
+publication are unchanged.
+
+The mock HTTP transaction uses the real fixture LAS, physical GR at curve
+index 7 and native gAPI, while preserving an existing CALI binding and all
+other canonical fields. A second transaction forces both existing correction
+branches and verifies the five-call ceiling: two planner generations, two
+specialist generations (initial generic observation and existing
+`AddTrackAction` repair), one response generation; zero SDK retries. Initial
+admission failures stop before lowering and do not trigger a correction.
+The regular three-call path and the fault-injected five-call path both verify
+canonical readback, rendering and the response agent's verified-outcome input.
+No new live inference, production activation or dependency changes.
+
+Serial qualification covered scalar, isolated specialist, section work
+contract, S06 host safeguards, single-engine convergence, Code Mode workflow
+and planner, canonical delivery, R3 scalar intents and HOST-02. The serial
+run reported 421 passed and one test-fixture failure: the original scale
+wording halted in request compilation before exercising the intended gate.
+Only the test input was corrected to recognized scale syntax; its serial
+rerun passed and confirmed rejection before specialist dispatch. Scoped
+Ruff lint/format, compilation, diff checks, manifest attestation and
+single-engine reachability passed. Manifest SHA-256:
+`7f61cec59819e1eb0c9848ac82134e742fca943cf278f2d39d73ed677c29d64b`.
+DRIFT_CHECK: PASS. Stop for independent review.

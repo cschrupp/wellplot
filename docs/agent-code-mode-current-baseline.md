@@ -33,6 +33,48 @@ and the existing authority remains unconsumed pending successor-checkpoint
 binding. This does not alter S03's negative result, close S06, or change
 integrated H2/S04 and S05 dependencies.
 
+**S06 post-forensic corrective acceptance:** SOL independently accepted
+`fd063db04ffcf2186aacc4a2f9d9c49af60680c8`. The planner sees a declared
+source basename without treating it as inspected; compact intent distinguishes
+source from track, and native correction reports the fixed bookkeeping rule.
+The prior live structural failure remains unchanged. Human Authority approved
+one fresh disposable smoke on the exposed fixture; no general competence,
+production activation or dependency change is established. See the
+[forensic qualification record](research/WELLPLOT_V2_S06_SCALAR_VERTICAL_SLICE_QUALIFICATION.md).
+
+**S06 specialist identity corrective acceptance:** SOL independently accepted
+`da2c001fe70c390564f59bec8b57b2d5cc39e0e7`. The specialist manual requires
+verbatim reuse of assigned binding handles; admission is unchanged. Smoke 004
+remains a first-pass planner success and a specialist admission failure. Human
+Authority approved one fresh disposable transaction on the same exposed scalar
+fixture; no broader competence, dependency change or activation is authorized.
+
+**S06 live scalar milestone: `S06_LIVE_SCALAR_TRANSACTION_PASS`.** SOL
+independently accepted smoke 005 at `da2c001fe70c390564f59bec8b57b2d5cc39e0e7`
+(evidence ZIP SHA-256 `a312b615c56d3f93bb4399f8072f914a30bab04fb5a4fddcbd7cb50a57330462`).
+Planner, independent section specialist and response agent all passed on the
+first response. Canonical admission, lowering, execution, preservation,
+persistence, readback and rendering passed on the disposable document.
+Three generations and three HTTP attempts used zero corrections and SDK
+retries: 33.43 s combined generation HTTP latency, 6,801 input tokens and
+297 output tokens. The planner reused 2,297 of 2,301 input tokens from cache.
+Freeze the checkpoint and exact model-facing configuration as the reference
+for the next generalization experiment; see the
+[qualification record](research/WELLPLOT_V2_S06_SCALAR_VERTICAL_SLICE_QUALIFICATION.md).
+This is evidence for the exposed fixture only. Historical negative evidence
+stands; S06 remains open, C2 inactive, and routing and dependencies unchanged.
+
+**S06 bounded scalar generalization: `S06_SCALAR_GENERALIZATION_PASS`.**
+SOL accepted G01-G03 at `da2c001fe70c390564f59bec8b57b2d5cc39e0e7`
+(ZIP SHA-256 `d23fd758c8714596f54f815f7a2720d1b26606e593ab010727f669e0e283762f`).
+All three transactions verified; planner first-pass success was 2/3;
+specialist and response-agent first-pass success were 3/3 each. G02's initial
+invalid response is retained; its native correction preserved the request.
+Ten generations and HTTP attempts, zero SDK retries. Prompts, schemas and
+inference settings were unchanged. G03 preserved the existing ILD binding.
+This is bounded development evidence, not generalized scientific competence.
+S06 stays open; no dependency, routing or C2 change follows from acceptance.
+
 This document is the concise current baseline for the agent/Code-Mode semantic
 boundary. It promotes accepted CM/TW/D5 knowledge into current project
 authority. Historical records remain immutable evidence and are cited for

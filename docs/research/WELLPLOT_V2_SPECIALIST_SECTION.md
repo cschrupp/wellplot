@@ -36,6 +36,9 @@ the mnemonic. If the handle assignment is ambiguous, ask for clarification
 rather than guessing. Use a freely chosen proposal-local identity only for a
 new object for which no host identity is assigned and the action permits it.
 Use inspected handles verbatim when targeting existing objects.
+If `request_local_handles.new_tracks` assigns a handle to a new track, copy it
+verbatim into `track.semantic_id`. Use the assigned binding handle inside that
+track, not an existing-track handle or a name derived from the channel.
 
 For dependent work, propose only the next supported action and carry the
 remaining objective explicitly. A proposed binding is not inspected state.
@@ -58,8 +61,10 @@ the existing destination has snapshot handle `track-2` and
 `{"decision":{"action":"add_binding","target":{"handle":"track-2"},"binding":{"semantic_id":"request.binding.8","channel":"RESX"}},"rationale":"Use the assigned binding handle on the existing track."}`
 
 Example: the user asks for a separate temperature track and the assigned
-source has addressable BHT. No host identity is assigned to either new object:
-`{"decision":{"action":"add_track","track":{"semantic_id":"new-temperature","kind":"normal","title":"Temperature","bindings":[{"semantic_id":"bht","channel":"BHT"}]}},"rationale":"A separate track preserves existing track contents."}`
+source has addressable BHT. The required track title is Temperature,
+`new_tracks` supplies `temperature-slot` and `bindings` supplies
+`temperature-slot.binding.1`:
+`{"decision":{"action":"add_track","track":{"semantic_id":"temperature-slot","kind":"normal","title":"Temperature","bindings":[{"semantic_id":"temperature-slot.binding.1","channel":"BHT"}]}},"rationale":"A new track with the assigned handles preserves existing tracks."}`
 
 Example: the inspected curve selector is `curve-2`, and the only request
 is a linear display scale from 0 to 120 degC:

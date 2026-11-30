@@ -43,7 +43,7 @@ from wellplot.model.authoring import AuthoringDocumentSpec, AuthoringStyle
 
 FIXTURE_PATH = REPO_ROOT / "tests/fixtures/s06_scalar_vertical_slice.json"
 EXPECTED_SOURCE_SHA256 = "7e6c69c65713dc33303362ab91b767eb06371fd24a31856add8650e6d3bee1a9"
-EXPECTED_MANUAL_SHA256 = "ca335fe07467b16ddb4bb0ed73d033970cc4140064bf275cedaa0eaafecf3f1a"
+EXPECTED_MANUAL_SHA256 = "58a1ec9be8f409f42c33732f76cafdfa58b155416543b1fb7d4c6dcac2c4d6d8"
 EXPECTED_RESPONSE_MANUAL_SHA256 = "782a1cf6b463b57211d3231aeb62214b50a681d5e4e69b68e6781c2555d33bcd"
 EXPECTED_RESPONSE_SCHEMA_SHA256 = "7cfe35615916d50c78f293870b72d72538b8e71b91d54c6ada4dc14a469f74ea"
 EXPECTED_SECTION_SCHEMA_SHA256 = "ac2928f97643f08becb002a5229a950ecbfa6adae62140bb40d39c5ae1e401a1"
@@ -215,6 +215,30 @@ def _operation_plan(
             ["PlannerWirePlan", "SectionSpecialistObservation", "ResponseAgentObservation"],
         ),
         ("extra_operation", ["PlannerWirePlan"]),
+        (
+            "track_valid",
+            ["PlannerWirePlan", "SectionSpecialistObservation", "ResponseAgentObservation"],
+        ),
+        ("track_wrong_source", ["PlannerWirePlan"]),
+        (
+            "track_both_corrections",
+            [
+                "PlannerWirePlan",
+                "PlannerWirePlan",
+                "SectionSpecialistObservation",
+                "AddTrackAction",
+                "ResponseAgentObservation",
+            ],
+        ),
+        ("track_scale_request", ["PlannerWirePlan"]),
+        ("track_extra_binding", ["PlannerWirePlan", "SectionSpecialistObservation"]),
+        ("track_wrong_channel", ["PlannerWirePlan", "SectionSpecialistObservation"]),
+        ("track_invented_binding", ["PlannerWirePlan", "SectionSpecialistObservation"]),
+        ("track_invented_track", ["PlannerWirePlan", "SectionSpecialistObservation"]),
+        ("track_width", ["PlannerWirePlan", "SectionSpecialistObservation"]),
+        ("track_reconstruct", ["PlannerWirePlan", "SectionSpecialistObservation"]),
+        ("track_batch", ["PlannerWirePlan", "SectionSpecialistObservation"]),
+        ("track_extra_task", ["PlannerWirePlan"]),
         ("extra_report", ["PlannerWirePlan"]),
         ("extra_section", ["PlannerWirePlan"]),
         ("corrected_extra", ["PlannerWirePlan", "PlannerWirePlan"]),
@@ -256,6 +280,56 @@ def test_direct_factory_scalar_composition_over_mock_http(
             extra_section=scenario == "extra_section",
         )
     responses = [plan, _specialist_response(), {"response": "GR is plotted."}]
+    if scenario.startswith("track_"):
+        fixture["request"] = "Add an exact physical GR track."
+        wire = _planner_response(
+            section_hint=None,
+            source_hint="",
+            extra_section_task=scenario == "track_extra_task",
+        )
+        for task in wire["section_tasks"]:
+            task["source_hints"] = ["other.las"] if scenario == "track_wrong_source" else []
+            task["scalar_intent"].update(action="add_track", target_clue=None)
+            if scenario == "track_scale_request":
+                fixture["request"] = "Add a GR track and set its scale to linear 0\u2013150 gAPI."
+                task["scalar_intent"]["scale"] = {
+                    "kind": "linear",
+                    "minimum": 0,
+                    "maximum": 150,
+                    "unit": "gAPI",
+                }
+        binding = {
+            "semantic_id": "fabricated" if scenario == "track_invented_binding" else "gr.binding.1",
+            "channel": "CGR" if scenario == "track_wrong_channel" else "GR",
+        }
+        track = {
+            "semantic_id": "fabricated" if scenario == "track_invented_track" else "gr",
+            "kind": "normal",
+            "title": "GR",
+            "bindings": [binding],
+        }
+        if scenario == "track_extra_binding":
+            track["bindings"].append({"semantic_id": "extra", "channel": "GRD"})
+        if scenario == "track_width":
+            track["width_mm"] = 41
+        worker_response = {
+            "decision": {"action": "add_track", "track": track},
+            "rationale": "Add the requested scalar in a new track.",
+        }
+        if scenario == "track_reconstruct":
+            worker_response = _specialist_response(action="reconstruct")
+        if scenario == "track_batch":
+            worker_response["decision"] = {
+                "action": "add_tracks",
+                "operations": [
+                    {"operation_ref": "first", "track": track},
+                    {"operation_ref": "extra", "track": {**track, "semantic_id": "extra"}},
+                ],
+            }
+        responses = [wire, worker_response, {"response": "Saved and verified the new GR track."}]
+        if scenario == "track_both_corrections":
+            responses.insert(0, {})
+            responses.insert(-1, worker_response["decision"])
     if scenario in {"captured_handle", "authorized_handle"}:
         # Exact assistant content from smoke 004, then change only the binding identity.
         captured = json.loads(
@@ -334,8 +408,22 @@ def test_direct_factory_scalar_composition_over_mock_http(
 
     with tempfile.TemporaryDirectory(dir=EVALUATIONS_ROOT) as temporary_root:
         logfile_path = _write_starting_document(Path(temporary_root))
+        if scenario.startswith("track_"):
+            starting_mapping = yaml.safe_load(logfile_path.read_text(encoding="utf-8"))
+            starting_mapping["document"]["bindings"]["channels"] = [
+                {
+                    "kind": "curve",
+                    "id": "existing-cali",
+                    "channel": "CALI",
+                    "label": "Preserved caliper",
+                    "track_id": "main-track",
+                    "section": "main",
+                },
+            ]
+            logfile_path.write_text(yaml.safe_dump(starting_mapping), encoding="utf-8")
+            starting_canonical = _saved_document(logfile_path).model_dump(mode="json")
         original = logfile_path.read_bytes()
-        if scenario == "both_corrections":
+        if scenario in {"both_corrections", "track_both_corrections"}:
             from wellplot.agent.code_mode import typed_section_worker as worker
 
             collect = worker._collect_validation_issues
@@ -373,6 +461,34 @@ def test_direct_factory_scalar_composition_over_mock_http(
             body["chat_template_kwargs"] == {"enable_thinking": False} for body in request_bodies
         )
         assert clients[0].max_retries == 0
+        if scenario.startswith("track_") and "SectionSpecialistObservation" in schemas:
+            index = schemas.index("SectionSpecialistObservation")
+            context = json.loads(request_bodies[index]["messages"][-1]["content"])
+            assert context["request_local_handles"]["new_tracks"] == ["gr"]
+            assert context["request_local_handles"]["bindings"] == ["gr.binding.1"]
+            assert "required_action" not in context
+        if scenario in {"track_valid", "track_both_corrections"}:
+            saved = _saved_document(logfile_path).model_dump(mode="json")
+            tracks = saved["sections"][0]["tracks"]
+            assert len(tracks) == 2
+            added = tracks.pop()
+            assert added["title"] == "GR" and added["kind"] == "normal"
+            (binding,) = added["bindings"]
+            assert binding["channel"] == "GR" and binding["scale"] is None
+            assert _without_legacy_compatibility_metadata(saved) == (
+                _without_legacy_compatibility_metadata(starting_canonical)
+            )
+            assert result.report_facts["publication_readback"]["matches_candidate"]
+            assert result.report_facts["host_stage_evidence"]["render"] == "PASS"
+            assert result.response_agent_text == "Saved and verified the new GR track."
+            verified = json.loads(request_bodies[-1]["messages"][-1]["content"])
+            assert verified["verified_outcome"]["status"] == "published_and_verified"
+            assert verified["verified_outcome"]["saved_state_readback_matches_candidate"]
+            (source,) = context["inspected_sources"]
+            assert source["content_sha256"] == EXPECTED_SOURCE_SHA256
+            (gr,) = [curve for curve in source["channels"] if curve["mnemonic"] == "GR"]
+            assert gr["physical_identity"] == {"format": "LAS", "curve_index": 7}
+            assert gr["unit"] == "gAPI"
         if scenario in {"captured_handle", "authorized_handle"}:
             messages = request_bodies[1]["messages"]
             assert messages[0]["content"] == (

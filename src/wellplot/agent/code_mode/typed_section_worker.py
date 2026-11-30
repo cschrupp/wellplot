@@ -393,6 +393,23 @@ class CanonicalSectionWorker:
         error: SectionWorkContractError | None = None
         try:
             validate_section_action_contract(action, contract, operation_contract)
+            if self.independent_decision_manual is not None and isinstance(action, AddTrackAction):
+                track = action.track
+                if (
+                    track.width_mm is not None
+                    or getattr(track, "x_scale", None) is not None
+                    or getattr(track, "grid", None) is not None
+                    or any(
+                        binding.label is not None
+                        or getattr(binding, "scale", None) is not None
+                        or getattr(binding, "style", None) is not None
+                        for binding in track.bindings
+                    )
+                ):
+                    raise SectionWorkContractError(
+                        "worker_contract_track_mismatch",
+                        "Scalar track creation does not authorize presentation changes.",
+                    )
         except SectionWorkContractError as caught:
             error = caught
         if enabled:
@@ -454,6 +471,8 @@ class CanonicalSectionWorker:
             task=task,
             work_contract=work_contract,
             operation_contract=operation_contract,
+            context=section_context,
+            document=document,
         ):
             return _canonical_failure(
                 "independent_section_decision_scope_unsupported",
@@ -547,7 +566,7 @@ class CanonicalSectionWorker:
         raw_action: SectionSemanticAction = TypeAdapter(SectionSemanticAction).validate_python(
             proposed_decision
         )
-        if independent_decision and not isinstance(raw_action, AddBindingAction):
+        if independent_decision and not isinstance(raw_action, (AddBindingAction, AddTrackAction)):
             return _canonical_failure(
                 "worker_contract_action_mismatch",
                 "Independent scalar decision selected an unauthorized action family.",
@@ -848,23 +867,59 @@ def _is_supported_independent_scalar_decision(
     task: SectionTask,
     work_contract: SectionWorkContract,
     operation_contract: SectionOperationContract | None,
+    context: ResolvedSectionContext,
+    document: object,
 ) -> bool:
-    """Keep the independent first-decision path inside the accepted scalar slice."""
+    """Admit only a single scalar operation in an existing section."""
     if (
-        work_contract.required_action != "add_binding"
-        or operation_contract is None
+        operation_contract is None
         or len(operation_contract.operations) != 1
         or operation_contract.omitted_operations
         or len(work_contract.required_bindings) != 1
-        or work_contract.required_tracks
         or len(task.operations) != 1
         or work_contract.target.kind != "existing_section"
-        or work_contract.target_handle is None
         or work_contract.source_handle is None
     ):
         return False
     operation = operation_contract.operations[0]
     binding = work_contract.required_bindings[0]
+    if work_contract.required_action == "add_track":
+        if len(work_contract.required_tracks) != 1 or len(context.sources) != 1:
+            return False
+        track = work_contract.required_tracks[0]
+        source = context.sources[0]
+        sections = [section for section in document.sections if section.id == context.section_id]
+        if len(sections) != 1 or sections[0].data_source is None or source.canonical_path is None:
+            return False
+        channels = [item for item in source.channels if item.mnemonic == binding.channel]
+        return (
+            operation.operation_type == "ADD_TRACK"
+            and operation.condition_result == "UNCONDITIONAL"
+            and operation.parent_operation_id is None
+            and operation.target_handle == track.handle == binding.track_handle
+            and track.kind == "normal"
+            and track.title == binding.channel
+            and track.width_mm is None
+            and track.scale is None
+            and track.vertical_main_visible is None
+            and track.vertical_secondary_visible is None
+            and binding.kind == "curve"
+            and binding.scale is None
+            and work_contract.source_handle == source.handle
+            and source.source_format == "las"
+            and source.inspection_state == "inspected"
+            and Path(sections[0].data_source.source_path).resolve()
+            == Path(source.canonical_path).resolve()
+            and len(channels) == 1
+            and channels[0].kind == "scalar"
+            and channels[0].addressability == "ADDRESSABLE"
+        )
+    if (
+        work_contract.required_action != "add_binding"
+        or work_contract.required_tracks
+        or work_contract.target_handle is None
+    ):
+        return False
     return (
         operation.operation_type == "ADD_BINDING"
         and operation.condition_result == "UNCONDITIONAL"
@@ -966,6 +1021,11 @@ def _independent_section_decision_payload(
         "request_local_handles": {
             "section": context.section_handle,
             "tracks": tuple(track.handle for track in context.existing_tracks),
+            **(
+                {"new_tracks": tuple(track.handle for track in work_contract.required_tracks)}
+                if work_contract.required_tracks
+                else {}
+            ),
             "bindings": tuple(binding.handle for binding in work_contract.required_bindings),
             "curves": tuple(
                 f"curve-{index}" for index in range(1, len(context.existing_curves) + 1)
