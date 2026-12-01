@@ -215,6 +215,62 @@ dependencies. No Beads dependency or status change is made here.
 S06 remains open pending independent integrated scalar qualification review.
 **DRIFT_CHECK: PASS.**
 
+## Slice 1 implementation candidate — provider-free review
+
+**Status:** Implementation candidate; not independently accepted. **Active
+objective:** correct the demonstrated planner/specialist authority mismatch
+without changing the canonical workflow or using live inference.
+
+The bounded compiler now distinguishes a structural normal-track default from
+an explicitly requested title. A mnemonic in `Add a GR track` or
+`Add an exact physical GR track` is no longer represented as an explicit track
+title. The bounded supported forms also include an explicitly named new track
+with one physical channel, a channel added to a named existing track, and a
+single-channel plot whose destination is uniquely selected by existing host
+context. Incomplete candidates in the two added compound forms fail closed;
+unrelated requests continue through the existing compiler. The resulting
+requirements retain original request spans and provenance, and the existing
+scope binding and worker-contract builders remain the only authority for
+resolved document identities and actions.
+
+Where the compiled requirements and inspected state determine one worker
+action, the existing independent specialist payload now labels that action as
+fixed authority and includes the existing compiled facts and ownership. It
+does not include an operation contract, required-action field, or action
+example. The section manual clarifies that explicit object creation cannot be
+substituted with modification of an existing object merely because that is
+technically feasible. Manual SHA-256:
+`fb2af294537d5b64a918749e56d642160816ff4e2997b4e7c756d19a11c5f044`.
+
+Provider-free coverage includes canonical compile facts and spans for the
+five bounded forms; full canonical mock transactions for `Add GR to Main.`,
+`Create a new track named Lithology and plot GR.`, and `Plot GR.`; the existing
+`Add an exact physical GR track.` transaction; and existing ambiguity,
+wrong-source, wrong-channel, wrong-owner, unauthorized-work, display-change,
+and preservation regressions. The new `Plot GR.` case leaves source and
+section selectors absent, then exercises unique host-context resolution against
+the existing single Main section/track. Existing two-source ambiguity tests
+continue to reject implicit resolution. No action is selected from a model
+hint where host context is ambiguous.
+
+The serial focused selection
+`tests/test_d5_5j_obligations.py tests/test_a10_r3_scalar_intents.py tests/test_section_work_contract.py tests/test_s06_scalar_vertical_slice.py`
+reported **214 passed**. The subsequently added `plot_context` transaction
+and the `track_named` and `binding_main` transactions passed in a separate
+targeted run (**3 passed**). These are provider-free synthetic transactions,
+not evidence of live model competence. The initial broad run exposed an
+over-restrictive planner ownership comparison and a stale assertion that
+forbade communicating a host-fixed action; both were corrected, and the full
+serial selection then passed. The production single-engine manifest was
+regenerated from the existing attestation tool and `--check` passed.
+
+Historical live evidence, including track smoke 003, and the existing mock
+exchange JSON are unchanged. The new test-generated request payloads are
+checked in-process and are not represented as captured provider traffic.
+There were no live calls, production document writes, dependency changes,
+routing changes, or holdout access. Slice 1 remains open pending independent
+review; Slice 2 and Slice 3 have not started. **DRIFT_CHECK: PASS.**
+
 ## IR01-IR04 corrective qualification
 
 **Reviewed parent:** `8e9ec19c8c60a398815950308b0499517bb2c075`.

@@ -49,6 +49,7 @@ class ObligationKind(StrEnum):
     EXPLICIT_FIELD = "explicit_field"
     TARGET_REFERENCE = "target_reference"
     PRESERVATION = "preservation"
+    STRUCTURAL_DEFAULT = "structural_default"
 
 
 class ObligationState(StrEnum):
@@ -165,6 +166,7 @@ class RequirementProvenance(BaseModel):
         "ORDINAL_CLAUSE",
         "PRESERVATION",
         "FORBIDDEN",
+        "HOST_STRUCTURAL_DEFAULT",
     ] = "DIRECT"
 
     @model_validator(mode="after")
@@ -258,6 +260,8 @@ class RequestObligation(BaseModel):
                         derivation=(
                             "PRESERVATION"
                             if self.kind is ObligationKind.PRESERVATION
+                            else "HOST_STRUCTURAL_DEFAULT"
+                            if self.kind is ObligationKind.STRUCTURAL_DEFAULT
                             else "FORBIDDEN"
                             if self.state is ObligationState.FORBIDDEN
                             else "DIRECT"
@@ -507,6 +511,29 @@ _SCALAR_TRACK_SHORTHAND_RE = re.compile(
     r"(?P<minimum>-?[0-9]+(?:\.[0-9]+)?)\s*(?:to|\.\.|[-\u2013\u2014])\s*"
     r"(?P<maximum>-?[0-9]+(?:\.[0-9]+)?)(?:\s+(?P<unit>[A-Za-z][A-Za-z0-9/]*))?)?"
     r"\s*\.?\s*"
+)
+_ADD_CHANNEL_TO_TRACK_RE = re.compile(
+    r"\s*(?i:add)\s+(?:(?i:physical)\s+)?"
+    r"(?P<channel>[A-Z][A-Z0-9_]{1,11})\s+(?i:to)\s+(?:(?i:the)\s+)?"
+    r"(?P<track>[A-Z][A-Za-z0-9_-]*(?:\s+(?!section\b|track\b)[A-Za-z0-9_-]+)*)\s*\.?\s*",
+    re.IGNORECASE,
+)
+_CREATE_NAMED_TRACK_WITH_CHANNEL_RE = re.compile(
+    r"\s*(?i:create|add)\s+(?:(?i:a|an)\s+)?(?i:new\s+)?(?i:track)\s+"
+    r"(?i:named|titled)\s+(?P<title>[A-Z][A-Za-z0-9 _-]{0,47}?)\s+"
+    r"(?i:and)\s+(?i:plot|add)\s+(?:(?i:physical)\s+)?"
+    r"(?P<channel>[A-Z][A-Z0-9_]{1,11})\s*\.?\s*"
+)
+_SIMPLE_SCALAR_PLOT_RE = re.compile(
+    r"\s*(?i:plot|show)\s+(?:(?i:physical)\s+)?"
+    r"[A-Z][A-Z0-9_]{1,11}\s*\.?\s*"
+)
+_NAMED_TRACK_CREATION_CANDIDATE_RE = re.compile(
+    r"\A\s*(?i:create|add)\s+(?:(?i:a|an)\s+)?(?i:new\s+)?(?i:track)\s+"
+    r"(?i:named|titled)\b",
+)
+_ADD_CHANNEL_TO_TARGET_CANDIDATE_RE = re.compile(
+    r"\A\s*(?i:add)\s+(?:(?i:physical)\s+)?[A-Z][A-Z0-9_]{1,11}\s+(?i:to)\b",
 )
 _EXPLICIT_PHYSICAL_PLOT_RE = re.compile(
     r"\s*(?i:plot|show)\s+(?:(?i:the)\s+)?(?i:physical)\s+"
@@ -1016,6 +1043,47 @@ def extract_supported_anchors(request: str) -> tuple[SupportedAnchor, ...]:
                 )
             )
         return tuple(anchors)
+    named_track = _CREATE_NAMED_TRACK_WITH_CHANNEL_RE.fullmatch(request)
+    if named_track is not None:
+        return tuple(
+            SupportedAnchor(
+                text=request[start:end],
+                start_byte=_byte_offset(request, start),
+                end_byte=_byte_offset(request, end),
+                kind="explicit",
+                field=field,
+            )
+            for field, group in (("title", "title"), ("channel", "channel"))
+            for start, end in (named_track.span(group),)
+        )
+    add_binding = _ADD_CHANNEL_TO_TRACK_RE.fullmatch(request)
+    if add_binding is not None:
+        return tuple(
+            SupportedAnchor(
+                text=request[start:end],
+                start_byte=_byte_offset(request, start),
+                end_byte=_byte_offset(request, end),
+                kind=kind,
+                field=field,
+            )
+            for field, kind, group in (
+                ("channel", "explicit", "channel"),
+                ("target", "target", "track"),
+            )
+            for start, end in (add_binding.span(group),)
+        )
+    shorthand = _SCALAR_TRACK_SHORTHAND_RE.fullmatch(request)
+    if shorthand is not None:
+        start, end = shorthand.span("channel")
+        anchors.append(
+            SupportedAnchor(
+                text=request[start:end],
+                start_byte=_byte_offset(request, start),
+                end_byte=_byte_offset(request, end),
+                kind="explicit",
+                field="channel",
+            )
+        )
     for kind, field, pattern in _INDEPENDENT_ANCHOR_PATTERNS:
         for match in pattern.finditer(request):
             start = _byte_offset(request, match.start())
@@ -1176,6 +1244,66 @@ def extract_supported_obligations(request: str) -> tuple[RequestObligation, ...]
         return _between_curves_requirement_set(request, between_curves, request_sha256).requirements
     if _is_between_curves_candidate(request):
         raise ValueError("Unsupported dependent between-curves request form.")
+    named_track = _CREATE_NAMED_TRACK_WITH_CHANNEL_RE.fullmatch(request)
+    if named_track is not None:
+        title = named_track["title"].strip()
+        return (
+            _make_obligation(
+                request=request,
+                request_sha256=request_sha256,
+                match=_re_span_match(request, *named_track.span("title")),
+                kind=ObligationKind.EXPLICIT_FIELD,
+                owner_kind=OwnerKind.TRACK,
+                owner_ref=title,
+                field="title",
+                value=title,
+            ),
+            _make_obligation(
+                request=request,
+                request_sha256=request_sha256,
+                match=named_track,
+                kind=ObligationKind.STRUCTURAL_DEFAULT,
+                owner_kind=OwnerKind.TRACK,
+                owner_ref=title,
+                field="kind",
+                value="normal",
+            ),
+            _make_obligation(
+                request=request,
+                request_sha256=request_sha256,
+                match=_re_span_match(request, *named_track.span("channel")),
+                kind=ObligationKind.EXPLICIT_FIELD,
+                owner_kind=OwnerKind.BINDING,
+                owner_ref=title,
+                field="channel",
+                value=named_track["channel"],
+            ),
+        )
+    add_binding = _ADD_CHANNEL_TO_TRACK_RE.fullmatch(request)
+    if add_binding is not None:
+        track = add_binding["track"].strip()
+        return (
+            _make_obligation(
+                request=request,
+                request_sha256=request_sha256,
+                match=_re_span_match(request, *add_binding.span("channel")),
+                kind=ObligationKind.EXPLICIT_FIELD,
+                owner_kind=OwnerKind.BINDING,
+                owner_ref=track,
+                field="channel",
+                value=add_binding["channel"],
+            ),
+            _make_obligation(
+                request=request,
+                request_sha256=request_sha256,
+                match=_re_span_match(request, *add_binding.span("track")),
+                kind=ObligationKind.TARGET_REFERENCE,
+                owner_kind=OwnerKind.TRACK,
+                owner_ref=track,
+                field="target",
+                value=track,
+            ),
+        )
     # These complete clauses cannot authorize a subset of a more complex request.
     shorthand = _SCALAR_TRACK_SHORTHAND_RE.fullmatch(request)
     if shorthand is not None:
@@ -1452,9 +1580,19 @@ def _scalar_track_shorthand_obligations(
     """Bind one literal curve slot and its explicitly requested track scale."""
     channel = match.group("channel")
     fields: list[tuple[OwnerKind, FieldName, str | float]] = [
-        (OwnerKind.TRACK, "title", channel),
-        (OwnerKind.TRACK, "kind", "normal"),
         (OwnerKind.BINDING, "channel", channel),
+    ]
+    obligations = [
+        _make_obligation(
+            request=request,
+            request_sha256=request_sha256,
+            match=match,
+            kind=ObligationKind.STRUCTURAL_DEFAULT,
+            owner_kind=OwnerKind.TRACK,
+            owner_ref=channel,
+            field="kind",
+            value="normal",
+        )
     ]
     if match.group("kind") is not None:
         fields.extend(
@@ -1466,7 +1604,7 @@ def _scalar_track_shorthand_obligations(
         )
         if match.group("unit") is not None:
             fields.append((OwnerKind.TRACK, "track_scale_unit", match.group("unit")))
-    return tuple(
+    obligations.extend(
         _make_obligation(
             request=request,
             request_sha256=request_sha256,
@@ -1479,6 +1617,7 @@ def _scalar_track_shorthand_obligations(
         )
         for owner_kind, field, value in fields
     )
+    return tuple(obligations)
 
 
 def _extract_reviewed_semantic_channel_obligation(
@@ -1920,6 +2059,11 @@ def _request_scope_declarations(
     request_sha256: str,
 ) -> ScopeDeclarationSet:
     """Extract independently named request scopes before planner output exists."""
+    if (
+        _ADD_CHANNEL_TO_TRACK_RE.fullmatch(request) is not None
+        or _CREATE_NAMED_TRACK_WITH_CHANNEL_RE.fullmatch(request) is not None
+    ):
+        return ScopeDeclarationSet()
     if _CURVE_CREATION_START_RE.match(request) or _EXPLICIT_BASELINE_SPLIT_RE.fullmatch(request):
         return ScopeDeclarationSet()
     scopes: list[ScopeDeclaration] = []
@@ -2060,6 +2204,21 @@ def compile_request_contract(request: str) -> RequestCompilationResult:
             status=RequestCompilationStatus.COVERAGE_FAILURE,
             diagnostic_codes=("unsupported_curve_creation_or_baseline_fill",),
         )
+    if (
+        _NAMED_TRACK_CREATION_CANDIDATE_RE.match(request)
+        and _CREATE_NAMED_TRACK_WITH_CHANNEL_RE.fullmatch(request) is None
+    ) or (
+        _ADD_CHANNEL_TO_TARGET_CANDIDATE_RE.match(request)
+        and _ADD_CHANNEL_TO_TRACK_RE.fullmatch(request) is None
+    ):
+        return RequestCompilationResult(
+            requirements=CanonicalRequirementSet(
+                request_sha256=request_sha256,
+                language_version="wellplot-request-v1",
+            ),
+            status=RequestCompilationStatus.COVERAGE_FAILURE,
+            diagnostic_codes=("supported_request_coverage_failure",),
+        )
     obligations = list(extract_supported_obligations(request))
     anchors = extract_supported_anchors(request)
     scopes = _request_scope_declarations(request, request_sha256)
@@ -2068,6 +2227,9 @@ def compile_request_contract(request: str) -> RequestCompilationResult:
         or _CREATE_PHYSICAL_CURVE_RE.fullmatch(request) is not None
         or _EXPLICIT_BASELINE_SPLIT_RE.fullmatch(request) is not None
         or _SCALAR_TRACK_SHORTHAND_RE.fullmatch(request) is not None
+        or _ADD_CHANNEL_TO_TRACK_RE.fullmatch(request) is not None
+        or _CREATE_NAMED_TRACK_WITH_CHANNEL_RE.fullmatch(request) is not None
+        or _SIMPLE_SCALAR_PLOT_RE.fullmatch(request) is not None
         or any(
             item.owner_kind is OwnerKind.BINDING
             and item.field == "channel"
@@ -2217,6 +2379,8 @@ def verify_obligation_spans(request: str, obligations: tuple[RequestObligation, 
         span = data[obligation.start_byte : obligation.end_byte]
         if hashlib.sha256(span).hexdigest() != obligation.span_sha256:
             raise ValueError("Obligation span digest mismatch.")
+        if obligation.kind is ObligationKind.STRUCTURAL_DEFAULT:
+            continue
         if obligation.state is ObligationState.SET and obligation.value is not None:
             literal = str(obligation.value).casefold()
             if isinstance(obligation.value, float):

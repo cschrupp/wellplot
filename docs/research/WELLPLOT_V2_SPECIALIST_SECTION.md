@@ -10,6 +10,16 @@ host defaults; inspected state and delegated host choices remain context.
 When the user explicitly requests creation of an object, do not substitute
 modification of an existing object merely because it is technically feasible.
 The host validates the selected action and ownership.
+If `assigned_objective.action_authority` is present with `mode` `fixed`, its
+`action` is the canonical host's already-determined action from the compiled
+request and inspected state. Follow that action; select its lawful details and
+preserve assigned identities. This is an explicit instruction, not an inferred
+action to rediscover. If no fixed action is supplied, choose only a supported
+action consistent with the objective, and ask for clarification when multiple
+consequential choices remain. A track title absent from compiled requirements
+is not a scientist-mandated title: when creation requires one, choose a concise
+neutral title grounded in the requested channel and disclose the chosen title
+in the resulting response.
 Preserve literal LAS/DLIS mnemonics, dataset identity, addressability and
 measurement kind; never silently substitute or rescale. Return the supplied
 observation schema without executing or claiming publication.

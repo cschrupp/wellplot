@@ -43,7 +43,7 @@ from wellplot.model.authoring import AuthoringDocumentSpec, AuthoringStyle
 
 FIXTURE_PATH = REPO_ROOT / "tests/fixtures/s06_scalar_vertical_slice.json"
 EXPECTED_SOURCE_SHA256 = "7e6c69c65713dc33303362ab91b767eb06371fd24a31856add8650e6d3bee1a9"
-EXPECTED_MANUAL_SHA256 = "07bf8a290c3b15db6fc30000b7e6d5e431acc1364f6902cf7561a4e267532038"
+EXPECTED_MANUAL_SHA256 = "fb2af294537d5b64a918749e56d642160816ff4e2997b4e7c756d19a11c5f044"
 EXPECTED_RESPONSE_MANUAL_SHA256 = "782a1cf6b463b57211d3231aeb62214b50a681d5e4e69b68e6781c2555d33bcd"
 EXPECTED_RESPONSE_SCHEMA_SHA256 = "7cfe35615916d50c78f293870b72d72538b8e71b91d54c6ada4dc14a469f74ea"
 EXPECTED_SECTION_SCHEMA_SHA256 = "ac2928f97643f08becb002a5229a950ecbfa6adae62140bb40d39c5ae1e401a1"
@@ -219,6 +219,18 @@ def _operation_plan(
             "track_valid",
             ["PlannerWirePlan", "SectionSpecialistObservation", "ResponseAgentObservation"],
         ),
+        (
+            "track_named",
+            ["PlannerWirePlan", "SectionSpecialistObservation", "ResponseAgentObservation"],
+        ),
+        (
+            "binding_main",
+            ["PlannerWirePlan", "SectionSpecialistObservation", "ResponseAgentObservation"],
+        ),
+        (
+            "plot_context",
+            ["PlannerWirePlan", "SectionSpecialistObservation", "ResponseAgentObservation"],
+        ),
         ("track_wrong_action", ["PlannerWirePlan", "SectionSpecialistObservation"]),
         ("track_wrong_source", ["PlannerWirePlan"]),
         ("track_captured_selectors", ["PlannerWirePlan", "PlannerWirePlan"]),
@@ -282,8 +294,22 @@ def test_direct_factory_scalar_composition_over_mock_http(
             extra_section=scenario == "extra_section",
         )
     responses = [plan, _specialist_response(), {"response": "GR is plotted."}]
+    if scenario in {"binding_main", "plot_context"}:
+        fixture["request"] = "Add GR to Main." if scenario == "binding_main" else "Plot GR."
+        wire = _planner_response(
+            section_hint=None,
+            source_hint="",
+            target="Main" if scenario == "binding_main" else None,
+        )
+        wire["section_tasks"][0]["goal"] = fixture["request"]
+        wire["section_tasks"][0]["source_hints"] = []
+        responses = [wire, None, {"response": "Saved and verified GR on Main."}]
     if scenario.startswith("track_"):
-        fixture["request"] = "Add an exact physical GR track."
+        fixture["request"] = (
+            "Create a new track named Lithology and plot GR."
+            if scenario == "track_named"
+            else "Add an exact physical GR track."
+        )
         wire = _planner_response(
             section_hint=None,
             source_hint="",
@@ -300,14 +326,20 @@ def test_direct_factory_scalar_composition_over_mock_http(
                     "maximum": 150,
                     "unit": "gAPI",
                 }
+        track_title = "Lithology" if scenario == "track_named" else "GR"
+        track_handle = "lithology" if scenario == "track_named" else "gr"
         binding = {
-            "semantic_id": "fabricated" if scenario == "track_invented_binding" else "gr.binding.1",
+            "semantic_id": (
+                "fabricated"
+                if scenario == "track_invented_binding"
+                else f"{track_handle}.binding.1"
+            ),
             "channel": "CGR" if scenario == "track_wrong_channel" else "GR",
         }
         track = {
-            "semantic_id": "fabricated" if scenario == "track_invented_track" else "gr",
+            "semantic_id": "fabricated" if scenario == "track_invented_track" else track_handle,
             "kind": "normal",
-            "title": "GR",
+            "title": track_title,
             "bindings": [binding],
         }
         if scenario == "track_extra_binding":
@@ -339,6 +371,8 @@ def test_direct_factory_scalar_composition_over_mock_http(
                 ],
             }
         responses = [wire, worker_response, {"response": "Saved and verified the new GR track."}]
+        if scenario == "track_named":
+            responses[-1] = {"response": "Saved and verified the new Lithology track."}
         if scenario == "track_captured_selectors":
             # Exact assistant content from the sealed live smoke.
             responses = [
@@ -414,7 +448,40 @@ def test_direct_factory_scalar_composition_over_mock_http(
         assert payload["chat_template_kwargs"] == {"enable_thinking": False}
         if scenario == "transport_503":
             return httpx.Response(503, json={"error": {"message": "synthetic unavailable"}})
-        reply = responses.pop(0)
+        if scenario in {"track_named", "binding_main", "plot_context"} and requests[-1] == (
+            "SectionSpecialistObservation"
+        ):
+            responses.pop(0)
+            decision_context = json.loads(payload["messages"][-1]["content"])
+            handles = decision_context["request_local_handles"]
+            if scenario == "track_named":
+                track_handle = handles["new_tracks"][0]
+                binding_handle = handles["bindings"][0]
+                reply = {
+                    "decision": {
+                        "action": "add_track",
+                        "track": {
+                            "semantic_id": track_handle,
+                            "kind": "normal",
+                            "title": "Lithology",
+                            "bindings": [{"semantic_id": binding_handle, "channel": "GR"}],
+                        },
+                    },
+                    "rationale": "Create the requested named track with its assigned binding.",
+                }
+            else:
+                track_handle = handles["tracks"][0]
+                binding_handle = handles["bindings"][0]
+                reply = {
+                    "decision": {
+                        "action": "add_binding",
+                        "target": {"handle": track_handle},
+                        "binding": {"semantic_id": binding_handle, "channel": "GR"},
+                    },
+                    "rationale": "Add the requested curve to the named existing track.",
+                }
+        else:
+            reply = responses.pop(0)
         return httpx.Response(
             200,
             json={
@@ -508,7 +575,7 @@ def test_direct_factory_scalar_composition_over_mock_http(
                 result = asyncio.run(run(logfile_path))
         else:
             result = asyncio.run(run(logfile_path))
-        assert requests == schemas
+        assert requests == schemas, result.report_facts.get("compilation")
         assert len(request_bodies) == len(schemas)
         assert all(body["temperature"] == 0.0 for body in request_bodies)
         assert all(body["max_completion_tokens"] == 4096 for body in request_bodies)
@@ -526,16 +593,33 @@ def test_direct_factory_scalar_composition_over_mock_http(
         if scenario.startswith("track_") and "SectionSpecialistObservation" in schemas:
             index = schemas.index("SectionSpecialistObservation")
             context = json.loads(request_bodies[index]["messages"][-1]["content"])
-            assert context["request_local_handles"]["new_tracks"] == ["gr"]
-            assert context["request_local_handles"]["bindings"] == ["gr.binding.1"]
+            expected_track_handle = "lithology" if scenario == "track_named" else "gr"
+            assert context["request_local_handles"]["new_tracks"] == [expected_track_handle]
+            assert context["request_local_handles"]["bindings"] == [
+                f"{expected_track_handle}.binding.1"
+            ]
             assert "required_action" not in context
+            assert context["assigned_objective"]["action_authority"] == {
+                "mode": "fixed",
+                "action": "add_track",
+                "basis": "compiled_request_obligations_and_inspected_state",
+            }
             requirements = context["assigned_objective"]["compiled_requirements"]
             assert requirements
             assert all(item["authority"] == "compiled_request_obligation" for item in requirements)
             assert all(item["provenance"] for item in requirements)
             assert REPO_ROOT.as_posix() not in json.dumps(requirements)
+            track_titles = [
+                item["value"]
+                for item in requirements
+                if item["owner_kind"] == "track" and item["field"] == "title"
+            ]
+            assert track_titles == (["Lithology"] if scenario == "track_named" else [])
             assert any(
-                item["owner_kind"] == "track" and item["field"] == "title" and item["value"] == "GR"
+                item["owner_kind"] == "track"
+                and item["field"] == "kind"
+                and item["value"] == "normal"
+                and item["kind"] == "structural_default"
                 for item in requirements
             )
             assert any(
@@ -548,12 +632,13 @@ def test_direct_factory_scalar_composition_over_mock_http(
                 assert result.report_facts["compilation"]["diagnostics"][0]["code"] == (
                     "worker_contract_action_mismatch"
                 )
-        if scenario in {"track_valid", "track_both_corrections"}:
+        if scenario in {"track_valid", "track_both_corrections", "track_named"}:
             saved = _saved_document(logfile_path).model_dump(mode="json")
             tracks = saved["sections"][0]["tracks"]
             assert len(tracks) == 2
             added = tracks.pop()
-            assert added["title"] == "GR" and added["kind"] == "normal"
+            expected_title = "Lithology" if scenario == "track_named" else "GR"
+            assert added["title"] == expected_title and added["kind"] == "normal"
             (binding,) = added["bindings"]
             assert binding["channel"] == "GR" and binding["scale"] is None
             assert _without_legacy_compatibility_metadata(saved) == (
@@ -561,7 +646,11 @@ def test_direct_factory_scalar_composition_over_mock_http(
             )
             assert result.report_facts["publication_readback"]["matches_candidate"]
             assert result.report_facts["host_stage_evidence"]["render"] == "PASS"
-            assert result.response_agent_text == "Saved and verified the new GR track."
+            assert result.response_agent_text == (
+                "Saved and verified the new Lithology track."
+                if scenario == "track_named"
+                else "Saved and verified the new GR track."
+            )
             verified = json.loads(request_bodies[-1]["messages"][-1]["content"])
             assert verified["verified_outcome"]["status"] == "published_and_verified"
             assert verified["verified_outcome"]["saved_state_readback_matches_candidate"]
@@ -570,6 +659,16 @@ def test_direct_factory_scalar_composition_over_mock_http(
             (gr,) = [curve for curve in source["channels"] if curve["mnemonic"] == "GR"]
             assert gr["physical_identity"] == {"format": "LAS", "curve_index": 7}
             assert gr["unit"] == "gAPI"
+        if scenario in {"binding_main", "plot_context"}:
+            context = json.loads(request_bodies[1]["messages"][-1]["content"])
+            assert context["assigned_objective"]["action_authority"]["action"] == ("add_binding")
+            assert context["assigned_objective"]["compiled_requirements"]
+            saved = _saved_document(logfile_path).model_dump(mode="json")
+            (main_track,) = saved["sections"][0]["tracks"]
+            assert main_track["title"] == "Main"
+            assert [binding["channel"] for binding in main_track["bindings"]] == ["GR"]
+            assert result.report_facts["publication_readback"]["matches_candidate"]
+            assert result.report_facts["host_stage_evidence"]["render"] == "PASS"
         if scenario in {"captured_handle", "authorized_handle"}:
             messages = request_bodies[1]["messages"]
             assert messages[0]["content"] == (
@@ -857,9 +956,13 @@ def test_s06_scalar_turn_uses_canonical_planner_worker_transaction_and_response_
             "required_action",
             "action_example",
             "ADD_BINDING",
-            "add_binding",
         ):
             assert forbidden not in specialist_request.user_prompt
+        assert specialist_payload["assigned_objective"]["action_authority"] == {
+            "mode": "fixed",
+            "action": "add_binding",
+            "basis": "compiled_request_obligations_and_inspected_state",
+        }
 
         response_request, response_model = backend.calls[2]
         assert response_model is ResponseAgentObservation

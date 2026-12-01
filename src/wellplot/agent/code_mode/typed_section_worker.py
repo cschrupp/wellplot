@@ -898,7 +898,6 @@ def _is_supported_independent_scalar_decision(
             and operation.parent_operation_id is None
             and operation.target_handle == track.handle == binding.track_handle
             and track.kind == "normal"
-            and track.title == binding.channel
             and track.width_mm is None
             and track.scale is None
             and track.vertical_main_visible is None
@@ -999,6 +998,11 @@ def _independent_section_decision_payload(
         "assigned_objective": {
             "goal": task.goal,
             "requirements": task.requirements,
+            "action_authority": {
+                "mode": "fixed",
+                "action": work_contract.required_action,
+                "basis": "compiled_request_obligations_and_inspected_state",
+            },
             "compiled_requirements": [
                 {
                     "kind": item.kind.value,

@@ -37,8 +37,8 @@ from ..providers.response_diagnostics import (
     StructuredResponseProviderError,
 )
 from .obligations import (
-    _SCALAR_TRACK_SHORTHAND_RE,
     FieldName,
+    ObligationKind,
     ObligationState,
     OwnerKind,
     RequestCompilationResult,
@@ -1010,6 +1010,45 @@ def _canonical_plan_from_wire(
     return SemanticPlan.model_validate(payload)
 
 
+def _is_compiled_scalar_track_creation(
+    compilation: RequestCompilationResult | None,
+) -> bool:
+    """Recognize one compiler-owned track creation without trusting model intent."""
+    if (
+        compilation is None
+        or compilation.status is not RequestCompilationStatus.EXTRACTION_COMPLETE
+        or compilation.requirements.dependencies
+    ):
+        return False
+    facts = compilation.requirements.requirements
+    channels = [
+        item for item in facts if item.owner_kind is OwnerKind.BINDING and item.field == "channel"
+    ]
+    track_kinds = [
+        item for item in facts if item.owner_kind is OwnerKind.TRACK and item.field == "kind"
+    ]
+    track_titles = [
+        item for item in facts if item.owner_kind is OwnerKind.TRACK and item.field == "title"
+    ]
+    return not (
+        len(channels) != 1
+        or channels[0].kind is not ObligationKind.EXPLICIT_FIELD
+        or len(track_kinds) != 1
+        or track_kinds[0].kind is not ObligationKind.STRUCTURAL_DEFAULT
+        or track_kinds[0].value != "normal"
+        or len(track_titles) > 1
+        or any(item.kind is not ObligationKind.EXPLICIT_FIELD for item in track_titles)
+        or channels[0].owner_ref != track_kinds[0].owner_ref
+        or any(
+            item.owner_kind not in {OwnerKind.BINDING, OwnerKind.TRACK, OwnerKind.SOURCE}
+            or (item.owner_kind is OwnerKind.BINDING and item.field != "channel")
+            or (item.owner_kind is OwnerKind.TRACK and item.field not in {"kind", "title"})
+            or (item.owner_kind is OwnerKind.SOURCE and item.field != "source")
+            for item in facts
+        )
+    )
+
+
 def _canonical_scalar_task(
     task: _PlannerWireSectionTask,
     compilation: RequestCompilationResult | None,
@@ -1095,12 +1134,7 @@ def _canonical_scalar_task(
     if is_track_add:
         if track_owners != {channels[0].owner_ref} or expected_kind != "physical" or targets:
             raise reject()
-    elif (
-        track_owners
-        or scale_facts
-        or intent.scale is not None
-        or channels[0].owner_ref != "request"
-    ):
+    elif track_owners or scale_facts or intent.scale is not None:
         raise reject()
 
     # The existing work contract grounds the track and checks the complete
@@ -1463,15 +1497,11 @@ class SemanticPlanner:
             if len(task.operations) == 1 and not task.presentation_constraints:
                 operation = task.operations[0]
                 intent = wire_plan.section_tasks[0].scalar_intent
-                shorthand = _SCALAR_TRACK_SHORTHAND_RE.fullmatch(request)
                 if (
                     intent is not None
                     and intent.action == "add_track"
-                    and shorthand is not None
-                    and shorthand.group("kind") is None
                     and intent.scale is None
-                    and compilation is not None
-                    and not compilation.requirements.dependencies
+                    and _is_compiled_scalar_track_creation(compilation)
                     and operation.object_kind == "track"
                     and operation.verb == "CREATE"
                     and operation.condition is None

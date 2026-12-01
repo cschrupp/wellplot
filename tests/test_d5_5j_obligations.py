@@ -230,6 +230,81 @@ def test_historical_negative_track_request_preserves_width_anchor() -> None:
     verify_anchor_coverage(request, obligations)
 
 
+@pytest.mark.parametrize(
+    ("request_text", "expected_action", "expected_owner", "expected_title"),
+    [
+        ("Add GR to Main.", "add_binding", "Main", None),
+        (
+            "Create a new track named Lithology and plot GR.",
+            "add_track",
+            "Lithology",
+            "Lithology",
+        ),
+        ("Plot GR.", "add_binding", "request", None),
+        ("Add a GR track.", "add_track", "GR", None),
+        ("Add an exact physical GR track.", "add_track", "GR", None),
+    ],
+)
+def test_bounded_scalar_request_forms_separate_explicit_facts_from_defaults(
+    request_text: str, expected_action: str, expected_owner: str, expected_title: str | None
+) -> None:
+    """Compile only the request-owned facts and the minimal track structure."""
+    result = compile_request_contract(request_text)
+
+    assert result.status.value == "EXTRACTION_COMPLETE"
+    assert result.requirements.scopes.scopes[0].origin == "HOST_CONTEXT"
+    assert result.requirements.scopes.scopes[0].kind == "EXISTING_SECTION"
+    facts = result.requirements.requirements
+    channels = [item for item in facts if item.owner_kind is OwnerKind.BINDING]
+    assert [(item.field, item.value, item.owner_ref) for item in channels] == [
+        ("channel", "GR", expected_owner)
+    ]
+    titles = [
+        item for item in facts if item.owner_kind is OwnerKind.TRACK and item.field == "title"
+    ]
+    assert [item.value for item in titles] == ([expected_title] if expected_title else [])
+
+    if expected_action == "add_track":
+        (track_kind,) = [
+            item for item in facts if item.owner_kind is OwnerKind.TRACK and item.field == "kind"
+        ]
+        assert track_kind.kind is ObligationKind.STRUCTURAL_DEFAULT
+        assert track_kind.value == "normal"
+        assert track_kind.provenance[0].derivation == "HOST_STRUCTURAL_DEFAULT"
+    else:
+        track_targets = [
+            item for item in facts if item.owner_kind is OwnerKind.TRACK and item.field == "target"
+        ]
+        assert [item.value for item in track_targets] == (
+            ["Main"] if expected_owner == "Main" else []
+        )
+        assert not any(
+            item.owner_kind is OwnerKind.TRACK and item.field == "kind" for item in facts
+        )
+
+    verify_obligation_spans(request_text, facts)
+    verify_anchor_coverage(request_text, result.requirements, anchors=result.anchors)
+    assert compile_request_contract(request_text).requirements == result.requirements
+
+
+@pytest.mark.parametrize(
+    "request_text",
+    [
+        "Create a new track named Lithology and plot GR with a red style.",
+        "Add GR to Main section.",
+    ],
+)
+def test_bounded_scalar_candidate_with_extra_or_ambiguous_scope_fails_coverage(
+    request_text: str,
+) -> None:
+    """Unsupported compound candidates cannot fall through to partial extraction."""
+    result = compile_request_contract(request_text)
+
+    assert result.status.value == "COVERAGE_FAILURE"
+    assert result.diagnostic_codes == ("supported_request_coverage_failure",)
+    assert result.requirements.requirements == ()
+
+
 def test_independent_anchor_layer_rejects_dropped_width() -> None:
     """Coverage fails when a recognized width is removed from semantic facts."""
     request = 'Append a 30 mm normal track named "Resistivity QC" to Main Log.'
