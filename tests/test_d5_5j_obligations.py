@@ -292,6 +292,8 @@ def test_bounded_scalar_request_forms_separate_explicit_facts_from_defaults(
     [
         "Create a new track named Lithology and plot GR with a red style.",
         "Add GR to Main section.",
+        "Add GR to Main in red.",
+        "Add GR to Main and preserve CALI.",
     ],
 )
 def test_bounded_scalar_candidate_with_extra_or_ambiguous_scope_fails_coverage(
@@ -303,6 +305,58 @@ def test_bounded_scalar_candidate_with_extra_or_ambiguous_scope_fails_coverage(
     assert result.status.value == "COVERAGE_FAILURE"
     assert result.diagnostic_codes == ("supported_request_coverage_failure",)
     assert result.requirements.requirements == ()
+
+
+def test_structural_track_default_requires_its_grounded_created_track() -> None:
+    """An unrelated matching track cannot satisfy a new-track structural default."""
+    request = "Add an exact physical GR track."
+    obligations = compile_request_contract(request).requirements.requirements
+    unrelated_existing_track = SimpleNamespace(
+        model_dump=lambda mode: {
+            "sections": [
+                {
+                    "id": "main",
+                    "tracks": [
+                        {
+                            "id": "existing-gr",
+                            "title": "GR",
+                            "kind": "normal",
+                            "bindings": [{"binding_id": "existing-binding", "channel": "GR"}],
+                        }
+                    ],
+                }
+            ]
+        }
+    )
+
+    with pytest.raises(ValueError, match="Post-lowering track kind"):
+        verify_document_obligations(unrelated_existing_track, obligations)
+
+
+def test_explicit_new_track_title_mismatch_fails_postcondition() -> None:
+    """A different delegated title cannot satisfy an explicitly requested title."""
+    request = "Create a new track named Lithology and plot GR."
+    obligations = compile_request_contract(request).requirements.requirements
+    candidate = SimpleNamespace(
+        model_dump=lambda mode: {
+            "sections": [
+                {
+                    "id": "main",
+                    "tracks": [
+                        {
+                            "id": "new-track",
+                            "title": "Gamma Ray",
+                            "kind": "normal",
+                            "bindings": [{"binding_id": "new-binding", "channel": "GR"}],
+                        }
+                    ],
+                }
+            ]
+        }
+    )
+
+    with pytest.raises(ValueError, match="Post-lowering track title"):
+        verify_document_obligations(candidate, obligations)
 
 
 def test_independent_anchor_layer_rejects_dropped_width() -> None:

@@ -515,7 +515,7 @@ _SCALAR_TRACK_SHORTHAND_RE = re.compile(
 _ADD_CHANNEL_TO_TRACK_RE = re.compile(
     r"\s*(?i:add)\s+(?:(?i:physical)\s+)?"
     r"(?P<channel>[A-Z][A-Z0-9_]{1,11})\s+(?i:to)\s+(?:(?i:the)\s+)?"
-    r"(?P<track>[A-Z][A-Za-z0-9_-]*(?:\s+(?!section\b|track\b)[A-Za-z0-9_-]+)*)\s*\.?\s*",
+    r"(?P<track>[A-Z][A-Za-z0-9_-]*)\s*\.?\s*",
     re.IGNORECASE,
 )
 _CREATE_NAMED_TRACK_WITH_CHANNEL_RE = re.compile(
@@ -4009,11 +4009,74 @@ def verify_document_obligations(
             continue
         if item.owner_kind is OwnerKind.TRACK:
             tracks = [track for section in scoped_sections for track in section.get("tracks", ())]
-            matches = [
-                track
-                for track in tracks
-                if item.owner_ref in {track.get("id"), track.get("title"), track.get("semantic_id")}
-            ]
+            if item.kind is ObligationKind.STRUCTURAL_DEFAULT:
+                channels = [
+                    fact
+                    for fact in obligations
+                    if fact.owner_kind is OwnerKind.BINDING
+                    and fact.owner_ref == item.owner_ref
+                    and fact.scope_key == item.scope_key
+                    and fact.field == "channel"
+                    and fact.state is ObligationState.SET
+                ]
+                section_ids = {section.get("id") for section in scoped_sections}
+                binding_operations = []
+                if len(channels) == 1:
+                    for operation in grounded_operations:
+                        object_kind = str(getattr(operation, "object_kind", "")).casefold()
+                        object_kind = object_kind.rsplit(".", 1)[-1]
+                        action = str(getattr(operation, "action", "")).casefold()
+                        action = action.rsplit(".", 1)[-1]
+                        payload = getattr(operation, "payload", {})
+                        obj = payload.get("object") if isinstance(payload, Mapping) else None
+                        if (
+                            object_kind == "curve_binding"
+                            and action == "create"
+                            and getattr(operation, "section_id", None) in section_ids
+                            and isinstance(obj, Mapping)
+                            and obj.get("channel") == channels[0].value
+                            and getattr(operation, "track_id", None)
+                        ):
+                            binding_operations.append(operation)
+                track_operations = []
+                if len(binding_operations) == 1:
+                    binding_operation = binding_operations[0]
+                    for operation in grounded_operations:
+                        object_kind = str(getattr(operation, "object_kind", "")).casefold()
+                        object_kind = object_kind.rsplit(".", 1)[-1]
+                        action = str(getattr(operation, "action", "")).casefold()
+                        action = action.rsplit(".", 1)[-1]
+                        payload = getattr(operation, "payload", {})
+                        obj = payload.get("object") if isinstance(payload, Mapping) else None
+                        if (
+                            object_kind == "track"
+                            and action == "create"
+                            and getattr(operation, "object_id", None)
+                            == getattr(binding_operation, "track_id", None)
+                            and getattr(operation, "section_id", None)
+                            == getattr(binding_operation, "section_id", None)
+                            and getattr(operation, "operation_id", None)
+                            in getattr(binding_operation, "depends_on", ())
+                            and isinstance(obj, Mapping)
+                            and obj.get("id") == getattr(operation, "object_id", None)
+                        ):
+                            track_operations.append(operation)
+                matches = (
+                    [
+                        track
+                        for track in tracks
+                        if track.get("id") == getattr(track_operations[0], "object_id", None)
+                    ]
+                    if len(track_operations) == 1
+                    else []
+                )
+            else:
+                matches = [
+                    track
+                    for track in tracks
+                    if item.owner_ref
+                    in {track.get("id"), track.get("title"), track.get("semantic_id")}
+                ]
             if len(matches) != 1:
                 raise ValueError(f"Post-lowering track {item.field} obligation failed.")
             if item.field != "target":

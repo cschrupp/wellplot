@@ -666,3 +666,37 @@ intent, planner and provider suites. The final expanded ambiguity selection
 passed all four cases separately (overlapping selection). Scoped Ruff lint
 and format, compilation, diff check, manifest attestation and canonical
 reachability passed.
+
+### Slice 1 independent-review corrective
+
+SOL review of candidate `14edec4d9256aa426d135b47d65f538b55796d9b`
+identified two bounded gaps. The shared verifier compared a structural
+track-kind default against persisted titles/semantic IDs, although the host
+had issued the actual track ID through canonical lowering. It now grounds that
+default through the exact canonical track-create operation and its dependent
+curve-binding create operation, then checks the persisted track by canonical
+ID. An unrelated existing GR track cannot satisfy a new-track obligation;
+an explicit title remains independently checked against the requested title.
+
+The `Add GR to Main` extraction is now limited to the bounded single-token
+target form. Trailing unsupported clauses such as `in red` and
+`and preserve CALI` fail closed as coverage failures rather than being
+absorbed into the target identity. No presentation authoring or general
+language parser was added. The specialist manual now explains that compiled
+requirements may include both scientist-explicit facts and host-owned
+structural defaults, distinguished by provenance. Its current SHA-256 is
+`d971d6a8fcfdbfe891b9c0073da95ba0709a6ef9aa390cd3c22209575e5c585c`;
+the prior manual digest remains recorded above as historical evidence.
+
+Provider-free regressions include a full mock transaction for
+`Add an exact physical GR track.` where the specialist independently chooses
+the neutral title `Gamma Ray` while preserving the issued track and binding
+handles, followed by canonical execution, postconditions, publication
+readback and rendering. Negative coverage includes an explicit `Lithology`
+title answered as `Gamma Ray`, an unrelated pre-existing track attempting to
+satisfy the new-track default, and both trailing-clause extraction examples.
+No live inference or production publication was performed. The serial focused
+selection across obligations, R3 scalar intents, section work contracts and
+the S06 scalar integration passed (**221 passed**). Ruff lint/format, targeted
+compilation, production-manifest attestation, single-engine reachability and
+`git diff --check` passed. DRIFT_CHECK: PASS.

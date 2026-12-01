@@ -43,7 +43,7 @@ from wellplot.model.authoring import AuthoringDocumentSpec, AuthoringStyle
 
 FIXTURE_PATH = REPO_ROOT / "tests/fixtures/s06_scalar_vertical_slice.json"
 EXPECTED_SOURCE_SHA256 = "7e6c69c65713dc33303362ab91b767eb06371fd24a31856add8650e6d3bee1a9"
-EXPECTED_MANUAL_SHA256 = "fb2af294537d5b64a918749e56d642160816ff4e2997b4e7c756d19a11c5f044"
+EXPECTED_MANUAL_SHA256 = "d971d6a8fcfdbfe891b9c0073da95ba0709a6ef9aa390cd3c22209575e5c585c"
 EXPECTED_RESPONSE_MANUAL_SHA256 = "782a1cf6b463b57211d3231aeb62214b50a681d5e4e69b68e6781c2555d33bcd"
 EXPECTED_RESPONSE_SCHEMA_SHA256 = "7cfe35615916d50c78f293870b72d72538b8e71b91d54c6ada4dc14a469f74ea"
 EXPECTED_SECTION_SCHEMA_SHA256 = "ac2928f97643f08becb002a5229a950ecbfa6adae62140bb40d39c5ae1e401a1"
@@ -224,6 +224,11 @@ def _operation_plan(
             ["PlannerWirePlan", "SectionSpecialistObservation", "ResponseAgentObservation"],
         ),
         (
+            "track_default_title",
+            ["PlannerWirePlan", "SectionSpecialistObservation", "ResponseAgentObservation"],
+        ),
+        ("track_named_wrong_title", ["PlannerWirePlan", "SectionSpecialistObservation"]),
+        (
             "binding_main",
             ["PlannerWirePlan", "SectionSpecialistObservation", "ResponseAgentObservation"],
         ),
@@ -307,7 +312,7 @@ def test_direct_factory_scalar_composition_over_mock_http(
     if scenario.startswith("track_"):
         fixture["request"] = (
             "Create a new track named Lithology and plot GR."
-            if scenario == "track_named"
+            if scenario in {"track_named", "track_named_wrong_title"}
             else "Add an exact physical GR track."
         )
         wire = _planner_response(
@@ -326,8 +331,16 @@ def test_direct_factory_scalar_composition_over_mock_http(
                     "maximum": 150,
                     "unit": "gAPI",
                 }
-        track_title = "Lithology" if scenario == "track_named" else "GR"
-        track_handle = "lithology" if scenario == "track_named" else "gr"
+        track_title = (
+            "Lithology"
+            if scenario == "track_named"
+            else "Gamma Ray"
+            if scenario in {"track_default_title", "track_named_wrong_title"}
+            else "GR"
+        )
+        track_handle = (
+            "lithology" if scenario in {"track_named", "track_named_wrong_title"} else "gr"
+        )
         binding = {
             "semantic_id": (
                 "fabricated"
@@ -373,6 +386,8 @@ def test_direct_factory_scalar_composition_over_mock_http(
         responses = [wire, worker_response, {"response": "Saved and verified the new GR track."}]
         if scenario == "track_named":
             responses[-1] = {"response": "Saved and verified the new Lithology track."}
+        elif scenario == "track_default_title":
+            responses[-1] = {"response": "Saved and verified the new Gamma Ray track."}
         if scenario == "track_captured_selectors":
             # Exact assistant content from the sealed live smoke.
             responses = [
@@ -593,7 +608,9 @@ def test_direct_factory_scalar_composition_over_mock_http(
         if scenario.startswith("track_") and "SectionSpecialistObservation" in schemas:
             index = schemas.index("SectionSpecialistObservation")
             context = json.loads(request_bodies[index]["messages"][-1]["content"])
-            expected_track_handle = "lithology" if scenario == "track_named" else "gr"
+            expected_track_handle = (
+                "lithology" if scenario in {"track_named", "track_named_wrong_title"} else "gr"
+            )
             assert context["request_local_handles"]["new_tracks"] == [expected_track_handle]
             assert context["request_local_handles"]["bindings"] == [
                 f"{expected_track_handle}.binding.1"
@@ -614,7 +631,9 @@ def test_direct_factory_scalar_composition_over_mock_http(
                 for item in requirements
                 if item["owner_kind"] == "track" and item["field"] == "title"
             ]
-            assert track_titles == (["Lithology"] if scenario == "track_named" else [])
+            assert track_titles == (
+                ["Lithology"] if scenario in {"track_named", "track_named_wrong_title"} else []
+            )
             assert any(
                 item["owner_kind"] == "track"
                 and item["field"] == "kind"
@@ -632,12 +651,23 @@ def test_direct_factory_scalar_composition_over_mock_http(
                 assert result.report_facts["compilation"]["diagnostics"][0]["code"] == (
                     "worker_contract_action_mismatch"
                 )
-        if scenario in {"track_valid", "track_both_corrections", "track_named"}:
+        if scenario in {
+            "track_valid",
+            "track_both_corrections",
+            "track_named",
+            "track_default_title",
+        }:
             saved = _saved_document(logfile_path).model_dump(mode="json")
             tracks = saved["sections"][0]["tracks"]
             assert len(tracks) == 2
             added = tracks.pop()
-            expected_title = "Lithology" if scenario == "track_named" else "GR"
+            expected_title = (
+                "Lithology"
+                if scenario == "track_named"
+                else "Gamma Ray"
+                if scenario == "track_default_title"
+                else "GR"
+            )
             assert added["title"] == expected_title and added["kind"] == "normal"
             (binding,) = added["bindings"]
             assert binding["channel"] == "GR" and binding["scale"] is None
@@ -649,6 +679,8 @@ def test_direct_factory_scalar_composition_over_mock_http(
             assert result.response_agent_text == (
                 "Saved and verified the new Lithology track."
                 if scenario == "track_named"
+                else "Saved and verified the new Gamma Ray track."
+                if scenario == "track_default_title"
                 else "Saved and verified the new GR track."
             )
             verified = json.loads(request_bodies[-1]["messages"][-1]["content"])
@@ -659,6 +691,13 @@ def test_direct_factory_scalar_composition_over_mock_http(
             (gr,) = [curve for curve in source["channels"] if curve["mnemonic"] == "GR"]
             assert gr["physical_identity"] == {"format": "LAS", "curve_index": 7}
             assert gr["unit"] == "gAPI"
+        if scenario == "track_named_wrong_title":
+            assert logfile_path.read_bytes() == original
+            assert result.report_facts["host_stage_evidence"]["private_execution"] == "NOT_REACHED"
+            assert any(
+                item["code"] == "worker_contract_track_mismatch"
+                for item in result.report_facts["compilation"]["diagnostics"]
+            )
         if scenario in {"binding_main", "plot_context"}:
             context = json.loads(request_bodies[1]["messages"][-1]["content"])
             assert context["assigned_objective"]["action_authority"]["action"] == ("add_binding")
