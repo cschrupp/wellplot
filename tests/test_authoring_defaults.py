@@ -43,6 +43,9 @@ def test_defaults_catalog_loads_generic_track_and_style_entries() -> None:
         "cbl_vdl_print_safe",
         "report_header_clean",
     }
+    assert [entry["id"] for entry in tracks if entry.get("automatic_binding_defaults") is True] == [
+        "gamma_ray"
+    ]
     assert {entry["id"] for entry in form_default_catalog()} == {
         "normal",
         "reference",
@@ -59,8 +62,8 @@ def test_defaults_catalog_returns_defensive_copies() -> None:
     assert track_archetype_catalog()[0]["label"] == "Reference Depth"
 
 
-def test_generic_defaults_select_unique_family_and_nested_binding_values() -> None:
-    """Resolve generic track, grid, and curve defaults from channel families."""
+def test_unreviewed_resistivity_family_is_classified_but_not_auto_applied() -> None:
+    """Keep catalog identification without activating unreviewed curve defaults."""
     intent = AuthoringDocumentIntent(
         sections=[
             {
@@ -86,15 +89,42 @@ def test_generic_defaults_select_unique_family_and_nested_binding_values() -> No
     assert result.provenance[f"{track_path}.width_mm"] == "generic_form:normal"
     assert f"{track_path}.x_scale" not in result.defaults
     assert f"{track_path}.grid.vertical_main_scale" not in result.defaults
-    assert result.defaults[f"{binding_path}.scale"] == {
-        "kind": "log",
-        "minimum": 0.2,
-        "maximum": 2000.0,
-    }
-    assert result.defaults[f"{binding_path}.style.color"] == "#111827"
-    assert result.provenance[f"{binding_path}.style.color"] == (
-        "style_preset:triple_combo_resistivity"
+    assert not any(path.startswith(f"{binding_path}.") for path in result.defaults)
+
+
+def test_explicit_preset_defaults_remain_available_for_unreviewed_family() -> None:
+    """Keep configured preset values usable without automatic family activation."""
+    intent = AuthoringDocumentIntent(
+        sections=[
+            {
+                "section_id": "main",
+                "tracks": [
+                    {
+                        "track_id": "resistivity",
+                        "bindings": [{"kind": "curve", "binding_id": "deep", "channel": "RT"}],
+                    }
+                ],
+            }
+        ]
     )
+    explicit_defaults = {
+        "sections[main].tracks[resistivity].bindings[deep].scale": {
+            "kind": "log",
+            "minimum": 0.2,
+            "maximum": 2000.0,
+        },
+        "sections[main].tracks[resistivity].bindings[deep].style": {"color": "#111827"},
+    }
+
+    plan = reconcile_authoring(
+        intent,
+        defaults=explicit_defaults,
+        available_channels={"main": [AuthoringChannelCandidate(mnemonic="RT", unit="ohm.m")]},
+    )
+
+    binding = next(item for item in plan.operations if item.object_kind.value == "curve_binding")
+    assert binding.payload["object"]["scale"]["kind"] == "log"
+    assert binding.payload["object"]["style"]["color"] == "#111827"
 
 
 def test_generic_defaults_do_not_override_explicit_values() -> None:
@@ -288,7 +318,7 @@ def test_generic_defaults_infer_annotation_form_from_root_annotation() -> None:
 
 
 def test_resistivity_family_accepts_known_msfl_channel() -> None:
-    """Keep resistivity enrichment when all three conventional channels exist."""
+    """Classify resistivity channels without activating unreviewed presentation."""
     intent = AuthoringDocumentIntent(
         sections=[
             {
@@ -314,6 +344,7 @@ def test_resistivity_family_accepts_known_msfl_channel() -> None:
     assert result.matched_families[f"{track_path}.preset"] == "triple_combo_resistivity"
     assert f"{track_path}.unmatched_channels" not in result.matched_families
     assert f"{track_path}.x_scale" not in result.defaults
+    assert not any(".bindings[" in path for path in result.defaults)
 
 
 def test_family_match_keeps_unknown_channel_as_provenance() -> None:
@@ -420,11 +451,20 @@ def test_generic_defaults_are_serialized_for_new_bindings() -> None:
             }
         ],
     )
+    resolution = generic_authoring_defaults(
+        intent,
+        available_channels={"main": [AuthoringChannelCandidate(mnemonic="GR", unit="gAPI")]},
+    )
     plan = reconcile_authoring(
         intent,
         available_channels={"main": [AuthoringChannelCandidate(mnemonic="GR", unit="gAPI")]},
     )
 
+    binding_path = "sections[main].tracks[gamma].bindings[gr]"
+    assert resolution.provenance[f"{binding_path}.style.color"] == ("family_archetype:gamma_ray")
+    assert resolution.provenance[f"{binding_path}.style.line_width"] == (
+        "style_preset:gamma_ray_clean_print"
+    )
     binding_operation = next(
         operation for operation in plan.operations if operation.object_kind.value == "curve_binding"
     )
@@ -453,6 +493,10 @@ def test_reconciler_applies_gr_defaults_to_sparse_root_binding() -> None:
         ]
     )
     candidate = AuthoringChannelCandidate(mnemonic="GR", unit="gAPI")
+    resolution = generic_authoring_defaults(
+        intent,
+        available_channels={"main": [candidate]},
+    )
 
     plan = reconcile_authoring(
         intent,
@@ -461,6 +505,11 @@ def test_reconciler_applies_gr_defaults_to_sparse_root_binding() -> None:
     )
 
     operation = next(item for item in plan.operations if item.object_id == "gr-new")
+    binding_path = "curve_bindings[gr-new]"
+    assert resolution.provenance[f"{binding_path}.style.color"] == ("family_archetype:gamma_ray")
+    assert resolution.provenance[f"{binding_path}.style.line_width"] == (
+        "style_preset:gamma_ray_clean_print"
+    )
     assert operation.payload["object"]["scale"] == {
         "kind": "linear",
         "minimum": 0.0,
@@ -558,6 +607,67 @@ def test_unknown_physical_channel_remains_authorable_without_family_defaults() -
     assert binding.payload["object"]["channel"] == "VENDOR_X"
     assert "scale" not in binding.payload["object"]
     assert "style" not in binding.payload["object"]
+
+
+def test_unknown_channel_does_not_inherit_family_from_object_names() -> None:
+    """Do not classify an unknown curve from track or binding identities."""
+    for track_id, binding_id in (
+        ("resistivity", "vendor-resistivity"),
+        ("gamma_ray", "vendor-gamma"),
+        ("plain-track", "resistivity-vendor"),
+    ):
+        intent = AuthoringDocumentIntent(
+            sections=[
+                {
+                    "section_id": "main",
+                    "tracks": [
+                        {
+                            "track_id": track_id,
+                            "bindings": [
+                                {
+                                    "kind": "curve",
+                                    "binding_id": binding_id,
+                                    "channel": "VENDOR_PRIVATE",
+                                }
+                            ],
+                        }
+                    ],
+                }
+            ]
+        )
+
+        result = generic_authoring_defaults(intent)
+
+        binding_path = f"sections[main].tracks[{track_id}].bindings[{binding_id}]"
+        assert not any(path.startswith(f"{binding_path}.") for path in result.defaults)
+
+
+def test_unreviewed_neutron_family_does_not_activate_scale_conventions() -> None:
+    """Keep exact NPHI authoring while deferring its unit-sensitive defaults."""
+    intent = AuthoringDocumentIntent(
+        curve_bindings=[
+            {
+                "kind": "curve",
+                "binding_id": "nphi-new",
+                "section_id": "main",
+                "track_id": "neutron-porosity",
+                "channel": "NPHI",
+            }
+        ]
+    )
+
+    for unit in ("v/v", "gAPI"):
+        plan = reconcile_authoring(
+            intent,
+            available_channels={"main": [AuthoringChannelCandidate(mnemonic="NPHI", unit=unit)]},
+        )
+
+        binding = next(
+            item for item in plan.operations if item.object_kind.value == "curve_binding"
+        )
+        assert binding.payload["object"]["channel"] == "NPHI"
+        assert "scale" not in binding.payload["object"]
+        assert "style" not in binding.payload["object"]
 
 
 def test_gr_scale_requires_unique_compatible_inspected_unit() -> None:
@@ -684,6 +794,7 @@ def test_family_inspection_uses_automatic_resolution_provenance() -> None:
         "line_width": 1.2,
     }
     assert by_mnemonic["provenance"]["style.color"] == "family_archetype:gamma_ray"
+    assert by_mnemonic["provenance"]["style.line_width"] == ("style_preset:gamma_ray_clean_print")
     assert by_mnemonic["native_unit"] == "gAPI"
     assert by_name["defaults"] == by_mnemonic["defaults"]
 

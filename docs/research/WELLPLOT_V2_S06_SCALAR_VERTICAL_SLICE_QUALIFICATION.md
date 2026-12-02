@@ -769,3 +769,31 @@ known baseline failure: the measured profile was 45,646 characters, and an
 in-memory comparison with the Slice 2 fields removed remained 45,297, both
 above its existing 40,000-character threshold. No scope expansion was made to
 refactor that unrelated contract budget. DRIFT_CHECK: PASS.
+
+### Slice 2 targeted independent-review corrective
+
+The corrective to candidate `e0957dd2b339b8e16eabdc391300ed8e0985e469`
+keeps family classification for curve defaults independent of track and
+binding identities: the existing matcher receives a neutral synthetic track
+containing only the inspected binding. Automatic curve presentation is gated
+by the asset-backed `automatic_binding_defaults` catalog marker; only the
+reviewed `gamma_ray` archetype currently opts in. Family scales additionally
+require a complete, unique inspected channel match and exact normalized
+native-unit compatibility. Missing family-unit metadata cannot authorize an
+automatic scale. Explicit configured preset values retain their existing
+canonical precedence and capability.
+
+Nested and sparse root-level GR bindings retain the qualified defaults. Merge
+provenance remains field-specific: the GR color is attributed to
+`family_archetype:gamma_ray`, while line width is attributed to
+`style_preset:gamma_ray_clean_print`. Tests reject family inheritance for
+unknown channels on resistivity- and gamma-ray-named tracks or binding IDs,
+and preserve exact NPHI authoring without activating unreviewed or
+unit-incompatible NPHI defaults.
+
+The affected provider-free selection passed **446 tests and 11 subtests**:
+`PYTHONPATH=.:src .venv/bin/pytest -q tests/test_authoring_defaults.py tests/test_authoring_reconciler.py tests/test_d5_5j_obligations.py tests/test_a10_r3_scalar_intents.py tests/test_section_work_contract.py tests/test_s06_scalar_vertical_slice.py tests/test_mcp_stable.py tests/test_mcp_service.py tests/test_mcp_wire_contract.py`.
+The focused defaults/reconciliation selection passed **35 tests**. No live
+inference, publication, routing, dependency or Slice 3 changes were made. The
+pre-existing profile-size failure recorded above remains separate and was not
+part of this corrective selection. DRIFT_CHECK: PASS.

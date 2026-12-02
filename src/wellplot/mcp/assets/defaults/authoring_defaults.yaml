@@ -28,6 +28,7 @@ track_archetypes:
     kind: normal
     default_width_mm: 28.0
     native_unit: gAPI
+    automatic_binding_defaults: true
     recommended_channels:
       - GR
       - SGR

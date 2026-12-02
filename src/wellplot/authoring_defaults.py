@@ -238,14 +238,15 @@ def _flatten_defaults(
 ) -> None:
     """Store a default at its object path and at nested field paths."""
     if isinstance(value, Mapping):
-        normalized = deepcopy(dict(value))
+        incoming = deepcopy(dict(value))
+        normalized = deepcopy(incoming)
         existing = defaults.get(path)
         if isinstance(existing, Mapping):
             normalized = {**deepcopy(dict(existing)), **normalized}
         defaults[path] = normalized
         if provenance is not None and source is not None:
             provenance[path] = source
-        for field_name, field_value in normalized.items():
+        for field_name, field_value in incoming.items():
             _flatten_defaults(
                 defaults,
                 f"{path}.{field_name}",
@@ -576,7 +577,6 @@ def _add_track_curve_defaults(
     *,
     track_path: str,
     track: AuthoringTrackIntent,
-    preset: Mapping[str, Any] | None,
     archetypes: list[dict[str, object]],
     presets: list[dict[str, object]],
     available_channels: Mapping[str, AuthoringChannelInventoryInput] | None,
@@ -600,7 +600,6 @@ def _add_track_curve_defaults(
             binding_path=binding_path,
             archetypes=archetypes,
             presets=presets,
-            preset=preset,
             available_channels=available_channels,
         )
 
@@ -636,9 +635,7 @@ def _binding_scale_is_compatible(
         return False
     expected_unit = archetype.get("native_unit")
     if not isinstance(expected_unit, str) or not expected_unit.strip():
-        # Existing families without unit metadata retain their legacy scale
-        # defaults; the GR convention is unit-gated by its packaged metadata.
-        return True
+        return False
     candidates, complete = _channel_inventory(binding.section_id, available_channels)
     if not complete:
         return False
@@ -656,15 +653,15 @@ def _binding_scale_is_compatible(
 
 def _binding_family(
     binding: AuthoringCurveBindingIntent | AuthoringRasterBindingIntent,
-    archetypes: list[dict[str, object]],
+    entries: list[dict[str, object]],
 ) -> tuple[dict[str, object] | None, str | None, str | None]:
-    """Resolve one binding's family using the existing channel matcher."""
+    """Resolve one binding's family from its channel, not object identities."""
     scoped_track = AuthoringTrackIntent(
-        track_id=binding.track_id or binding.binding_id,
+        track_id="binding-family-resolution",
         section_id=binding.section_id,
         bindings=[binding],
     )
-    return _select_family(scoped_track, archetypes)
+    return _select_family(scoped_track, entries)
 
 
 def _add_curve_binding_defaults(
@@ -677,7 +674,6 @@ def _add_curve_binding_defaults(
     binding_path: str,
     archetypes: list[dict[str, object]],
     presets: list[dict[str, object]],
-    preset: Mapping[str, Any] | None,
     available_channels: Mapping[str, AuthoringChannelInventoryInput] | None,
 ) -> None:
     """Resolve omitted curve properties without assigning track composition."""
@@ -687,18 +683,16 @@ def _add_curve_binding_defaults(
     if warning:
         warnings.append(warning)
 
-    effective_preset = preset
-    if effective_preset is None:
-        scoped_track = AuthoringTrackIntent(
-            track_id=binding.track_id or binding.binding_id,
-            section_id=binding.section_id,
-            bindings=[binding],
-        )
-        effective_preset, preset_id, preset_warning = _select_family(scoped_track, presets)
-        if preset_id:
-            matched_families[f"{binding_path}.preset"] = preset_id
-        if preset_warning:
-            warnings.append(preset_warning)
+    effective_preset, preset_id, preset_warning = _binding_family(binding, presets)
+    if preset_id:
+        matched_families[f"{binding_path}.preset"] = preset_id
+    if preset_warning:
+        warnings.append(preset_warning)
+    if (
+        not isinstance(archetype, Mapping)
+        or archetype.get("automatic_binding_defaults") is not True
+    ):
+        return
 
     template = _template_for_binding(binding, effective_preset)
     fallback = archetype.get("recommended_binding") if isinstance(archetype, Mapping) else None
@@ -813,7 +807,6 @@ def generic_authoring_defaults(
                 warnings,
                 track_path=track_path,
                 track=track.model_copy(update={"section_id": section.section_id}),
-                preset=preset,
                 archetypes=archetypes,
                 presets=presets,
                 available_channels=available_channels,
@@ -835,7 +828,6 @@ def generic_authoring_defaults(
                 binding_path=binding_path,
                 archetypes=archetypes,
                 presets=presets,
-                preset=None,
                 available_channels=available_channels,
             )
 
