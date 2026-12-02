@@ -44,6 +44,7 @@ from .authoring_context import (
     ExplicitPhysicalChannelSelector,
     resolve_authoring_context,
 )
+from .authoring_defaults import generic_authoring_defaults
 from .file_revision import file_revision_token
 from .model.authoring import AuthoringDocumentSpec
 from .model.intent import (
@@ -329,6 +330,23 @@ def _track(section: object, track_id: str) -> object:
 def _binding(track: object, binding_id: str) -> object:
     """Find one binding inside a track."""
     return _find_by_id(_value(_mapping(track), "bindings"), "binding_id", binding_id)
+
+
+def _existing_binding_ids(existing: AuthoringDocumentSpec | None) -> set[str]:
+    """Return persisted binding identities so automatic defaults stay create-only."""
+    if existing is None:
+        return set()
+    return {
+        binding.binding_id
+        for section in existing.sections
+        for track in section.tracks
+        for binding in getattr(track, "bindings", ())
+    }
+
+
+def _is_existing_binding_default(path: str, binding_ids: set[str]) -> bool:
+    """Match exact canonical path identity without parsing user-owned IDs."""
+    return any(f"bindings[{binding_id}]." in path for binding_id in binding_ids)
 
 
 def _child_scope(
@@ -1325,6 +1343,21 @@ def reconcile_authoring(
     work in a planner/executor pipeline.
     """
     pre_resolved = desired if isinstance(desired, AuthoringContextResolution) else None
+    default_resolution = None
+    effective_defaults = defaults
+    if pre_resolved is None:
+        default_resolution = generic_authoring_defaults(
+            desired,
+            available_channels=available_channels,
+        )
+        existing_binding_ids = _existing_binding_ids(existing)
+        effective_defaults = {
+            path: value
+            for path, value in default_resolution.defaults.items()
+            if (path.startswith(("curve_bindings[", "raster_bindings[")) or ".bindings[" in path)
+            and not _is_existing_binding_default(path, existing_binding_ids)
+        }
+        effective_defaults.update(defaults or {})
     catalog_has_content = bool(
         semantic_catalog.source_provenance
         or semantic_catalog.families
@@ -1405,7 +1438,7 @@ def reconcile_authoring(
             desired,
             existing=existing,
             scaffold=scaffold,
-            defaults=defaults,
+            defaults=effective_defaults,
             available_channels=available_channels,
             channel_aliases=channel_aliases,
             header_aliases=header_aliases,
@@ -1419,12 +1452,15 @@ def reconcile_authoring(
         )
     )
     issues: list[AuthoringReconciliationIssue] = []
+    resolution_warnings = list(resolution.warnings)
+    if default_resolution is not None:
+        resolution_warnings.extend(default_resolution.warnings)
     _context_issues(issues, resolution.issues)
     if not resolution.ready:
         return AuthoringReconciliationPlan(
             ready=False,
             issues=issues,
-            warnings=resolution.warnings,
+            warnings=list(dict.fromkeys(resolution_warnings)),
             semantic_resolutions=resolution.semantic_resolutions,
         )
 
@@ -1754,7 +1790,7 @@ def reconcile_authoring(
         operations=operations,
         issues=issues,
         unchanged_paths=list(dict.fromkeys(unchanged)),
-        warnings=resolution.warnings,
+        warnings=list(dict.fromkeys(resolution_warnings)),
         semantic_resolutions=resolution.semantic_resolutions,
         semantic_publication_contract=semantic_publication_contract,
     )

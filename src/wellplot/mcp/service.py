@@ -59,6 +59,7 @@ from ..authoring import (
     authoring_reference_track_to_mapping,
     authoring_track_header_to_mapping,
 )
+from ..authoring_defaults import inspect_curve_family_defaults as _inspect_curve_family_defaults
 from ..authoring_service import (
     AuthoringService,
     AuthoringTarget,
@@ -9479,6 +9480,20 @@ def inspect_authoring_vocab(
         track_archetypes=_track_archetypes_catalog(),
         resource_uris=list(AUTHORING_RESOURCE_URIS),
         target_summary=target_summary,
+    )
+
+
+def inspect_curve_family_defaults(
+    *,
+    mnemonic: str | None = None,
+    unit: str | None = None,
+    family_name: str | None = None,
+) -> dict[str, object]:
+    """Expose the same normalized curve-family defaults used by reconciliation."""
+    return _inspect_curve_family_defaults(
+        mnemonic=mnemonic,
+        unit=unit,
+        family_name=family_name,
     )
 
 

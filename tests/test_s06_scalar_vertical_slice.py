@@ -39,7 +39,7 @@ from wellplot.agent.session import AgentSession, AgentSessionConfig
 from wellplot.api.serialize import report_to_dict
 from wellplot.authoring_service import AuthoringService
 from wellplot.logfile import load_logfile_text
-from wellplot.model.authoring import AuthoringDocumentSpec, AuthoringStyle
+from wellplot.model.authoring import AuthoringDocumentSpec
 
 FIXTURE_PATH = REPO_ROOT / "tests/fixtures/s06_scalar_vertical_slice.json"
 EXPECTED_SOURCE_SHA256 = "7e6c69c65713dc33303362ab91b767eb06371fd24a31856add8650e6d3bee1a9"
@@ -670,7 +670,10 @@ def test_direct_factory_scalar_composition_over_mock_http(
             )
             assert added["title"] == expected_title and added["kind"] == "normal"
             (binding,) = added["bindings"]
-            assert binding["channel"] == "GR" and binding["scale"] is None
+            assert binding["channel"] == "GR"
+            assert binding["scale"]["kind"] == "linear"
+            assert binding["scale"]["minimum"] == 0.0
+            assert binding["scale"]["maximum"] == 150.0
             assert _without_legacy_compatibility_metadata(saved) == (
                 _without_legacy_compatibility_metadata(starting_canonical)
             )
@@ -1050,9 +1053,13 @@ def test_s06_scalar_turn_uses_canonical_planner_worker_transaction_and_response_
         assert len(track.bindings) == 1
         binding = track.bindings[0]
         assert binding.channel == "GR"
-        assert binding.scale is None
-        assert binding.label == "GR"
-        assert binding.style == AuthoringStyle()
+        assert binding.scale is not None
+        assert binding.scale.kind.value == "linear"
+        assert binding.scale.minimum == 0.0
+        assert binding.scale.maximum == 150.0
+        assert binding.label == "Gamma Ray"
+        assert binding.style.color == "#008000"
+        assert binding.style.line_width == 1.2
 
         final_without_new_binding = persisted.model_dump(mode="json")
         final_without_new_binding["sections"][0]["tracks"][0]["bindings"] = []

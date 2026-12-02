@@ -15,6 +15,11 @@ from dataclasses import dataclass, field
 from re import sub
 from typing import Any
 
+from .authoring_context import (
+    AuthoringChannelCandidate,
+    AuthoringChannelInventory,
+    AuthoringChannelInventoryInput,
+)
 from .mcp.authoring_defaults import (
     form_default_catalog,
     style_preset_catalog,
@@ -234,6 +239,9 @@ def _flatten_defaults(
     """Store a default at its object path and at nested field paths."""
     if isinstance(value, Mapping):
         normalized = deepcopy(dict(value))
+        existing = defaults.get(path)
+        if isinstance(existing, Mapping):
+            normalized = {**deepcopy(dict(existing)), **normalized}
         defaults[path] = normalized
         if provenance is not None and source is not None:
             provenance[path] = source
@@ -542,10 +550,10 @@ def _add_binding_defaults(
     template_source: str | None,
     fallback_source: str | None,
 ) -> None:
-    """Add specific template values, then generic family fallback values."""
+    """Add non-conflicting template values, then authoritative family values."""
     for candidate, source in (
-        (fallback, fallback_source),
         (template, template_source),
+        (fallback, fallback_source),
     ):
         if not isinstance(candidate, Mapping):
             continue
@@ -560,73 +568,183 @@ def _add_binding_defaults(
             )
 
 
-def _add_track_defaults(
+def _add_track_curve_defaults(
     defaults: dict[str, Any],
+    matched_families: dict[str, str],
     provenance: dict[str, str],
+    warnings: list[str],
     *,
     track_path: str,
     track: AuthoringTrackIntent,
-    archetype: Mapping[str, Any] | None,
     preset: Mapping[str, Any] | None,
+    archetypes: list[dict[str, object]],
+    presets: list[dict[str, object]],
+    available_channels: Mapping[str, AuthoringChannelInventoryInput] | None,
 ) -> None:
-    """Add generic track, binding, and presentation defaults."""
-    track_patches: list[Mapping[str, Any]] = []
-    if isinstance(archetype, Mapping):
-        archetype_patch = {
-            "kind": archetype.get("kind"),
-            "title": archetype.get("label"),
-            "width_mm": archetype.get("default_width_mm"),
-        }
-        if isinstance(archetype.get("recommended_track_patch"), Mapping):
-            archetype_patch.update(archetype["recommended_track_patch"])
-        track_patches.append(archetype_patch)
-    if isinstance(preset, Mapping) and isinstance(preset.get("track_patch"), Mapping):
-        track_patches.append(preset["track_patch"])
-
-    patch_sources: list[str | None] = []
-    if isinstance(archetype, Mapping):
-        patch_sources.append(_catalog_source("family_archetype", archetype))
-    if isinstance(preset, Mapping) and isinstance(preset.get("track_patch"), Mapping):
-        patch_sources.append(_catalog_source("style_preset", preset))
-    for patch, source in zip(track_patches, patch_sources, strict=True):
-        for field_name, field_value in _canonical_patch(patch).items():
-            _flatten_defaults(
-                defaults,
-                f"{track_path}.{field_name}",
-                field_value,
-                provenance,
-                source,
-            )
-
-    fallback_binding = (
-        archetype.get("recommended_binding") if isinstance(archetype, Mapping) else None
-    )
+    """Add family presentation defaults to new curve objects only."""
     if not isinstance(track.bindings, list):
         return
     for binding in track.bindings:
         if not isinstance(binding, (AuthoringCurveBindingIntent, AuthoringRasterBindingIntent)):
             continue
         binding_path = f"{track_path}.bindings[{binding.binding_id}]"
-        template = _template_for_binding(binding, preset)
-        _add_binding_defaults(
-            defaults,
-            provenance,
-            binding_path=binding_path,
-            template=template,
-            fallback=fallback_binding,
-            template_source=(
-                _catalog_source("style_preset", preset) if isinstance(preset, Mapping) else None
-            ),
-            fallback_source=(
-                _catalog_source("family_archetype", archetype)
-                if isinstance(archetype, Mapping)
-                else None
-            ),
+        scoped_binding = binding.model_copy(
+            update={"section_id": binding.section_id or track.section_id},
         )
+        _add_curve_binding_defaults(
+            defaults,
+            matched_families,
+            provenance,
+            warnings,
+            binding=scoped_binding,
+            binding_path=binding_path,
+            archetypes=archetypes,
+            presets=presets,
+            preset=preset,
+            available_channels=available_channels,
+        )
+
+
+def _channel_inventory(
+    section_id: str | None,
+    available_channels: Mapping[str, AuthoringChannelInventoryInput] | None,
+) -> tuple[list[AuthoringChannelCandidate], bool]:
+    """Return inspected candidates and whether the inventory is complete."""
+    if not section_id or available_channels is None:
+        return [], False
+    raw_inventory = available_channels.get(section_id)
+    if isinstance(raw_inventory, AuthoringChannelInventory):
+        return list(raw_inventory.channels), raw_inventory.complete
+    candidates: list[AuthoringChannelCandidate] = []
+    for value in raw_inventory or ():
+        if isinstance(value, AuthoringChannelCandidate):
+            candidates.append(value)
+        elif isinstance(value, str):
+            candidates.append(AuthoringChannelCandidate(mnemonic=value))
+        elif isinstance(value, Mapping):
+            candidates.append(AuthoringChannelCandidate.model_validate(value))
+    return candidates, True
+
+
+def _binding_scale_is_compatible(
+    binding: AuthoringCurveBindingIntent | AuthoringRasterBindingIntent,
+    archetype: Mapping[str, Any] | None,
+    available_channels: Mapping[str, AuthoringChannelInventoryInput] | None,
+) -> bool:
+    """Require one complete inspected native-unit match for family scales."""
+    if not isinstance(archetype, Mapping) or not isinstance(binding.channel, str):
+        return False
+    expected_unit = archetype.get("native_unit")
+    if not isinstance(expected_unit, str) or not expected_unit.strip():
+        # Existing families without unit metadata retain their legacy scale
+        # defaults; the GR convention is unit-gated by its packaged metadata.
+        return True
+    candidates, complete = _channel_inventory(binding.section_id, available_channels)
+    if not complete:
+        return False
+    matches = [
+        candidate
+        for candidate in candidates
+        if _normalize(candidate.mnemonic) == _normalize(binding.channel)
+    ]
+    return (
+        len(matches) == 1
+        and isinstance(matches[0].unit, str)
+        and _normalize(matches[0].unit) == _normalize(expected_unit)
+    )
+
+
+def _binding_family(
+    binding: AuthoringCurveBindingIntent | AuthoringRasterBindingIntent,
+    archetypes: list[dict[str, object]],
+) -> tuple[dict[str, object] | None, str | None, str | None]:
+    """Resolve one binding's family using the existing channel matcher."""
+    scoped_track = AuthoringTrackIntent(
+        track_id=binding.track_id or binding.binding_id,
+        section_id=binding.section_id,
+        bindings=[binding],
+    )
+    return _select_family(scoped_track, archetypes)
+
+
+def _add_curve_binding_defaults(
+    defaults: dict[str, Any],
+    matched_families: dict[str, str],
+    provenance: dict[str, str],
+    warnings: list[str],
+    *,
+    binding: AuthoringCurveBindingIntent | AuthoringRasterBindingIntent,
+    binding_path: str,
+    archetypes: list[dict[str, object]],
+    presets: list[dict[str, object]],
+    preset: Mapping[str, Any] | None,
+    available_channels: Mapping[str, AuthoringChannelInventoryInput] | None,
+) -> None:
+    """Resolve omitted curve properties without assigning track composition."""
+    archetype, archetype_id, warning = _binding_family(binding, archetypes)
+    if archetype_id:
+        matched_families[f"{binding_path}.archetype"] = archetype_id
+    if warning:
+        warnings.append(warning)
+
+    effective_preset = preset
+    if effective_preset is None:
+        scoped_track = AuthoringTrackIntent(
+            track_id=binding.track_id or binding.binding_id,
+            section_id=binding.section_id,
+            bindings=[binding],
+        )
+        effective_preset, preset_id, preset_warning = _select_family(scoped_track, presets)
+        if preset_id:
+            matched_families[f"{binding_path}.preset"] = preset_id
+        if preset_warning:
+            warnings.append(preset_warning)
+
+    template = _template_for_binding(binding, effective_preset)
+    fallback = archetype.get("recommended_binding") if isinstance(archetype, Mapping) else None
+    if (
+        isinstance(fallback, Mapping)
+        and "scale" in fallback
+        and not _binding_scale_is_compatible(binding, archetype, available_channels)
+    ):
+        fallback = {key: value for key, value in fallback.items() if key != "scale"}
+        warnings.append(
+            f"Scale default withheld for {binding.channel!r}: inspected native unit "
+            "does not uniquely match the family catalog."
+        )
+    if (
+        isinstance(template, Mapping)
+        and "scale" in template
+        and not _binding_scale_is_compatible(binding, archetype, available_channels)
+    ):
+        template = {key: value for key, value in template.items() if key != "scale"}
+        warnings.append(
+            f"Scale default withheld for {binding.channel!r}: inspected native unit "
+            "does not uniquely match the family catalog."
+        )
+    _add_binding_defaults(
+        defaults,
+        provenance,
+        binding_path=binding_path,
+        template=template,
+        fallback=fallback,
+        template_source=(
+            _catalog_source("style_preset", effective_preset)
+            if isinstance(effective_preset, Mapping)
+            else None
+        ),
+        fallback_source=(
+            _catalog_source("family_archetype", archetype)
+            if isinstance(archetype, Mapping)
+            else None
+        ),
+    )
 
 
 def generic_authoring_defaults(
     intent: AuthoringDocumentIntent,
+    *,
+    available_channels: Mapping[str, AuthoringChannelInventoryInput] | None = None,
 ) -> AuthoringDefaultsResolution:
     """Return generic defaults for omitted fields in one typed desired state."""
     defaults: dict[str, Any] = {}
@@ -637,14 +755,7 @@ def generic_authoring_defaults(
     presets = [preset for preset in style_preset_catalog() if not preset.get("agent_recovery_only")]
     form_defaults = form_default_catalog()
     direct_bindings, direct_annotations = _scoped_direct_children(intent)
-    if not isinstance(intent.sections, list):
-        return AuthoringDefaultsResolution(
-            defaults=defaults,
-            matched_families=matched_families,
-            provenance=provenance,
-        )
-
-    for section in intent.sections:
+    for section in intent.sections if isinstance(intent.sections, list) else ():
         if not hasattr(section, "tracks") or not isinstance(section.tracks, list):
             continue
         for track in section.tracks:
@@ -695,15 +806,37 @@ def generic_authoring_defaults(
                     (section.section_id, track.track_id), []
                 ),
             )
-            if archetype is None and preset is None:
-                continue
-            _add_track_defaults(
+            _add_track_curve_defaults(
                 defaults,
+                matched_families,
                 provenance,
+                warnings,
                 track_path=track_path,
-                track=track,
-                archetype=archetype,
+                track=track.model_copy(update={"section_id": section.section_id}),
                 preset=preset,
+                archetypes=archetypes,
+                presets=presets,
+                available_channels=available_channels,
+            )
+
+    # Sparse root-level bindings use their own canonical paths and can target
+    # an existing track that is intentionally absent from the desired state.
+    if isinstance(intent.curve_bindings, list):
+        for binding in intent.curve_bindings:
+            if not isinstance(binding, AuthoringCurveBindingIntent):
+                continue
+            binding_path = f"curve_bindings[{binding.binding_id}]"
+            _add_curve_binding_defaults(
+                defaults,
+                matched_families,
+                provenance,
+                warnings,
+                binding=binding,
+                binding_path=binding_path,
+                archetypes=archetypes,
+                presets=presets,
+                preset=None,
+                available_channels=available_channels,
             )
 
     return AuthoringDefaultsResolution(
@@ -714,4 +847,92 @@ def generic_authoring_defaults(
     )
 
 
-__all__ = ["AuthoringDefaultsResolution", "generic_authoring_defaults"]
+def inspect_curve_family_defaults(
+    *,
+    mnemonic: str | None = None,
+    unit: str | None = None,
+    family_name: str | None = None,
+) -> dict[str, Any]:
+    """Inspect normalized family defaults using the automatic defaults resolver."""
+    if unit and not mnemonic:
+        raise ValueError("A unit filter requires a mnemonic lookup.")
+    if bool(mnemonic) == bool(family_name):
+        raise ValueError("Provide exactly one of mnemonic or family_name.")
+
+    archetypes = track_archetype_catalog()
+    query_mnemonic = mnemonic
+    query_unit = unit
+    if family_name:
+        family_probe = AuthoringTrackIntent(track_id=family_name, title=family_name)
+        family, _family_id, warning = _select_family(family_probe, archetypes)
+        if family is None:
+            return {
+                "status": "ambiguous" if warning else "unknown",
+                "query": {"family_name": family_name},
+                "warnings": [warning] if warning else [],
+            }
+        channels = family.get("recommended_channels", [])
+        if not isinstance(channels, list) or not channels:
+            return {
+                "status": "unknown",
+                "query": {"family_name": family_name},
+                "warnings": [],
+            }
+        query_mnemonic = str(channels[0])
+        native_unit = family.get("native_unit")
+        query_unit = str(native_unit) if isinstance(native_unit, str) else None
+
+    assert query_mnemonic is not None
+    binding = {
+        "kind": "curve",
+        "binding_id": "family-inspection",
+        "section_id": "family-inspection",
+        "track_id": "family-inspection",
+        "channel": query_mnemonic,
+    }
+    intent = AuthoringDocumentIntent(
+        curve_bindings=[binding],
+    )
+    inventory: dict[str, list[AuthoringChannelCandidate]] = {
+        "family-inspection": [AuthoringChannelCandidate(mnemonic=query_mnemonic, unit=query_unit)]
+    }
+    resolution = generic_authoring_defaults(
+        intent,
+        available_channels=inventory,
+    )
+    base_path = "curve_bindings[family-inspection]."
+    defaults = {
+        path.removeprefix(base_path): value
+        for path, value in resolution.defaults.items()
+        if path.startswith(base_path)
+    }
+    provenance = {
+        path.removeprefix(base_path): value
+        for path, value in resolution.provenance.items()
+        if path.startswith(base_path)
+    }
+    family_id = resolution.matched_families.get("curve_bindings[family-inspection].archetype")
+    matched_archetype = next(
+        (entry for entry in archetypes if str(entry.get("id", "")).strip() == family_id),
+        {},
+    )
+    return {
+        "status": "matched" if family_id else "ambiguous" if resolution.warnings else "unknown",
+        "query": {
+            **({"mnemonic": mnemonic} if mnemonic else {}),
+            **({"unit": unit} if unit else {}),
+            **({"family_name": family_name} if family_name else {}),
+        },
+        "family_id": family_id,
+        "native_unit": matched_archetype.get("native_unit"),
+        "defaults": defaults,
+        "provenance": provenance,
+        "warnings": list(resolution.warnings),
+    }
+
+
+__all__ = [
+    "AuthoringDefaultsResolution",
+    "generic_authoring_defaults",
+    "inspect_curve_family_defaults",
+]

@@ -27,6 +27,7 @@ track_archetypes:
     label: Gamma Ray
     kind: normal
     default_width_mm: 28.0
+    native_unit: gAPI
     recommended_channels:
       - GR
       - SGR

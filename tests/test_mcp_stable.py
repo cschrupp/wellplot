@@ -177,6 +177,51 @@ def test_stable_dispatch_telemetry_is_opt_in_and_preserves_result(
     assert "result" not in event
 
 
+def test_inspect_vocab_resolves_curve_family_defaults_read_only() -> None:
+    """Expose automatic defaults and provenance through the existing tool."""
+    by_channel = dispatch_stable_tool(
+        "inspect_vocab",
+        {"mnemonic": "GR", "unit": "gAPI"},
+        root=REPO_ROOT,
+    )
+    by_name = dispatch_stable_tool(
+        "inspect_vocab",
+        {"family_name": "Gamma Ray"},
+        root=REPO_ROOT,
+    )
+    result = by_channel["items"][0]
+    assert result["family_id"] == "gamma_ray"
+    assert result["defaults"]["style"] == {
+        "color": "#008000",
+        "line_width": 1.2,
+    }
+    assert result["defaults"]["scale"] == {
+        "kind": "linear",
+        "minimum": 0.0,
+        "maximum": 150.0,
+    }
+    assert by_name["items"][0]["defaults"] == result["defaults"]
+
+    profile = next(item for item in stable_tool_profile() if item.name == "inspect_vocab")
+    assert {"mnemonic", "unit", "family_name"} <= set(profile.input_schema["properties"])
+
+
+def test_inspect_vocab_rejects_conflicting_curve_family_queries() -> None:
+    """Keep query selectors mutually exclusive and require a mnemonic for units."""
+    with pytest.raises(TemplateValidationError, match="exactly one of mnemonic or family_name"):
+        dispatch_stable_tool(
+            "inspect_vocab",
+            {"mnemonic": "GR", "family_name": "Gamma Ray"},
+            root=REPO_ROOT,
+        )
+    with pytest.raises(TemplateValidationError, match="unit filter requires a mnemonic"):
+        dispatch_stable_tool(
+            "inspect_vocab",
+            {"unit": "gAPI"},
+            root=REPO_ROOT,
+        )
+
+
 def test_stable_telemetry_classifies_scope_and_revision(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -1245,9 +1290,7 @@ def test_registered_curve_update_accepts_binding_id_without_channel() -> None:
             annotation_factory=lambda values: dict(values),
         )
         curve_tool = next(
-            item["function"]
-            for item in collector.tools
-            if item["name"] == "edit_curve_binding"
+            item["function"] for item in collector.tools if item["name"] == "edit_curve_binding"
         )
 
         result = curve_tool(
@@ -1273,14 +1316,10 @@ def test_registered_binding_validation_returns_retryable_guidance() -> None:
         annotation_factory=lambda values: dict(values),
     )
     curve_tool = next(
-        item["function"]
-        for item in collector.tools
-        if item["name"] == "edit_curve_binding"
+        item["function"] for item in collector.tools if item["name"] == "edit_curve_binding"
     )
     raster_tool = next(
-        item["function"]
-        for item in collector.tools
-        if item["name"] == "edit_raster_binding"
+        item["function"] for item in collector.tools if item["name"] == "edit_raster_binding"
     )
 
     with pytest.raises(TemplateValidationError) as missing_channel:

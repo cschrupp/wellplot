@@ -35,13 +35,16 @@ tools:
       channels: string_list
       include_metadata: boolean
   - id: inspect_vocab
-    description: Inspect supported vocabulary. family selects one object family; detail=summary is compact and detail=full returns the selected catalog payload.
+    description: Inspect supported vocabulary. Optionally resolve curve-family defaults by mnemonic and unit or family name; family selects an object vocabulary family.
     mode: inspection
     read_only: true
     idempotent: true
     fields:
       family: string
       detail: [summary, full]
+      mnemonic: string
+      unit: string
+      family_name: string
   - id: edit_header
     description: Fill header slots and service titles without replacing the archetype. Use operation=apply_values with the values mapping for bulk or natural-language header assignments; slot_id is required only for set_slot and clear_slot.
     mode: mutation

@@ -700,3 +700,72 @@ selection across obligations, R3 scalar intents, section work contracts and
 the S06 scalar integration passed (**221 passed**). Ruff lint/format, targeted
 compilation, production-manifest attestation, single-engine reachability and
 `git diff --check` passed. DRIFT_CHECK: PASS.
+
+### Slice 1 independent acceptance
+
+SOL independently accepted the Slice 1 provider-free candidate at
+`92574d1bd3704551aa9ba4b71090041e859b2ee7`. The bounded compiler and host
+defaults now distinguish explicitly requested titles from structural
+track-creation facts, while the host retains fixed action authority where
+compiled requirements determine one action and delegates selection otherwise.
+Trailing unsupported clauses remain fail-closed. Acceptance does not close
+S06, authorize live inference, activate C2, or alter S03-S05 dependencies.
+
+### Slice 2 — deterministic family defaults and inspection
+
+**Status:** Provider-free qualification complete; S06 remains open.
+**Objective:** Resolve omitted conventional curve presentation properties in
+the existing canonical desired-state reconciliation path, using the same
+family/default resolver for read-only inspection.
+
+The existing `generic_authoring_defaults()` matcher is reused for both nested
+bindings on newly created tracks and sparse root-level bindings targeting
+existing tracks. Family-derived track title, width, grid/layout and composition
+patches are no longer emitted by this automatic family path; generic track-form
+construction remains separate. Canonical `reconcile_authoring()` now computes
+the binding defaults from the same inspected channel inventory used by its
+context resolver, applies caller-supplied configured defaults last, and then
+uses the existing explicit > preserved > default > scaffold precedence. The
+private-apply/admission equality check therefore compares the same resolved
+properties before execution.
+
+The packaged `gamma_ray` archetype declares native unit `gAPI`. For a unique,
+complete inspected GR candidate with that unit, the resolved binding defaults
+are linear scale 0-150 and color `#008000`, with provenance
+`family_archetype:gamma_ray`. The non-conflicting clean-print line width may
+also apply; the archetype color overrides the older conflicting preset green
+`#166534`. A missing, incompatible, duplicate, or incomplete GR inventory
+withholds the scale while preserving any independent color default. No
+measurement conversion or physical-channel substitution is performed. Unknown
+and ambiguous family classifications retain the exact-channel authoring path
+without family presentation defaults. Existing properties and explicit
+values/clear markers retain the established resolution precedence.
+
+The existing read-only `inspect_vocab` tool accepts optional curve-family
+filters by mnemonic/unit or family name and calls the same defaults resolver.
+It returns normalized defaults, family identity, provenance, unit requirement,
+ambiguity and warnings; no new tool or model-mandatory call round was added.
+The updated client-visible MCP contract is retained as S12
+`tests/fixtures/mcp_contract_baseline_v21.json`; earlier snapshots are
+unchanged.
+
+Provider-free tests cover nested and sparse root-level GR bindings, exact
+default values and provenance, explicit overrides, existing CALI and track
+presentation preservation, missing/incompatible/duplicate/incomplete unit
+inventories, unknown physical channels, ambiguous CBL family resolution, and
+read-only lookup parity by mnemonic/unit and family name. Explicit scale and
+style clear markers are preserved instead of being filled. The existing S06
+canonical transaction now verifies the omitted GR presentation defaults on a
+uniquely inspected `gAPI` source. No live inference, document publication,
+routing change, broad family catalog migration, or dependency change occurred.
+
+Final scoped selection passed **310 tests** across defaults, reconciliation,
+Slice 1 obligation/scalar safeguards, section work contracts, complete S06
+scalar transactions, and MCP stable/wire contracts. Ruff lint and formatting,
+targeted compilation, `git diff --check`, production-manifest write/check, and
+single-engine reachability passed. The broader MCP/provider selection also
+passed its MCP service cases. Its sole excluded profile-budget assertion is a
+known baseline failure: the measured profile was 45,646 characters, and an
+in-memory comparison with the Slice 2 fields removed remained 45,297, both
+above its existing 40,000-character threshold. No scope expansion was made to
+refactor that unrelated contract budget. DRIFT_CHECK: PASS.

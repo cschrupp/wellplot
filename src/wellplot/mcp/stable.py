@@ -1135,6 +1135,28 @@ def dispatch_stable_tool(
         return response
 
     if name == "inspect_vocab":
+        family_name = args.get("family_name")
+        mnemonic = args.get("mnemonic")
+        unit = args.get("unit")
+        if family_name is not None or mnemonic is not None or unit is not None:
+            if args.get("family") is not None:
+                raise TemplateValidationError(
+                    "inspect_vocab accepts either a vocabulary family or a curve-family lookup."
+                )
+            try:
+                result = service.inspect_curve_family_defaults(
+                    mnemonic=str(mnemonic) if mnemonic is not None else None,
+                    unit=str(unit) if unit is not None else None,
+                    family_name=str(family_name) if family_name is not None else None,
+                )
+            except ValueError as error:
+                raise TemplateValidationError(str(error)) from error
+            return {
+                "ok": True,
+                "items": [result],
+                "warnings": list(result.get("warnings", [])),
+                "next_steps": [],
+            }
         result = service.inspect_authoring_vocab(root=root)
         return {
             "ok": True,
