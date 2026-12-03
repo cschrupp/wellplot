@@ -822,3 +822,36 @@ or accepted without changing a protected canonical invariant. No validation,
 schema, workflow, or routing change was made; no live inference was performed.
 Slice 3 implementation is stopped at this contract boundary pending a
 separately authorized resolution. S06 remains open. DRIFT_CHECK: PASS.
+
+### Slice 3 revised valid-state implementation
+
+Human Authority accepted replacing the invalid zero-track case while preserving
+the canonical non-empty-section invariant. The bounded ordinal grammar now
+covers only `On the first|second track add the GR curve in standard green|red.`
+Unsupported trailing instructions fail closed. Valid fixtures retain at least
+one canonical track: add GR to an empty or CALI-containing first normal track;
+bind to the second of two existing tracks; or, when exactly one normal track
+exists, create only the immediately subsequent second normal track containing
+the requested GR binding through the existing AddTrack action.
+
+Ordinal target selection is checked against the inspected original track order
+during specialist admission and final postcondition verification. The
+state-dependent second-track case additionally requires the grounded AddTrack
+operation to be the dependency of the binding operation. Explicit color facts
+are carried through the existing canonical operation and verified after
+lowering; omitted `standard green` uses the existing GR defaults. Repeated
+identical requests accept only an already-satisfied exact binding and do not
+duplicate it. Incompatible targets, ambiguous implicit placement, wrong
+ordinal selection and unauthorized style work remain rejected. The invalid
+zero-track acceptance case is superseded; no document invariant, loader,
+renderer, persisted schema, or live path changed.
+
+The final provider-free selection passed **653 tests and 11 subtests**:
+`PYTHONPATH=.:src .venv/bin/pytest -q tests/test_authoring_defaults.py tests/test_authoring_reconciler.py tests/test_d5_5j_obligations.py tests/test_a10_r3_scalar_intents.py tests/test_section_work_contract.py tests/test_s06_host_safeguards.py tests/test_s06_scalar_vertical_slice.py tests/test_code_mode_planner.py tests/test_code_mode_enrichment.py tests/test_code_mode_semantic_section_compiler.py tests/test_mcp_stable.py tests/test_mcp_service.py tests/test_mcp_wire_contract.py`.
+This includes all revised ordinal-state, explicit-color, named-track,
+preservation, rejection, repetition, source-grounding, canonical readback and
+rendering cases. The focused Slice 3 selection passed 16 tests; the complete
+S06 scalar transaction file passed as part of the broader selection. Ruff lint
+and formatting, targeted compilation, production-manifest attestation,
+single-engine reachability and `git diff --check` passed. No live inference or
+publication occurred. S06 remains open. DRIFT_CHECK: PASS.

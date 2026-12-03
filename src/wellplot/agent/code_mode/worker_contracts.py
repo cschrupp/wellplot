@@ -13,6 +13,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from ...authoring_context import AuthoringChannelCandidate, source_bound_request_mnemonic
+from ...authoring_defaults import inspect_curve_family_defaults
 from ...model.intent import AuthoringDocumentIntent
 from ...semantic_catalog import (
     ExpectedSemanticBinding,
@@ -794,6 +795,19 @@ def _existing_track_handle(
     context: ResolvedSectionContext,
 ) -> str:
     """Resolve one explicit track selector against the snapshot inventory."""
+    ordinal = owner.strip().casefold()
+    if ordinal in {"first", "second"}:
+        index = 0 if ordinal == "first" else 1
+        if index >= len(context.existing_tracks):
+            raise SectionWorkContractError(
+                "track_target_missing", "The requested ordinal track does not exist."
+            )
+        selected = context.existing_tracks[index]
+        if selected.kind not in {"normal", "reference"}:
+            raise SectionWorkContractError(
+                "track_target_incompatible", "The requested track is not scalar-compatible."
+            )
+        return selected.handle
     identity = _work_handle(owner)
     matches = [
         track
@@ -805,7 +819,7 @@ def _existing_track_handle(
             _work_handle(track.title),
         }
     ]
-    compatible = [track for track in matches if track.kind in {"normal", "reference", "array"}]
+    compatible = [track for track in matches if track.kind in {"normal", "reference"}]
     if not matches:
         raise SectionWorkContractError(
             "track_target_missing", "The explicit existing track target was not found."
@@ -826,6 +840,20 @@ def _select_scalar_binding_track(
     context: ResolvedSectionContext,
 ) -> tuple[str, str]:
     """Select one existing scalar-compatible track without source-based fallback."""
+    handle, track_id, create_next = _resolve_scalar_binding_track(task, context)
+    if create_next or track_id is None:
+        raise SectionWorkContractError(
+            "track_prerequisite_required",
+            "The requested immediately subsequent track does not exist yet.",
+        )
+    return handle, track_id
+
+
+def _resolve_scalar_binding_track(
+    task: SectionTask,
+    context: ResolvedSectionContext,
+) -> tuple[str, str | None, bool]:
+    """Resolve a named or ordinal destination, allowing only the second-track prerequisite."""
     if context.section_id is None:
         raise SectionWorkContractError(
             "section_target_missing", "A sparse binding requires an existing section."
@@ -841,12 +869,30 @@ def _select_scalar_binding_track(
             raise SectionWorkContractError(
                 "track_target_ambiguous", "The request identifies multiple track targets."
             )
+        selector = values[0].strip().casefold()
+        if selector in {"first", "second"}:
+            index = 0 if selector == "first" else 1
+            if selector == "second" and len(context.existing_tracks) == 1:
+                if context.existing_tracks[0].kind != "normal":
+                    raise SectionWorkContractError(
+                        "track_target_incompatible",
+                        "The prerequisite requires one existing normal track.",
+                    )
+                return "request.track.second", None, True
+            if index >= len(context.existing_tracks):
+                raise SectionWorkContractError(
+                    "track_target_missing", "The requested ordinal track does not exist."
+                )
+            selected = context.existing_tracks[index]
+            if selected.kind not in {"normal", "reference"}:
+                raise SectionWorkContractError(
+                    "track_target_incompatible", "The requested track cannot contain a curve."
+                )
+            return selected.handle, selected.track_id, False
         handle = _existing_track_handle(values[0], context)
     else:
         eligible = tuple(
-            track
-            for track in context.existing_tracks
-            if track.kind in {"normal", "reference", "array"}
+            track for track in context.existing_tracks if track.kind in {"normal", "reference"}
         )
         if len(eligible) == 0:
             raise SectionWorkContractError(
@@ -858,7 +904,82 @@ def _select_scalar_binding_track(
             )
         handle = eligible[0].handle
     track = next(track for track in context.existing_tracks if track.handle == handle)
-    return handle, track.track_id
+    return handle, track.track_id, False
+
+
+def _scalar_binding_facts(task: SectionTask) -> tuple[RequestObligation, ...]:
+    """Return the one compiled channel plus supported explicit color constraint."""
+    facts = tuple(
+        item
+        for item in task.obligations
+        if item.owner_kind is OwnerKind.BINDING
+        and item.field in {"channel", "color"}
+        and item.state is ObligationState.SET
+        and item.kind is not ObligationKind.PRESERVATION
+    )
+    channels = tuple(item for item in facts if item.field == "channel")
+    colors = tuple(item for item in facts if item.field == "color")
+    if len(channels) != 1 or len(colors) > 1 or len(facts) != len(channels) + len(colors):
+        raise SectionWorkContractError(
+            "binding_cardinality_unsupported",
+            "Scalar binding work requires one channel and at most one explicit color.",
+        )
+    unsupported = tuple(
+        item
+        for item in task.obligations
+        if item.owner_kind is OwnerKind.BINDING
+        and item.kind is not ObligationKind.PRESERVATION
+        and item.field not in {"channel", "color"}
+    )
+    if unsupported:
+        raise SectionWorkContractError(
+            "binding_presentation_unsupported",
+            "This scalar action does not authorize the requested presentation fields.",
+        )
+    return facts
+
+
+def _scalar_binding_source(
+    fact: RequestObligation,
+    task: SectionTask,
+    context: ResolvedSectionContext,
+) -> tuple[str, str]:
+    """Resolve one source and verify the requested channel is its inspected scalar."""
+    source_facts = tuple(item for item in task.obligations if item.owner_kind is OwnerKind.SOURCE)
+    if source_facts:
+        source_handle = _source_handle(str(source_facts[0].value), context)
+    elif len(context.sources) == 1:
+        source_handle = context.sources[0].handle
+    else:
+        source_handle = None
+    if len(source_facts) > 1 or source_handle is None:
+        raise SectionWorkContractError(
+            "source_target_ambiguous", "A scalar binding requires one selected source."
+        )
+    channel_kind = _channel_kind(
+        str(fact.value), context, selected_source_index=_source_index(source_handle, context)
+    )
+    if channel_kind != "scalar":
+        raise SectionWorkContractError(
+            "binding_kind_unsupported", "HOST-02 requires one inspected physical scalar channel."
+        )
+    return source_handle, channel_kind
+
+
+def _scalar_binding_next_track_slot(
+    task: SectionTask,
+    context: ResolvedSectionContext,
+) -> tuple[RequestObligation, str, str]:
+    """Build the one authorized second normal track containing the requested channel."""
+    channel_facts = _scalar_binding_facts(task)
+    fact = next(item for item in channel_facts if item.field == "channel")
+    handle, _track_id, create_next = _resolve_scalar_binding_track(task, context)
+    if not create_next:
+        raise SectionWorkContractError(
+            "track_prerequisite_not_required", "The requested track already exists."
+        )
+    source_handle, _ = _scalar_binding_source(fact, task, context)
+    return fact, handle, source_handle
 
 
 def build_scalar_binding_slot(
@@ -866,64 +987,67 @@ def build_scalar_binding_slot(
     section_context: ResolvedSectionContext,
 ) -> tuple[RequestObligation, str, str, str, str]:
     """Bind one scalar channel obligation to one existing host track and ID."""
-    channel_facts = tuple(
-        item
-        for item in task.obligations
-        if item.owner_kind is OwnerKind.BINDING
-        and item.field == "channel"
-        and item.state is ObligationState.SET
-        and item.kind is not ObligationKind.PRESERVATION
-    )
-    if len(channel_facts) != 1:
-        raise SectionWorkContractError(
-            "binding_cardinality_unsupported",
-            "HOST-02 requires exactly one scalar binding channel obligation.",
-        )
-    fact = channel_facts[0]
+    facts = _scalar_binding_facts(task)
+    fact = next(item for item in facts if item.field == "channel")
     track_handle, track_id = _select_scalar_binding_track(task, section_context)
-    source_facts = tuple(item for item in task.obligations if item.owner_kind is OwnerKind.SOURCE)
-    if source_facts:
-        source_handle = _source_handle(str(source_facts[0].value), section_context)
-    elif len(section_context.sources) == 1:
-        source_handle = section_context.sources[0].handle
-    else:
-        raise SectionWorkContractError(
-            "source_target_ambiguous", "A scalar binding requires one selected source."
-        )
-    if len(source_facts) > 1 or source_handle is None:
-        raise SectionWorkContractError(
-            "source_target_ambiguous", "The scalar binding source is not uniquely selected."
-        )
-    if (
-        _channel_kind(
-            str(fact.value),
-            section_context,
-            selected_source_index=_source_index(source_handle, section_context),
-        )
-        != "scalar"
-    ):
-        raise SectionWorkContractError(
-            "binding_kind_unsupported",
-            "HOST-02 sparse binding requires one scalar source channel.",
-        )
-    binding_id = _binding_id_for_slot(
+    source_handle, _ = _scalar_binding_source(fact, task, section_context)
+    derived_binding_id = _binding_id_for_slot(
         fact.request_sha256,
         fact.requirement_id,
         section_context.section_id or "",
         track_id,
     )
     source = section_context.sources[_source_index(source_handle, section_context)]
-    existing = tuple(
+    channel_matches = tuple(
+        channel
+        for channel in source.channels
+        if channel.mnemonic.casefold() == str(fact.value).casefold()
+    )
+    same_objective = tuple(
+        curve
+        for curve in section_context.existing_curves
+        if curve.track_id == track_id
+        and curve.source_handle == source_handle
+        and curve.channel.casefold() == str(fact.value).casefold()
+    )
+    binding_id = derived_binding_id
+    if same_objective:
+        if (
+            len(same_objective) != 1
+            or len(channel_matches) != 1
+            or not _is_exact_scalar_binding_replay(
+                same_objective[0],
+                fact=fact,
+                presentation_facts=facts,
+                section_context=section_context,
+                track_id=track_id,
+                source=source,
+                native_unit=channel_matches[0].unit,
+            )
+        ):
+            raise SectionWorkContractError(
+                "binding_identity_collision",
+                "The existing binding does not already satisfy this scalar request.",
+            )
+        binding_id = same_objective[0].binding_id
+    existing_by_id = tuple(
         curve for curve in section_context.existing_curves if curve.binding_id == binding_id
     )
-    if existing and (
-        len(existing) != 1
+    if existing_by_id and not same_objective:
+        raise SectionWorkContractError(
+            "binding_identity_collision",
+            "The derived binding identity conflicts with an existing binding.",
+        )
+    if existing_by_id and (
+        len(existing_by_id) != 1
         or not _is_exact_scalar_binding_replay(
-            existing[0],
+            existing_by_id[0],
             fact=fact,
+            presentation_facts=facts,
             section_context=section_context,
             track_id=track_id,
             source=source,
+            native_unit=channel_matches[0].unit if len(channel_matches) == 1 else None,
         )
     ):
         raise SectionWorkContractError(
@@ -937,11 +1061,13 @@ def _is_exact_scalar_binding_replay(
     existing: ExistingCurveContext,
     *,
     fact: RequestObligation,
+    presentation_facts: tuple[RequestObligation, ...],
     section_context: ResolvedSectionContext,
     track_id: str,
     source: SourceContext,
+    native_unit: str | None,
 ) -> bool:
-    """Require every host-owned HOST-02 fact before accepting an idempotent replay."""
+    """Require existing state to satisfy this exact objective before reusing it."""
     accepted_channels = {
         str(fact.value).casefold(),
         *(
@@ -955,23 +1081,45 @@ def _is_exact_scalar_binding_replay(
         if channel.mnemonic.casefold() == existing.channel.casefold()
     )
     expected_identity = physical_matches[0].physical_identity if len(physical_matches) == 1 else {}
-    return (
-        existing.track_id == track_id
-        and existing.source_handle == source.handle
-        and existing.source_revision == source.revision_token
-        and existing.snapshot_id == section_context.snapshot_id
-        and existing.channel.casefold() in accepted_channels
-        and (not expected_identity or existing.physical_identity == expected_identity)
-        and existing.label is None
-        and existing.scale_kind is None
-        and existing.scale_minimum is None
-        and existing.scale_maximum is None
-        and existing.reverse is None
-        and existing.style_color is None
-        and existing.style_line_style in {None, "-"}
-        and existing.style_line_width in {None, 0.8}
-        and existing.style_alpha in {None, 1.0}
+    defaults = inspect_curve_family_defaults(
+        mnemonic=existing.channel,
+        unit=native_unit,
     )
+    if defaults.get("status") != "matched":
+        return False
+    presentation = defaults.get("defaults", {})
+    if not isinstance(presentation, dict):
+        return False
+    scale = presentation.get("scale", {})
+    style = presentation.get("style", {})
+    explicit_color = next(
+        (str(item.value) for item in presentation_facts if item.field == "color"),
+        None,
+    )
+    expected_color = explicit_color or (style.get("color") if isinstance(style, dict) else None)
+    expected_width = style.get("line_width") if isinstance(style, dict) else None
+    expected_label = presentation.get("label")
+    checks = {
+        "track": existing.track_id == track_id,
+        "source": existing.source_handle == source.handle,
+        "revision": existing.source_revision == source.revision_token,
+        "snapshot": existing.snapshot_id == section_context.snapshot_id,
+        "channel": existing.channel.casefold() in accepted_channels,
+        "physical": not expected_identity or existing.physical_identity == expected_identity,
+        "label": existing.label == expected_label,
+        "scale_kind": existing.scale_kind
+        == (scale.get("kind") if isinstance(scale, dict) else None),
+        "scale_min": existing.scale_minimum
+        == (scale.get("minimum") if isinstance(scale, dict) else None),
+        "scale_max": existing.scale_maximum
+        == (scale.get("maximum") if isinstance(scale, dict) else None),
+        "reverse": existing.reverse in {None, False},
+        "color": existing.style_color == expected_color,
+        "line_style": existing.style_line_style in {None, "-"},
+        "line_width": existing.style_line_width == expected_width,
+        "alpha": existing.style_alpha in {None, 1.0},
+    }
+    return all(checks.values())
 
 
 def build_preworker_semantic_publication_contract(
@@ -1304,25 +1452,45 @@ def build_section_work_contract(
             )
 
     scalar_binding: tuple[RequestObligation, str, str, str, str] | None = None
+    scalar_track_creation: tuple[RequestObligation, str, str] | None = None
     if not work_tracks and any(
         item.owner_kind is OwnerKind.BINDING
         and item.field == "channel"
         and item.kind is not ObligationKind.PRESERVATION
         for item in obligations
     ):
-        scalar_binding = build_scalar_binding_slot(task, section_context)
-        fact, track_handle, _track_id, selected_source_handle, host_binding_id = scalar_binding
-        target_handle = track_handle
-        work_bindings.append(
-            SectionWorkBinding(
-                handle=fact.slot_key or "request.binding.1",
-                track_handle=track_handle,
-                requirement_id=fact.requirement_id,
-                host_binding_id=host_binding_id,
-                kind="curve",
-                channel=str(fact.value),
+        _track_handle, _track_id, create_next = _resolve_scalar_binding_track(task, section_context)
+        if create_next:
+            scalar_track_creation = _scalar_binding_next_track_slot(task, section_context)
+            fact, track_handle, selected_source_handle = scalar_track_creation
+            work_tracks.append(SectionWorkTrack(handle=track_handle, kind="normal"))
+            explicit_color = _unique_value(list(task.obligations), "color")
+            work_bindings.append(
+                SectionWorkBinding(
+                    handle="request.binding.1",
+                    track_handle=track_handle,
+                    requirement_id=fact.requirement_id,
+                    kind="curve",
+                    channel=str(fact.value),
+                    color=str(explicit_color) if explicit_color is not None else None,
+                )
             )
-        )
+        else:
+            scalar_binding = build_scalar_binding_slot(task, section_context)
+            fact, track_handle, _track_id, selected_source_handle, host_binding_id = scalar_binding
+            target_handle = track_handle
+            explicit_color = _unique_value(list(task.obligations), "color")
+            work_bindings.append(
+                SectionWorkBinding(
+                    handle=fact.slot_key or "request.binding.1",
+                    track_handle=track_handle,
+                    requirement_id=fact.requirement_id,
+                    host_binding_id=host_binding_id,
+                    kind="curve",
+                    channel=str(fact.value),
+                    color=str(explicit_color) if explicit_color is not None else None,
+                )
+            )
 
     fill_facts = [item for item in obligations if item.owner_kind is OwnerKind.FILL]
     scale_only = bool(obligations) and all(
@@ -1343,6 +1511,8 @@ def build_section_work_contract(
             "add_fill",
             "add_binding",
         ] = "add_fill"
+    elif scalar_track_creation is not None:
+        required_action = "add_track"
     elif scalar_binding is not None:
         required_action = "add_binding"
     elif scale_only and section_context.section_id is not None:
@@ -1379,6 +1549,8 @@ def build_section_work_contract(
     target_handle = None
     if scalar_binding is not None:
         target_handle = scalar_binding[1]
+    elif scalar_track_creation is not None:
+        target_handle = scalar_track_creation[1]
     required_scale = None
     required_fill = None
     if required_action == "update_curve_scale":
@@ -1611,6 +1783,7 @@ def build_section_operation_contract(
             )
 
         operation_type = _section_operation_type(operation)
+        scalar_track_creation = False
         owner: str | None = None
         requested_scale: SectionWorkScale | None = None
         target_handle: str | None = None
@@ -1642,10 +1815,19 @@ def build_section_operation_contract(
                     "binding_cardinality_unsupported",
                     "HOST-02 admits exactly one sparse binding operation.",
                 )
-            fact, target_handle, _track_id, source_handle, binding_id = build_scalar_binding_slot(
-                task, section_context
-            )
-            operation_facts = [fact]
+            _handle, _track_id, create_next = _resolve_scalar_binding_track(task, section_context)
+            if create_next:
+                fact, target_handle, source_handle = _scalar_binding_next_track_slot(
+                    task, section_context
+                )
+                operation_type = "ADD_TRACK"
+                scalar_track_creation = True
+                operation_facts = list(_scalar_binding_facts(task))
+            else:
+                fact, target_handle, _track_id, source_handle, binding_id = (
+                    build_scalar_binding_slot(task, section_context)
+                )
+                operation_facts = list(_scalar_binding_facts(task))
             requested_channel = str(fact.value)
             channel_fields = [item for item in operation.field_values if item.field == "channel"]
             if channel_fields and (
@@ -1732,7 +1914,7 @@ def build_section_operation_contract(
             and item.owner_ref == owner
             and item.owner_kind in {OwnerKind.TRACK, OwnerKind.ARRAY_TRACK, OwnerKind.BINDING}
         ]
-        if operation_type in {"ADD_BINDING", "ADD_FILL"}:
+        if operation_type in {"ADD_BINDING", "ADD_FILL"} or scalar_track_creation:
             facts = operation_facts
         for proposal in operation.field_values:
             matching_facts = [item for item in facts if item.field == proposal.field]
@@ -2175,6 +2357,33 @@ def validate_section_action_contract(
         tracks = tuple(section.tracks)
     elif contract.required_action == "add_track":
         tracks = (action.track,)
+        if contract.target_handle is not None:
+            if (
+                operation_contract is None
+                or operation_contract.snapshot_id != contract.snapshot_id
+                or operation_contract.omitted_operations
+                or len(operation_contract.operations) != 1
+            ):
+                raise SectionWorkContractError(
+                    "worker_operation_contract_identity_mismatch",
+                    "The state-dependent track prerequisite lacks one current operation.",
+                )
+            operation = operation_contract.operations[0]
+            expected_binding = contract.required_bindings[0]
+            if (
+                operation.operation_type != "ADD_TRACK"
+                or operation.target_handle != contract.target_handle
+                or operation.requested_channel != expected_binding.channel
+                or operation.source_handle != contract.source_handle
+                or not operation.requirement_ids
+                or operation.requirement_ids[0] != expected_binding.requirement_id
+                or len(operation.requirement_ids)
+                != (2 if expected_binding.color is not None else 1)
+            ):
+                raise SectionWorkContractError(
+                    "worker_operation_contract_target_mismatch",
+                    "The track prerequisite differs from the authorized scalar objective.",
+                )
     elif contract.required_action == "add_tracks":
         patches = tuple(action.operations)
         tracks = tuple(item.track for item in patches)
@@ -2248,7 +2457,9 @@ def validate_section_action_contract(
             operation.operation_type != "ADD_BINDING"
             or operation.target_handle != contract.target_handle
             or operation.binding_id != expected.host_binding_id
-            or operation.requirement_ids != (expected.requirement_id,)
+            or not operation.requirement_ids
+            or operation.requirement_ids[0] != expected.requirement_id
+            or len(operation.requirement_ids) != (2 if expected.color is not None else 1)
             or operation.source_handle != contract.source_handle
             or operation.requested_channel != expected.channel
             or operation_contract.snapshot_id != contract.snapshot_id
@@ -2264,7 +2475,24 @@ def validate_section_action_contract(
             or action.binding.channel != expected.channel
             or action.binding.label is not None
             or action.binding.scale is not None
-            or action.binding.style is not None
+            or (
+                action.binding.style is not None
+                and (
+                    expected.color is None
+                    or action.binding.style.color != expected.color
+                    or any(
+                        getattr(action.binding.style, field) is not None
+                        for field in (
+                            "line_style",
+                            "line_width",
+                            "alpha",
+                            "fill_color",
+                            "fill_alpha",
+                            "colormap",
+                        )
+                    )
+                )
+            )
         ):
             raise SectionWorkContractError(
                 "worker_contract_binding_mismatch",

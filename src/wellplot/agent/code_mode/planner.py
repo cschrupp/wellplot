@@ -1136,6 +1136,13 @@ def _canonical_scalar_task(
             raise reject()
     elif track_owners or scale_facts or intent.scale is not None:
         raise reject()
+    binding_presentation = [
+        item
+        for item in facts
+        if item.owner_kind == OwnerKind.BINDING and item.field not in {"channel", "color"}
+    ]
+    if binding_presentation:
+        raise reject()
 
     # The existing work contract grounds the track and checks the complete
     # operation against independently compiled obligations and the snapshot.
@@ -1161,6 +1168,11 @@ def _canonical_scalar_task(
                 else (targets[0] if targets else None),
                 field_values=(
                     SemanticFieldValue(field="channel", state="SET", value=channel),
+                    *(
+                        SemanticFieldValue(field="color", state="SET", value=item.value)
+                        for item in facts
+                        if item.owner_kind == OwnerKind.BINDING and item.field == "color"
+                    ),
                     *(
                         SemanticFieldValue(field=f"track_scale_{key}", state="SET", value=value)
                         for key, value in scale_facts.items()
@@ -1515,9 +1527,22 @@ class SemanticPlanner:
                     and operation.verb in {"CREATE", "ENSURE"}
                     and operation.condition is None
                     and operation.parent_ref is None
-                    and len(operation.field_values) == 1
-                    and operation.field_values[0].field == "channel"
-                    and operation.field_values[0].state == "SET"
+                    and len(operation.field_values) in {1, 2}
+                    and sum(item.field == "channel" for item in operation.field_values) == 1
+                    and all(
+                        item.state == "SET"
+                        and (
+                            item.field == "channel"
+                            or item.field == "color"
+                            and any(
+                                fact.owner_kind == OwnerKind.BINDING
+                                and fact.field == "color"
+                                and fact.value == item.value
+                                for fact in compilation.requirements.requirements
+                            )
+                        )
+                        for item in operation.field_values
+                    )
                 ):
                     return plan
             raise PlannerHostRejection(

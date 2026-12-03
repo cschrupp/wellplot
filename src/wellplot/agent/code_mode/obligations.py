@@ -593,6 +593,15 @@ _TRACK_TARGET_RE = re.compile(
     r"\bon\s+(?:the\s+)?(?P<target>[A-Za-z][A-Za-z0-9 _-]{1,48}?)\s+track\b",
     re.IGNORECASE,
 )
+_ORDINAL_TRACK_CURVE_RE = re.compile(
+    r"\s*On\s+the\s+(?P<ordinal>first|second)\s+track\s+add\s+"
+    r"(?:the\s+)?(?P<channel>[A-Z][A-Z0-9_]{1,11})\s+curve"
+    r"(?:\s+in\s+(?P<color>standard\s+green|red))?\s*\.?\s*",
+    re.IGNORECASE,
+)
+_ORDINAL_TRACK_CURVE_CANDIDATE_RE = re.compile(
+    r"\A\s*On\s+the\s+(?:first|second)\s+track\s+add\b", re.IGNORECASE
+)
 _CHANNEL_RE = re.compile(
     r"\b(?i:plot|bind|select|use(?:\s+exact)?|channel)\s+"
     r"(?i:the\s+)?(?i:channel\s+)?(?P<channel>[A-Z][A-Z0-9_]{1,11})\b"
@@ -1498,6 +1507,33 @@ def extract_supported_obligations(request: str) -> tuple[RequestObligation, ...]
                     value=match.group("channel").upper(),
                 )
             )
+    ordinal_curve = _ORDINAL_TRACK_CURVE_RE.fullmatch(request)
+    if ordinal_curve is not None:
+        obligations.append(
+            _make_obligation(
+                request=request,
+                request_sha256=request_sha256,
+                match=_re_span_match(request, *ordinal_curve.span("channel")),
+                kind=ObligationKind.EXPLICIT_FIELD,
+                owner_kind=OwnerKind.BINDING,
+                owner_ref="request",
+                field="channel",
+                value=ordinal_curve.group("channel").upper(),
+            )
+        )
+    if ordinal_curve is not None and ordinal_curve.group("color") == "red":
+        obligations.append(
+            _make_obligation(
+                request=request,
+                request_sha256=request_sha256,
+                match=_re_span_match(request, *ordinal_curve.span("color")),
+                kind=ObligationKind.EXPLICIT_FIELD,
+                owner_kind=OwnerKind.BINDING,
+                owner_ref="request",
+                field="color",
+                value="red",
+            )
+        )
     for match in _CHANNEL_LIST_RE.finditer(request):
         for channel in re.findall(r"[A-Z][A-Z0-9_]{1,11}", match.group("channels")):
             obligations.append(
@@ -2219,6 +2255,18 @@ def compile_request_contract(request: str) -> RequestCompilationResult:
             status=RequestCompilationStatus.COVERAGE_FAILURE,
             diagnostic_codes=("supported_request_coverage_failure",),
         )
+    if (
+        _ORDINAL_TRACK_CURVE_CANDIDATE_RE.match(request)
+        and _ORDINAL_TRACK_CURVE_RE.fullmatch(request) is None
+    ):
+        return RequestCompilationResult(
+            requirements=CanonicalRequirementSet(
+                request_sha256=request_sha256,
+                language_version="wellplot-request-v1",
+            ),
+            status=RequestCompilationStatus.COVERAGE_FAILURE,
+            diagnostic_codes=("supported_request_coverage_failure",),
+        )
     obligations = list(extract_supported_obligations(request))
     anchors = extract_supported_anchors(request)
     scopes = _request_scope_declarations(request, request_sha256)
@@ -2235,7 +2283,6 @@ def compile_request_contract(request: str) -> RequestCompilationResult:
             and item.field == "channel"
             and item.owner_ref == "request"
             and item.value is not None
-            and not str(item.value).isupper()
             for item in obligations
         )
     ) and not scopes.scopes:
@@ -3306,6 +3353,9 @@ def _validate_sparse_binding_context(
         case (OwnerKind.TRACK, "target"):
             if _existing_track_handle(str(item.value), section_context) == action.target.handle:
                 return
+        case (OwnerKind.BINDING, "color"):
+            if action.binding.style is not None and action.binding.style.color == item.value:
+                return
         case (OwnerKind.SOURCE, "source"):
             if _source_handle(item.value, section_context) is not None:
                 return
@@ -3335,6 +3385,9 @@ def validate_section_obligations(
             if item.owner_kind is OwnerKind.BINDING and item.field == "channel":
                 if binding.kind != "curve" or binding.channel != item.value:
                     raise ValueError(f"Requested channel {item.value} was not satisfied.")
+            elif item.owner_kind is OwnerKind.BINDING and item.field == "color":
+                if binding.style is None or binding.style.color != item.value:
+                    raise ValueError(f"Requested binding color {item.value} was not satisfied.")
             elif item.owner_kind in {OwnerKind.SECTION, OwnerKind.TRACK, OwnerKind.SOURCE}:
                 _validate_sparse_binding_context(
                     action, item, section_context=section_context, section_title=section_title
@@ -4009,6 +4062,92 @@ def verify_document_obligations(
             continue
         if item.owner_kind is OwnerKind.TRACK:
             tracks = [track for section in scoped_sections for track in section.get("tracks", ())]
+            ordinal = str(item.value).strip().casefold() if item.field == "target" else ""
+            if ordinal in {"first", "second"}:
+                if before is None:
+                    raise ValueError("Ordinal track target requires the original document state.")
+                before_dump = before.model_dump(mode="json")
+                before_sections = before_dump.get("sections", ())
+                original_sections = _document_sections_for_obligation(before_sections, item)
+                if len(original_sections) != 1:
+                    raise ValueError(
+                        "Ordinal track target scope is not unique in the original state."
+                    )
+                original_tracks = original_sections[0].get("tracks", ())
+                ordinal_index = 0 if ordinal == "first" else 1
+                channel_fact = next(
+                    (
+                        fact
+                        for fact in obligations
+                        if fact.owner_kind is OwnerKind.BINDING
+                        and fact.field == "channel"
+                        and fact.scope_key == item.scope_key
+                        and fact.state is ObligationState.SET
+                    ),
+                    None,
+                )
+                if not channel_fact:
+                    raise ValueError("Ordinal track target has no exact binding objective.")
+                section_ids = {section.get("id") for section in scoped_sections}
+                binding_ops = []
+                for operation in grounded_operations:
+                    object_kind = (
+                        str(getattr(operation, "object_kind", "")).casefold().rsplit(".", 1)[-1]
+                    )
+                    action = str(getattr(operation, "action", "")).casefold().rsplit(".", 1)[-1]
+                    payload = getattr(operation, "payload", {})
+                    obj = payload.get("object") if isinstance(payload, Mapping) else None
+                    if (
+                        object_kind == "curve_binding"
+                        and action == "create"
+                        and getattr(operation, "section_id", None) in section_ids
+                        and isinstance(obj, Mapping)
+                        and obj.get("channel") == channel_fact.value
+                        and getattr(operation, "track_id", None)
+                    ):
+                        binding_ops.append(operation)
+                if len(binding_ops) != 1:
+                    raise ValueError(
+                        "Ordinal track target is not bound by one grounded curve operation."
+                    )
+                selected_track_id = getattr(binding_ops[0], "track_id", None)
+                if ordinal_index < len(original_tracks):
+                    expected_track_id = original_tracks[ordinal_index].get("id")
+                    if selected_track_id != expected_track_id:
+                        raise ValueError(
+                            "Grounded binding does not target the requested original track ordinal."
+                        )
+                elif ordinal == "second" and len(original_tracks) == 1:
+                    if len(tracks) != 2 or tracks[1].get("id") != selected_track_id:
+                        raise ValueError(
+                            "The immediate second-track prerequisite was not preserved."
+                        )
+                    track_ops = []
+                    for operation in grounded_operations:
+                        object_kind = (
+                            str(getattr(operation, "object_kind", "")).casefold().rsplit(".", 1)[-1]
+                        )
+                        action = str(getattr(operation, "action", "")).casefold().rsplit(".", 1)[-1]
+                        payload = getattr(operation, "payload", {})
+                        obj = payload.get("object") if isinstance(payload, Mapping) else None
+                        if (
+                            object_kind == "track"
+                            and action == "create"
+                            and getattr(operation, "object_id", None) == selected_track_id
+                            and getattr(operation, "section_id", None) in section_ids
+                            and isinstance(obj, Mapping)
+                            and obj.get("id") == selected_track_id
+                            and getattr(operation, "operation_id", None)
+                            in getattr(binding_ops[0], "depends_on", ())
+                        ):
+                            track_ops.append(operation)
+                    if len(track_ops) != 1:
+                        raise ValueError(
+                            "The second-track prerequisite lacks its grounded parent operation."
+                        )
+                else:
+                    raise ValueError("The requested original track ordinal does not exist.")
+                continue
             if item.kind is ObligationKind.STRUCTURAL_DEFAULT:
                 channels = [
                     fact
@@ -4097,7 +4236,7 @@ def verify_document_obligations(
                     actual = track.get(item.field)
                 if actual != item.value:
                     raise ValueError(f"Post-lowering track {item.field} obligation failed.")
-        if item.owner_kind is OwnerKind.BINDING and item.field == "channel":
+        if item.owner_kind is OwnerKind.BINDING and item.field in {"channel", "color"}:
             matches = []
             owner = item.owner_ref.casefold()
             for section in scoped_sections:
@@ -4123,7 +4262,8 @@ def verify_document_obligations(
                                 owner == "request"
                                 and (not grounded_binding_ids or binding_id in grounded_binding_ids)
                                 and (
-                                    item.requirement_id in semantic_requirement_ids
+                                    item.field != "channel"
+                                    or item.requirement_id in semantic_requirement_ids
                                     or binding.get("channel") == item.value
                                 )
                             )
@@ -4131,13 +4271,21 @@ def verify_document_obligations(
                             or owner in binding_identity
                         ):
                             matches.append(binding)
-                channel_satisfied = (
-                    bool(matches)
-                    if item.requirement_id in semantic_requirement_ids
-                    else any(binding.get("channel") == item.value for binding in matches)
-                )
-                if not channel_satisfied:
-                    raise ValueError("Post-lowering channel obligation failed.")
+                if item.field == "channel":
+                    channel_satisfied = (
+                        bool(matches)
+                        if item.requirement_id in semantic_requirement_ids
+                        else any(binding.get("channel") == item.value for binding in matches)
+                    )
+                    if not channel_satisfied:
+                        raise ValueError("Post-lowering channel obligation failed.")
+                else:
+                    if len(matches) != 1:
+                        raise ValueError("Post-lowering binding color target is unresolved.")
+                    style = matches[0].get("style")
+                    actual_color = style.get("color") if isinstance(style, dict) else None
+                    if actual_color != item.value:
+                        raise ValueError("Post-lowering binding color obligation failed.")
         if item.owner_kind is OwnerKind.BINDING and item.field in {
             "scale_kind",
             "scale_minimum",

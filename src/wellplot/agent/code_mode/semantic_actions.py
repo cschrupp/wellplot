@@ -229,6 +229,7 @@ def lower_section_action(
                     section_id=section_id,
                     track_id=target.track_id,
                     channel=action.binding.channel,
+                    **({"style": action.binding.style} if action.binding.style is not None else {}),
                 )
             ]
         )

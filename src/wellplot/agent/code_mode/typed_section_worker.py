@@ -395,6 +395,7 @@ class CanonicalSectionWorker:
             validate_section_action_contract(action, contract, operation_contract)
             if self.independent_decision_manual is not None and isinstance(action, AddTrackAction):
                 track = action.track
+                expected_bindings = {item.handle: item for item in contract.required_bindings}
                 if (
                     track.width_mm is not None
                     or getattr(track, "x_scale", None) is not None
@@ -402,7 +403,25 @@ class CanonicalSectionWorker:
                     or any(
                         binding.label is not None
                         or getattr(binding, "scale", None) is not None
-                        or getattr(binding, "style", None) is not None
+                        or (
+                            getattr(binding, "style", None) is not None
+                            and (
+                                binding.semantic_id not in expected_bindings
+                                or expected_bindings[binding.semantic_id].color
+                                != binding.style.color
+                                or any(
+                                    getattr(binding.style, field) is not None
+                                    for field in (
+                                        "line_style",
+                                        "line_width",
+                                        "alpha",
+                                        "fill_color",
+                                        "fill_alpha",
+                                        "colormap",
+                                    )
+                                )
+                            )
+                        )
                         for binding in track.bindings
                     )
                 ):
@@ -620,7 +639,9 @@ class CanonicalSectionWorker:
                     work_contract=work_contract,
                 )
                 if not attempt:
-                    object_bindings = resolve_section_object_bindings(action, task.obligations)
+                    object_bindings = resolve_section_object_bindings(
+                        action, task.obligations, work_contract=work_contract
+                    )
                 assert object_bindings is not None
                 action = apply_compiled_requirements(
                     action, task.obligations, object_bindings=object_bindings
@@ -928,7 +949,6 @@ def _is_supported_independent_scalar_decision(
         and operation.target_handle == work_contract.target_handle
         and binding.kind == "curve"
         and binding.scale is None
-        and binding.color is None
         and binding.line_style is None
         and binding.line_width is None
         and binding.alpha is None
@@ -1719,6 +1739,8 @@ def _section_owner_alias_map(
 def resolve_section_object_bindings(
     action: SectionSemanticAction,
     obligations: tuple[RequestObligation, ...],
+    *,
+    work_contract: SectionWorkContract | None = None,
 ) -> SectionObjectBindings:
     """Bind request owners to proposal objects once, before presentation overlay."""
     if action.action == "reconstruct":
@@ -1746,6 +1768,16 @@ def resolve_section_object_bindings(
         owner_facts = [
             item for item in relevant if alias_map.get(item.owner_ref, item.owner_ref) == owner
         ]
+        if (
+            work_contract is not None
+            and work_contract.required_action == "add_track"
+            and work_contract.target_handle is not None
+            and owner.casefold() in {"first", "second"}
+            and len(tracks) == 1
+            and tracks[0].get("semantic_id") == work_contract.target_handle
+        ):
+            candidates_by_owner[owner] = (0,)
+            continue
         owner_identities = {
             _normalized_identity(reference)
             for reference, canonical in alias_map.items()
