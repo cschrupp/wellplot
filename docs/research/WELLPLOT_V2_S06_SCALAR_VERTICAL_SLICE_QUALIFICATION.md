@@ -797,3 +797,28 @@ The focused defaults/reconciliation selection passed **35 tests**. No live
 inference, publication, routing, dependency or Slice 3 changes were made. The
 pre-existing profile-size failure recorded above remains separate and was not
 part of this corrective selection. DRIFT_CHECK: PASS.
+
+### Slice 2 acceptance and Slice 3 canonical-model blocker
+
+SOL accepted the targeted Slice 2 corrective at
+`d591d0ddb4a5f2ef4f8e7bfc3c0d7307db403e0c`. The correction independently
+classifies binding families from measurement evidence, restricts automatic
+binding defaults to the reviewed GR catalog convention with compatible
+inspected units, and preserves field-level provenance. Provider-free
+qualification passed 446 tests and 11 subtests; focused defaults and
+reconciliation passed 35 tests. The pre-existing profile-size failure remains
+unchanged. This acceptance does not close S06.
+
+Slice 3 preflight found that its requested source-bound section with no tracks
+is not a valid input to the existing canonical workflow. The authoritative
+`AuthoringSectionSpec` declares `tracks: list[TrackSpec] = Field(min_length=1)`
+in `src/wellplot/model/authoring.py`; its actual error is Pydantic `too_short`
+("List should have at least 1 item after validation, not 0"). Independently,
+the canonical logfile validator in `src/wellplot/logfile.py` rejects this
+shape with `TemplateValidationError: document.layout.log_sections[0].tracks
+cannot be empty.` The rendering `LogDocument` also rejects a globally
+trackless document. Therefore the mandated empty-track case cannot be executed
+or accepted without changing a protected canonical invariant. No validation,
+schema, workflow, or routing change was made; no live inference was performed.
+Slice 3 implementation is stopped at this contract boundary pending a
+separately authorized resolution. S06 remains open. DRIFT_CHECK: PASS.
