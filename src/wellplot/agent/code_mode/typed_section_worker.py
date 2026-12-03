@@ -13,7 +13,11 @@ from typing import Literal
 
 from pydantic import TypeAdapter, ValidationError
 
-from ...model.intent import AuthoringStyleIntent
+from ...model.intent import (
+    AuthoringDocumentIntent,
+    AuthoringSectionIntent,
+    AuthoringStyleIntent,
+)
 from ..providers.base import (
     ModelBackendProtocol,
     ProviderRequestError,
@@ -38,6 +42,7 @@ from .obligations import (
     ValidationIssue,
     ValidationIssueSet,
     validate_section_obligations,
+    verify_document_obligations,
     verify_lowered_existing_curve_obligations,
 )
 from .planner import SectionTask
@@ -66,6 +71,7 @@ from .worker_contracts import (
     SectionWorkContractError,
     _channel_request_mnemonic,
     _source_name,
+    build_scalar_binding_slot,
     validate_section_action_contract,
 )
 
@@ -573,6 +579,72 @@ class CanonicalSectionWorker:
                     worker_obligation="FAIL",
                 )
             if isinstance(observation.decision, SpecialistFinding):
+                if observation.decision.disposition == "already_satisfied":
+                    try:
+                        channel_fact, track_handle, track_id, _source_handle, binding_id = (
+                            build_scalar_binding_slot(task, section_context)
+                        )
+                    except SectionWorkContractError as error:
+                        return _canonical_failure(
+                            f"specialist_already_satisfied_{error.code}",
+                            "Existing state does not satisfy the complete inspected scalar "
+                            "objective.",
+                            normalization="PASS",
+                            worker_obligation="FAIL",
+                        )
+                    required_bindings = work_contract.required_bindings
+                    if (
+                        len(required_bindings) != 1
+                        or required_bindings[0].host_binding_id != binding_id
+                        or required_bindings[0].track_handle != track_handle
+                        or required_bindings[0].channel != channel_fact.value
+                        or not any(
+                            curve.binding_id == binding_id and curve.track_id == track_id
+                            for curve in section_context.existing_curves
+                        )
+                    ):
+                        return _canonical_failure(
+                            "specialist_already_satisfied_slot_mismatch",
+                            "Existing state does not match the host-assigned scalar binding slot.",
+                            normalization="PASS",
+                            worker_obligation="FAIL",
+                        )
+                    if section_context.section_id is None:
+                        return _canonical_failure(
+                            "specialist_already_satisfied_scope_unresolved",
+                            "The already-satisfied section scope is not host-resolved.",
+                            normalization="PASS",
+                            worker_obligation="FAIL",
+                        )
+                    try:
+                        verify_document_obligations(
+                            document,
+                            task.obligations,
+                            before=document,
+                        )
+                    except ValueError:
+                        return _canonical_failure(
+                            "specialist_already_satisfied_unverified",
+                            "Existing state does not satisfy the complete inspected scalar "
+                            "objective.",
+                            normalization="PASS",
+                            worker_obligation="FAIL",
+                        )
+                    return CanonicalWorkerResult(
+                        success=True,
+                        intent_fragment=AuthoringDocumentIntent(
+                            sections=[AuthoringSectionIntent(section_id=section_context.section_id)]
+                        ),
+                        diagnostics=(),
+                        metrics=SemanticMetrics(),
+                        stage_evidence=SemanticStageEvidence(
+                            provider_wire="PASS",
+                            python_validation="PASS",
+                            normalization="PASS",
+                            worker_obligation="PASS",
+                            semantic_lowering="PASS",
+                        ),
+                    )
                 return _canonical_failure(
                     f"specialist_finding_{observation.decision.disposition}",
                     observation.decision.explanation,

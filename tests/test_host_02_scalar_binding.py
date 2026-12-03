@@ -538,7 +538,12 @@ def test_scalar_binding_action_lowers_through_existing_intent_boundary() -> None
 
 def test_exact_binding_replay_is_accepted_without_reallocating_identity() -> None:
     """Accept an exact existing binding as an idempotent host-owned replay."""
-    task = _task()
+    task = _task().model_copy(
+        update={
+            "goal": "Plot GR.",
+            "obligations": compile_request_contract("Plot GR.").requirements.requirements,
+        }
+    )
     context = _context()
     initial = build_section_work_contract(task, context)
     binding_id = initial.required_bindings[0].host_binding_id
@@ -551,10 +556,18 @@ def test_exact_binding_replay_is_accepted_without_reallocating_identity() -> Non
                     track_kind="normal",
                     binding_id=binding_id,
                     channel="GR",
+                    label="Gamma Ray",
+                    scale_kind="linear",
+                    scale_minimum=0.0,
+                    scale_maximum=150.0,
                     source_handle="source-1",
                     source_revision="revision-1",
                     snapshot_id="snapshot-1",
                     physical_identity={"format": "LAS", "curve_index": 7},
+                    style_color="#008000",
+                    style_line_style="-",
+                    style_line_width=1.2,
+                    style_alpha=1.0,
                 ),
             )
         }

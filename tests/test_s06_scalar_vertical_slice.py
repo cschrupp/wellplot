@@ -66,20 +66,50 @@ def _fixture() -> dict[str, Any]:
     [
         "On the first track add the GR curve in standard green.",
         "On the second track add the GR curve in red.",
+        "ON THE FIRST TRACK ADD THE gr CURVE IN STANDARD GREEN.",
+        "ON THE SECOND TRACK ADD THE gr CURVE IN RED.",
     ],
 )
 def test_bounded_ordinal_scalar_requests_compile_without_extra_work(request_text: str) -> None:
-    """Recognize the bounded ordinal binding form and preserve explicit color only."""
+    """Resolve ordinal color phrases case-insensitively to canonical requirements."""
     result = compile_request_contract(request_text)
 
     assert result.status is RequestCompilationStatus.EXTRACTION_COMPLETE
+    normalized = request_text.casefold()
     assert [
         (item.owner_kind.value, item.field, item.value) for item in result.requirements.requirements
     ] == [
-        ("track", "target", "first" if "first track" in request_text else "second"),
+        ("track", "target", "first" if "first track" in normalized else "second"),
         ("binding", "channel", "GR"),
-        *([("binding", "color", "red")] if " in red" in request_text else []),
+        *(
+            [("binding", "color", "red")]
+            if " in red" in normalized
+            else [("binding", "color", "standard green")]
+            if "standard green" in normalized
+            else []
+        ),
     ]
+
+
+def test_standard_green_requires_the_approved_catalog_convention(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Do not admit standard green when the catalog cannot supply its convention."""
+    from wellplot.agent.code_mode import worker_contracts
+    from wellplot.agent.code_mode.worker_contracts import (
+        SectionWorkContractError,
+        _resolve_scalar_binding_color,
+    )
+
+    monkeypatch.setattr(
+        worker_contracts,
+        "inspect_curve_family_defaults",
+        lambda **_kwargs: {"status": "unknown", "defaults": {}},
+    )
+
+    with pytest.raises(SectionWorkContractError) as error:
+        _resolve_scalar_binding_color("standard green", mnemonic="GR", unit="gAPI")
+    assert error.value.code == "binding_color_convention_unavailable"
 
 
 @pytest.mark.parametrize(
@@ -299,14 +329,52 @@ def _operation_plan(
             "ordinal_red",
             ["PlannerWirePlan", "SectionSpecialistObservation", "ResponseAgentObservation"],
         ),
+        (
+            "ordinal_red_case",
+            ["PlannerWirePlan", "SectionSpecialistObservation", "ResponseAgentObservation"],
+        ),
+        (
+            "ordinal_first_repeat",
+            [
+                "PlannerWirePlan",
+                "SectionSpecialistObservation",
+                "ResponseAgentObservation",
+                "PlannerWirePlan",
+                "SectionSpecialistObservation",
+                "ResponseAgentObservation",
+            ],
+        ),
+        (
+            "ordinal_second_repeat",
+            [
+                "PlannerWirePlan",
+                "SectionSpecialistObservation",
+                "ResponseAgentObservation",
+                "PlannerWirePlan",
+                "SectionSpecialistObservation",
+                "ResponseAgentObservation",
+            ],
+        ),
+        (
+            "ordinal_red_repeat",
+            [
+                "PlannerWirePlan",
+                "SectionSpecialistObservation",
+                "ResponseAgentObservation",
+                "PlannerWirePlan",
+                "SectionSpecialistObservation",
+                "ResponseAgentObservation",
+            ],
+        ),
         ("ordinal_wrong_destination", ["PlannerWirePlan", "SectionSpecialistObservation"]),
+        ("ordinal_false_already_satisfied", ["PlannerWirePlan", "SectionSpecialistObservation"]),
         ("ordinal_extra_style", ["PlannerWirePlan", "SectionSpecialistObservation"]),
         ("ordinal_wrong_color", ["PlannerWirePlan", "SectionSpecialistObservation"]),
         (
             "ordinal_incompatible_first",
-            ["PlannerWirePlan", "SectionSpecialistObservation"],
+            ["PlannerWirePlan"],
         ),
-        ("plot_ambiguous", ["PlannerWirePlan", "SectionSpecialistObservation"]),
+        ("plot_ambiguous", ["PlannerWirePlan"]),
         ("track_wrong_action", ["PlannerWirePlan", "SectionSpecialistObservation"]),
         ("track_wrong_source", ["PlannerWirePlan"]),
         ("track_captured_selectors", ["PlannerWirePlan", "PlannerWirePlan"]),
@@ -386,7 +454,12 @@ def test_direct_factory_scalar_composition_over_mock_http(
         "ordinal_second_existing",
         "ordinal_second_create",
         "ordinal_red",
+        "ordinal_red_case",
+        "ordinal_first_repeat",
+        "ordinal_second_repeat",
+        "ordinal_red_repeat",
         "ordinal_wrong_destination",
+        "ordinal_false_already_satisfied",
         "ordinal_extra_style",
         "ordinal_wrong_color",
     }
@@ -398,15 +471,22 @@ def test_direct_factory_scalar_composition_over_mock_http(
         )
         color_clause = (
             " in red"
-            if scenario in {"ordinal_red", "ordinal_wrong_color"}
+            if scenario
+            in {"ordinal_red", "ordinal_red_case", "ordinal_red_repeat", "ordinal_wrong_color"}
             else " in standard green"
         )
-        fixture["request"] = f"On the {ordinal} track add the GR curve{color_clause}."
+        fixture["request"] = (
+            "ON THE FIRST TRACK ADD THE GR CURVE IN RED."
+            if scenario == "ordinal_red_case"
+            else f"On the {ordinal} track add the GR curve{color_clause}."
+        )
         wire = _planner_response(section_hint=None, source_hint="", target=ordinal)
         wire["section_tasks"][0]["goal"] = fixture["request"]
         wire["section_tasks"][0]["source_hints"] = []
         wire["section_tasks"][0]["scalar_intent"]["action"] = "plot_curve"
         responses = [wire, None, {"response": "Added the requested GR curve."}]
+        if scenario in {"ordinal_first_repeat", "ordinal_second_repeat", "ordinal_red_repeat"}:
+            responses.extend([copy.deepcopy(wire), None, {"response": "The request is satisfied."}])
     if scenario == "ordinal_incompatible_first":
         fixture["request"] = "On the first track add the GR curve in standard green."
         wire = _planner_response(section_hint=None, source_hint="", target="first")
@@ -583,7 +663,25 @@ def test_direct_factory_scalar_composition_over_mock_http(
             responses.pop(0)
             decision_context = json.loads(payload["messages"][-1]["content"])
             handles = decision_context["request_local_handles"]
-            if scenario in ordinal_scenarios:
+            repeat_finding = (
+                scenario
+                in {
+                    "ordinal_first_repeat",
+                    "ordinal_second_repeat",
+                    "ordinal_red_repeat",
+                }
+                and requests.count("SectionSpecialistObservation") == 2
+            )
+            false_finding = scenario == "ordinal_false_already_satisfied"
+            if repeat_finding or false_finding:
+                reply = {
+                    "decision": {
+                        "disposition": "already_satisfied",
+                        "explanation": "The inspected binding already meets the request.",
+                    },
+                    "rationale": "The exact requested binding is present in the assigned track.",
+                }
+            elif scenario in ordinal_scenarios:
                 if handles.get("new_tracks"):
                     track_handle = handles["new_tracks"][0]
                     binding_handle = handles["bindings"][0]
@@ -593,8 +691,10 @@ def test_direct_factory_scalar_composition_over_mock_http(
                     }
                     if scenario == "ordinal_wrong_color":
                         binding["style"] = {"color": "blue"}
-                    elif scenario == "ordinal_red":
+                    elif scenario in {"ordinal_red", "ordinal_red_case", "ordinal_red_repeat"}:
                         binding["style"] = {"color": "red"}
+                    else:
+                        binding["style"] = {"color": "#008000"}
                     reply = {
                         "decision": {
                             "action": "add_track",
@@ -609,17 +709,21 @@ def test_direct_factory_scalar_composition_over_mock_http(
                     }
                 else:
                     tracks = handles["tracks"]
-                    ordinal = "second" if "second track" in fixture["request"] else "first"
+                    ordinal = (
+                        "second" if "second track" in fixture["request"].casefold() else "first"
+                    )
                     target_handle = tracks[0] if ordinal == "first" else tracks[1]
                     if scenario == "ordinal_wrong_destination":
                         target_handle = tracks[0]
                     binding = {"semantic_id": handles["bindings"][0], "channel": "GR"}
-                    if scenario == "ordinal_red":
+                    if scenario in {"ordinal_red", "ordinal_red_case", "ordinal_red_repeat"}:
                         binding["style"] = {"color": "red"}
                     elif scenario == "ordinal_wrong_color":
                         binding["style"] = {"color": "blue"}
                     elif scenario == "ordinal_extra_style":
                         binding["style"] = {"color": "#008000", "line_width": 2.0}
+                    else:
+                        binding["style"] = {"color": "#008000"}
                     reply = {
                         "decision": {
                             "action": "add_binding",
@@ -691,7 +795,9 @@ def test_direct_factory_scalar_composition_over_mock_http(
         clients.append(client)
         return client
 
-    async def run(logfile_path: Path) -> AuthoringResult:
+    async def run(
+        logfile_path: Path,
+    ) -> tuple[AuthoringResult, AuthoringResult | None, bytes | None]:
         with patch("openai.AsyncOpenAI", side_effect=make_client):
             adapter = create_direct_notebook_session(
                 provider="openai_compat",
@@ -707,21 +813,39 @@ def test_direct_factory_scalar_composition_over_mock_http(
                 request_options=S06_REQUEST_OPTIONS,
             )
         try:
-            return await adapter.revise(
+            result = await adapter.revise(
                 feedback=fixture["request"], logfile_path=logfile_path, response_agent=True
             )
+            repeat_result = None
+            after_first_turn = None
+            if scenario in {
+                "ordinal_first_repeat",
+                "ordinal_second_repeat",
+                "ordinal_red_repeat",
+            }:
+                after_first_turn = logfile_path.read_bytes()
+                repeat_result = await adapter.revise(
+                    feedback=fixture["request"], logfile_path=logfile_path, response_agent=True
+                )
+            return result, repeat_result, after_first_turn
         finally:
             await clients[0].close()
 
     with tempfile.TemporaryDirectory(dir=EVALUATIONS_ROOT) as temporary_root:
         logfile_path = _write_starting_document(Path(temporary_root))
-        if scenario in ordinal_scenarios:
+        ordinal_fixture_scenarios = ordinal_scenarios | {
+            "ordinal_incompatible_first",
+            "plot_ambiguous",
+        }
+        if scenario in ordinal_fixture_scenarios:
             starting_mapping = yaml.safe_load(logfile_path.read_text(encoding="utf-8"))
             section = starting_mapping["document"]["layout"]["log_sections"][0]
             if scenario in {
                 "ordinal_first_cali",
+                "ordinal_first_repeat",
                 "ordinal_second_existing",
                 "ordinal_second_create",
+                "ordinal_second_repeat",
             }:
                 starting_mapping["document"]["bindings"]["channels"] = [
                     {
@@ -789,24 +913,60 @@ def test_direct_factory_scalar_composition_over_mock_http(
                 )
 
             with patch.object(worker, "_collect_validation_issues", inject_transient_issue):
-                result = asyncio.run(run(logfile_path))
+                result, repeat_result, after_first_turn = asyncio.run(run(logfile_path))
         else:
-            result = asyncio.run(run(logfile_path))
-        assert requests == schemas, json.dumps(
-            {
+            result, repeat_result, after_first_turn = asyncio.run(run(logfile_path))
+        if repeat_result is None:
+            assert requests == schemas, {
+                "actual_schemas": requests,
+                "expected_schemas": schemas,
                 "diagnostics": result.report_facts.get("compilation", {}).get("diagnostics", []),
-                "host_stage_evidence": result.report_facts.get("host_stage_evidence"),
-                "user_report": repr(result.user_report),
-            },
-            indent=2,
-        )
-        assert len(request_bodies) == len(schemas)
+            }
+        else:
+            assert requests[:3] == schemas[:3]
+            repeat_schemas = requests[3:]
+            assert repeat_schemas in [
+                ["PlannerWirePlan", "SectionSpecialistObservation"],
+                [
+                    "PlannerWirePlan",
+                    "SectionSpecialistObservation",
+                    "ResponseAgentObservation",
+                ],
+            ]
+            assert len(requests) <= 6
+        assert len(request_bodies) == len(requests)
         assert all(body["temperature"] == 0.0 for body in request_bodies)
         assert all(body["max_completion_tokens"] == 4096 for body in request_bodies)
         assert all(
             body["chat_template_kwargs"] == {"enable_thinking": False} for body in request_bodies
         )
         assert clients[0].max_retries == 0
+        if repeat_result is not None:
+            assert repeat_result.report_facts["success"] is True, {
+                "apply_status": repeat_result.report_facts.get("apply_status"),
+                "changed": repeat_result.report_facts.get("changed"),
+                "operation_outcomes": repeat_result.operation_outcomes,
+                "diagnostics": repeat_result.report_facts.get("compilation", {}).get("diagnostics"),
+                "response_agent_status": repeat_result.response_agent_status,
+                "response_agent": repeat_result.report_facts.get("response_agent"),
+                "publication_readback": repeat_result.report_facts.get("publication_readback"),
+                "stages": repeat_result.report_facts.get("host_stage_evidence"),
+            }
+            assert repeat_result.response_agent_status == "succeeded"
+            assert after_first_turn is not None
+            assert logfile_path.read_bytes() == after_first_turn
+            assert len(requests) == 6
+            assert (
+                len(
+                    [
+                        binding
+                        for track in _saved_document(logfile_path).sections[0].tracks
+                        for binding in track.bindings
+                        if binding.channel == "GR"
+                    ]
+                )
+                == 1
+            )
         if scenario == "track_captured_selectors":
             assert (
                 "For scalar_intent omit scope_ref" in request_bodies[1]["messages"][-1]["content"]
@@ -920,11 +1080,12 @@ def test_direct_factory_scalar_composition_over_mock_http(
             assert [binding["channel"] for binding in main_track["bindings"]] == ["GR"]
             assert result.report_facts["publication_readback"]["matches_candidate"]
             assert result.report_facts["host_stage_evidence"]["render"] == "PASS"
-        if scenario in ordinal_scenarios:
+        if scenario in ordinal_fixture_scenarios:
             if scenario in {
                 "ordinal_wrong_destination",
                 "ordinal_extra_style",
                 "ordinal_wrong_color",
+                "ordinal_false_already_satisfied",
                 "ordinal_incompatible_first",
                 "plot_ambiguous",
             }:
@@ -942,6 +1103,7 @@ def test_direct_factory_scalar_composition_over_mock_http(
                     in {
                         "ordinal_second_existing",
                         "ordinal_second_create",
+                        "ordinal_second_repeat",
                     }
                     else 1
                 )
@@ -951,22 +1113,26 @@ def test_direct_factory_scalar_composition_over_mock_http(
                 (added_gr,) = [item for item in destination["bindings"] if item["channel"] == "GR"]
                 assert destination["kind"] == "normal"
                 assert destination["width_mm"] == (
-                    28 if scenario == "ordinal_second_create" else 30
+                    28 if scenario in {"ordinal_second_create", "ordinal_second_repeat"} else 30
                 )
                 assert destination["title"] == (
                     "Gamma Ray"
-                    if scenario == "ordinal_second_create"
+                    if scenario in {"ordinal_second_create", "ordinal_second_repeat"}
                     else "Second"
                     if scenario == "ordinal_second_existing"
                     else "Main"
                 )
                 assert added_gr["style"]["color"] == (
-                    "red" if scenario == "ordinal_red" else "#008000"
+                    "red"
+                    if scenario in {"ordinal_red", "ordinal_red_case", "ordinal_red_repeat"}
+                    else "#008000"
                 )
                 if scenario in {
                     "ordinal_first_cali",
+                    "ordinal_first_repeat",
                     "ordinal_second_existing",
                     "ordinal_second_create",
+                    "ordinal_second_repeat",
                 }:
                     assert tracks[0]["bindings"][0]["channel"] == "CALI"
                     assert tracks[0]["bindings"][0]["label"] == "Preserved caliper"
@@ -982,8 +1148,14 @@ def test_direct_factory_scalar_composition_over_mock_http(
                 authority = decision_context["assigned_objective"]["action_authority"]
                 assert authority["mode"] == "fixed"
                 assert authority["action"] == (
-                    "add_track" if scenario == "ordinal_second_create" else "add_binding"
+                    "add_track"
+                    if scenario in {"ordinal_second_create", "ordinal_second_repeat"}
+                    else "add_binding"
                 )
+                if repeat_result is not None:
+                    assert repeat_result.report_facts["success"] is True
+                    assert repeat_result.response_agent_status == "succeeded"
+                    assert repeat_result.operation_outcomes == ()
         if scenario in {"captured_handle", "authorized_handle"}:
             messages = request_bodies[1]["messages"]
             assert messages[0]["content"] == (
@@ -1001,6 +1173,26 @@ def test_direct_factory_scalar_composition_over_mock_http(
         else:
             assert logfile_path.read_bytes() == original
             assert result.report_facts["host_stage_evidence"]["private_execution"] == "NOT_REACHED"
+        if scenario in {
+            "ordinal_incompatible_first",
+            "plot_ambiguous",
+            "ordinal_false_already_satisfied",
+        }:
+            expected_diagnostic = (
+                "track_target_incompatible"
+                if scenario == "ordinal_incompatible_first"
+                else "track_target_ambiguous"
+                if scenario == "plot_ambiguous"
+                else "specialist_already_satisfied_slot_mismatch"
+            )
+            diagnostics = result.report_facts["compilation"]["diagnostics"]
+            assert [item["code"] for item in diagnostics] == [expected_diagnostic]
+            assert requests == (
+                ["PlannerWirePlan", "SectionSpecialistObservation"]
+                if scenario == "ordinal_false_already_satisfied"
+                else ["PlannerWirePlan"]
+            )
+            assert result.response_agent_status == "not_run"
 
 
 def test_direct_factory_preserves_generation_defaults_when_not_explicitly_configured() -> None:

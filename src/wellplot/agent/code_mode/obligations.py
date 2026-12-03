@@ -1445,6 +1445,8 @@ def extract_supported_obligations(request: str) -> tuple[RequestObligation, ...]
     ):
         for match in pattern.finditer(request):
             target = match.group("target").strip()
+            if pattern is _TRACK_TARGET_RE and target.casefold() in {"first", "second"}:
+                target = target.casefold()
             obligations.append(
                 _make_obligation(
                     request=request,
@@ -1521,7 +1523,8 @@ def extract_supported_obligations(request: str) -> tuple[RequestObligation, ...]
                 value=ordinal_curve.group("channel").upper(),
             )
         )
-    if ordinal_curve is not None and ordinal_curve.group("color") == "red":
+    if ordinal_curve is not None and ordinal_curve.group("color") is not None:
+        requested_color = ordinal_curve.group("color").casefold()
         obligations.append(
             _make_obligation(
                 request=request,
@@ -1531,7 +1534,7 @@ def extract_supported_obligations(request: str) -> tuple[RequestObligation, ...]
                 owner_kind=OwnerKind.BINDING,
                 owner_ref="request",
                 field="color",
-                value="red",
+                value=requested_color,
             )
         )
     for match in _CHANNEL_LIST_RE.finditer(request):
@@ -3332,12 +3335,56 @@ def validate_report_obligations(
             raise ValueError(f"Requested report {item.field} was not satisfied.")
 
 
+def _resolve_obligation_binding_color(
+    item: RequestObligation,
+    *,
+    mnemonic: str,
+    section_context: ResolvedSectionContext | None,
+    obligations: tuple[RequestObligation, ...],
+) -> str:
+    """Resolve request color language using its unique inspected physical source."""
+    from .worker_contracts import (
+        _resolve_scalar_binding_color,
+        _source_handle,
+        _source_index,
+    )
+
+    if section_context is None:
+        raise ValueError("Requested color requires inspected source context.")
+    source_facts = tuple(fact for fact in obligations if fact.owner_kind is OwnerKind.SOURCE)
+    if source_facts:
+        if len(source_facts) != 1:
+            raise ValueError("Requested color has ambiguous source ownership.")
+        source_handle = _source_handle(str(source_facts[0].value), section_context)
+        if source_handle is None:
+            raise ValueError("Requested color source is unresolved.")
+    elif len(section_context.sources) == 1:
+        source_handle = section_context.sources[0].handle
+    else:
+        raise ValueError("Requested color requires one inspected source.")
+    source = section_context.sources[_source_index(source_handle, section_context)]
+    channel_matches = tuple(
+        channel for channel in source.channels if channel.mnemonic.casefold() == mnemonic.casefold()
+    )
+    if len(channel_matches) != 1 or not channel_matches[0].physical_identity:
+        raise ValueError("Requested color requires one inspected physical channel.")
+    try:
+        return _resolve_scalar_binding_color(
+            str(item.value),
+            mnemonic=mnemonic,
+            unit=channel_matches[0].unit,
+        )
+    except ValueError as error:
+        raise ValueError("Requested color convention is unavailable.") from error
+
+
 def _validate_sparse_binding_context(
     action: SectionSemanticAction,
     item: RequestObligation,
     *,
     section_context: ResolvedSectionContext | None,
     section_title: str | None,
+    obligations: tuple[RequestObligation, ...],
 ) -> None:
     """Check context facts on the grounded slot, not on the worker's binding fields."""
     from .worker_contracts import _existing_track_handle, _source_handle
@@ -3354,7 +3401,14 @@ def _validate_sparse_binding_context(
             if _existing_track_handle(str(item.value), section_context) == action.target.handle:
                 return
         case (OwnerKind.BINDING, "color"):
-            if action.binding.style is not None and action.binding.style.color == item.value:
+            if action.binding.style is not None and action.binding.style.color == (
+                _resolve_obligation_binding_color(
+                    item,
+                    mnemonic=action.binding.channel,
+                    section_context=section_context,
+                    obligations=obligations,
+                )
+            ):
                 return
         case (OwnerKind.SOURCE, "source"):
             if _source_handle(item.value, section_context) is not None:
@@ -3385,12 +3439,15 @@ def validate_section_obligations(
             if item.owner_kind is OwnerKind.BINDING and item.field == "channel":
                 if binding.kind != "curve" or binding.channel != item.value:
                     raise ValueError(f"Requested channel {item.value} was not satisfied.")
-            elif item.owner_kind is OwnerKind.BINDING and item.field == "color":
-                if binding.style is None or binding.style.color != item.value:
-                    raise ValueError(f"Requested binding color {item.value} was not satisfied.")
-            elif item.owner_kind in {OwnerKind.SECTION, OwnerKind.TRACK, OwnerKind.SOURCE}:
+            elif (
+                item.owner_kind is OwnerKind.BINDING and item.field == "color"
+            ) or item.owner_kind in {OwnerKind.SECTION, OwnerKind.TRACK, OwnerKind.SOURCE}:
                 _validate_sparse_binding_context(
-                    action, item, section_context=section_context, section_title=section_title
+                    action,
+                    item,
+                    section_context=section_context,
+                    section_title=section_title,
+                    obligations=obligations,
                 )
             else:
                 raise ValueError("Sparse binding cannot satisfy a non-binding obligation.")
@@ -3606,6 +3663,16 @@ def validate_section_obligations(
                 actual = str(actual).casefold()
             if item.field in {"scale_minimum", "scale_maximum"} and actual is not None:
                 actual = float(actual)
+            if item.owner_kind is OwnerKind.BINDING and item.field == "color":
+                expected_color = _resolve_obligation_binding_color(
+                    item,
+                    mnemonic=str(getattr(binding, "channel", "")),
+                    section_context=section_context,
+                    obligations=obligations,
+                )
+                if actual != expected_color:
+                    raise ValueError(f"Requested binding {item.field} was not satisfied.")
+                continue
             if actual != item.value:
                 raise ValueError(f"Requested binding {item.field} was not satisfied.")
         if item.owner_kind is OwnerKind.FILL:
@@ -4106,18 +4173,75 @@ def verify_document_obligations(
                         and getattr(operation, "track_id", None)
                     ):
                         binding_ops.append(operation)
-                if len(binding_ops) != 1:
-                    raise ValueError(
-                        "Ordinal track target is not bound by one grounded curve operation."
-                    )
-                selected_track_id = getattr(binding_ops[0], "track_id", None)
                 if ordinal_index < len(original_tracks):
                     expected_track_id = original_tracks[ordinal_index].get("id")
-                    if selected_track_id != expected_track_id:
+                    if len(binding_ops) == 1:
+                        selected_track_id = getattr(binding_ops[0], "track_id", None)
+                        if selected_track_id != expected_track_id:
+                            raise ValueError(
+                                "Grounded binding does not target the requested original track "
+                                "ordinal."
+                            )
+                    elif not binding_ops:
+                        before_track = original_tracks[ordinal_index]
+                        candidate_tracks = [
+                            track for track in tracks if track.get("id") == expected_track_id
+                        ]
+                        before_bindings = [
+                            binding
+                            for binding_index, binding in enumerate(
+                                before_track.get("bindings", ())
+                            )
+                            if binding.get("channel") == channel_fact.value
+                            and _binding_matches_compiled_slot(
+                                binding, binding_index, channel_fact.slot_key
+                            )
+                        ]
+                        candidate_bindings = (
+                            [
+                                binding
+                                for binding_index, binding in enumerate(
+                                    candidate_tracks[0].get("bindings", ())
+                                )
+                                if binding.get("channel") == channel_fact.value
+                                and _binding_matches_compiled_slot(
+                                    binding, binding_index, channel_fact.slot_key
+                                )
+                            ]
+                            if len(candidate_tracks) == 1
+                            else []
+                        )
+                        binding_id = (
+                            before_bindings[0].get("binding_id", before_bindings[0].get("id"))
+                            if len(before_bindings) == 1
+                            else None
+                        )
+                        binding_mutated = any(
+                            str(getattr(operation, "object_kind", "")).casefold().rsplit(".", 1)[-1]
+                            == "curve_binding"
+                            and getattr(operation, "object_id", None) == binding_id
+                            for operation in grounded_operations
+                        )
+                        if (
+                            len(before_bindings) != 1
+                            or len(candidate_bindings) != 1
+                            or before_bindings[0] != candidate_bindings[0]
+                            or binding_mutated
+                        ):
+                            raise ValueError(
+                                "Ordinal target lacks one unchanged, already-satisfied binding."
+                            )
+                        selected_track_id = expected_track_id
+                    else:
                         raise ValueError(
-                            "Grounded binding does not target the requested original track ordinal."
+                            "Ordinal track target has multiple grounded curve operations."
                         )
                 elif ordinal == "second" and len(original_tracks) == 1:
+                    if len(binding_ops) != 1:
+                        raise ValueError(
+                            "Ordinal track target is not bound by one grounded curve operation."
+                        )
+                    selected_track_id = getattr(binding_ops[0], "track_id", None)
                     if len(tracks) != 2 or tracks[1].get("id") != selected_track_id:
                         raise ValueError(
                             "The immediate second-track prerequisite was not preserved."
@@ -4262,9 +4386,24 @@ def verify_document_obligations(
                                 owner == "request"
                                 and (not grounded_binding_ids or binding_id in grounded_binding_ids)
                                 and (
-                                    item.field != "channel"
-                                    or item.requirement_id in semantic_requirement_ids
-                                    or binding.get("channel") == item.value
+                                    (
+                                        item.field == "channel"
+                                        and (
+                                            item.requirement_id in semantic_requirement_ids
+                                            or binding.get("channel") == item.value
+                                        )
+                                    )
+                                    or (
+                                        item.field == "color"
+                                        and any(
+                                            fact.owner_kind is OwnerKind.BINDING
+                                            and fact.field == "channel"
+                                            and fact.scope_key == item.scope_key
+                                            and fact.state is ObligationState.SET
+                                            and binding.get("channel") == fact.value
+                                            for fact in obligations
+                                        )
+                                    )
                                 )
                             )
                             or owner in track_identity
@@ -4284,7 +4423,21 @@ def verify_document_obligations(
                         raise ValueError("Post-lowering binding color target is unresolved.")
                     style = matches[0].get("style")
                     actual_color = style.get("color") if isinstance(style, dict) else None
-                    if actual_color != item.value:
+                    expected_color = str(item.value)
+                    if expected_color.casefold() == "standard green":
+                        from .worker_contracts import _resolve_scalar_binding_color
+
+                        try:
+                            expected_color = _resolve_scalar_binding_color(
+                                expected_color,
+                                mnemonic=str(matches[0].get("channel", "")),
+                                unit=None,
+                            )
+                        except ValueError as error:
+                            raise ValueError(
+                                "Post-lowering standard-green convention is unavailable."
+                            ) from error
+                    if actual_color != expected_color:
                         raise ValueError("Post-lowering binding color obligation failed.")
         if item.owner_kind is OwnerKind.BINDING and item.field in {
             "scale_kind",

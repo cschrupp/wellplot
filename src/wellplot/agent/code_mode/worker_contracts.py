@@ -966,6 +966,49 @@ def _scalar_binding_source(
     return source_handle, channel_kind
 
 
+def _resolve_scalar_binding_color(
+    requested_color: str,
+    *,
+    mnemonic: str,
+    unit: str | None,
+) -> str:
+    """Resolve the bounded standard-green phrase through approved GR defaults."""
+    if requested_color.strip().casefold() != "standard green":
+        return requested_color
+    defaults = inspect_curve_family_defaults(mnemonic=mnemonic, unit=unit)
+    style = defaults.get("defaults", {}).get("style", {})
+    color = style.get("color") if isinstance(style, dict) else None
+    if (
+        defaults.get("status") != "matched"
+        or defaults.get("family_id") != "gamma_ray"
+        or not isinstance(color, str)
+        or not color.strip()
+    ):
+        raise SectionWorkContractError(
+            "binding_color_convention_unavailable",
+            "The approved standard-green convention is unavailable for this inspected channel.",
+        )
+    return color
+
+
+def _inspected_scalar_unit(
+    mnemonic: str,
+    context: ResolvedSectionContext,
+    source_handle: str,
+) -> str | None:
+    """Return one exact inspected native unit for a selected physical channel."""
+    source = context.sources[_source_index(source_handle, context)]
+    matches = tuple(
+        channel for channel in source.channels if channel.mnemonic.casefold() == mnemonic.casefold()
+    )
+    if len(matches) != 1 or not matches[0].physical_identity:
+        raise SectionWorkContractError(
+            "binding_color_source_unverified",
+            "Color defaults require one inspected physical channel identity.",
+        )
+    return matches[0].unit
+
+
 def _scalar_binding_next_track_slot(
     task: SectionTask,
     context: ResolvedSectionContext,
@@ -1096,7 +1139,14 @@ def _is_exact_scalar_binding_replay(
         (str(item.value) for item in presentation_facts if item.field == "color"),
         None,
     )
-    expected_color = explicit_color or (style.get("color") if isinstance(style, dict) else None)
+    if explicit_color is not None:
+        expected_color = _resolve_scalar_binding_color(
+            explicit_color,
+            mnemonic=existing.channel,
+            unit=native_unit,
+        )
+    else:
+        expected_color = style.get("color") if isinstance(style, dict) else None
     expected_width = style.get("line_width") if isinstance(style, dict) else None
     expected_label = presentation.get("label")
     checks = {
@@ -1419,6 +1469,20 @@ def build_section_work_contract(
             )
             if not any(value is not None for value in scale.model_dump().values()):
                 scale = None
+            color = values.pop("color")
+            if color is not None and str(color).strip().casefold() == "standard green":
+                if selected_source_handle is None:
+                    raise SectionWorkContractError(
+                        "binding_color_source_unverified",
+                        "Color defaults require one selected inspected source.",
+                    )
+                color = _resolve_scalar_binding_color(
+                    str(color),
+                    mnemonic=str(channel),
+                    unit=_inspected_scalar_unit(
+                        str(channel), section_context, selected_source_handle
+                    ),
+                )
             work_bindings.append(
                 SectionWorkBinding(
                     handle=f"{handle}.binding.{index}",
@@ -1427,7 +1491,7 @@ def build_section_work_contract(
                     channel=channel,
                     label=values.pop("label"),
                     scale=scale,
-                    color=values.pop("color"),
+                    color=color,
                     line_width=values.pop("line_width"),
                     line_style=values.pop("line_style"),
                     alpha=values.pop("alpha"),
@@ -1465,6 +1529,14 @@ def build_section_work_contract(
             fact, track_handle, selected_source_handle = scalar_track_creation
             work_tracks.append(SectionWorkTrack(handle=track_handle, kind="normal"))
             explicit_color = _unique_value(list(task.obligations), "color")
+            if explicit_color is not None:
+                explicit_color = _resolve_scalar_binding_color(
+                    str(explicit_color),
+                    mnemonic=str(fact.value),
+                    unit=_inspected_scalar_unit(
+                        str(fact.value), section_context, selected_source_handle
+                    ),
+                )
             work_bindings.append(
                 SectionWorkBinding(
                     handle="request.binding.1",
@@ -1480,6 +1552,14 @@ def build_section_work_contract(
             fact, track_handle, _track_id, selected_source_handle, host_binding_id = scalar_binding
             target_handle = track_handle
             explicit_color = _unique_value(list(task.obligations), "color")
+            if explicit_color is not None:
+                explicit_color = _resolve_scalar_binding_color(
+                    str(explicit_color),
+                    mnemonic=str(fact.value),
+                    unit=_inspected_scalar_unit(
+                        str(fact.value), section_context, selected_source_handle
+                    ),
+                )
             work_bindings.append(
                 SectionWorkBinding(
                     handle=fact.slot_key or "request.binding.1",

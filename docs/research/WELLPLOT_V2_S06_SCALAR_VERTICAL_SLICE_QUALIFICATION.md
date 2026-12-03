@@ -855,3 +855,42 @@ S06 scalar transaction file passed as part of the broader selection. Ruff lint
 and formatting, targeted compilation, production-manifest attestation,
 single-engine reachability and `git diff --check` passed. No live inference or
 publication occurred. S06 remains open. DRIFT_CHECK: PASS.
+
+### Slice 3 targeted review corrective
+
+Corrected case-insensitive ordinal color extraction so capitalization variants
+retain explicit red and standard-green requirements. Standard green is resolved
+through the existing inspected physical-channel and GR catalog convention in
+admission, work-contract construction, and persisted-state verification; an
+unavailable convention fails closed.
+
+Ordinal postconditions now also accept an already-satisfied binding only when
+the inspected original ordinal track contains exactly one unchanged matching
+binding and no grounded operation mutates it. The independent specialist's
+`already_satisfied` finding is admitted only after the existing scalar-slot
+resolver confirms the exact inspected source, physical channel, host binding
+identity, and track, and the complete compiled request obligations pass. The
+result is an empty section-local intent through the canonical merge/apply path,
+not a second execution route. A false already-satisfied finding remains
+rejected before private execution. Repeated first-track green, second-track
+green, and first-track red requests complete without duplicate bindings or
+document changes.
+
+Corrected the negative fixtures so `ordinal_incompatible_first` starts with an
+annotation track and `plot_ambiguous` starts with two eligible tracks. Both
+now reach their expected host diagnostics before specialist generation and
+leave the original document unchanged. The wrong-destination case now actually
+requests the second track while proposing the first.
+
+The scoped selection was:
+`PYTHONPATH=.:src .venv/bin/pytest -q tests/test_s06_scalar_vertical_slice.py tests/test_d5_5j_obligations.py tests/test_host_02_scalar_binding.py tests/test_s06_host_safeguards.py tests/test_a10_r3_scalar_intents.py tests/test_authoring_defaults.py tests/test_authoring_reconciler.py`.
+It produced 267 passes and four transient `enrichment.source_inspection_busy`
+failures; each of those four exact cases passed on immediate serial rerun. The
+focused ordinal/repetition/negative selection passed 23 tests, and the exact
+binding replay case passed separately after its fixture was aligned with its
+physical GR objective. Ruff lint/format, Python compilation, manifest
+attestation, 98-component single-engine reachability, and `git diff --check`
+passed. Manifest SHA-256:
+`0f4ad265f159be7bc6fd3ed1fe0e1a2499de481609721a757167318a754288dc`.
+No live inference, C2 activation, routing, dependency, or production-promotion
+change occurred. S06 remains open. DRIFT_CHECK: PASS.
