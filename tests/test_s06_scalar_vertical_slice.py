@@ -366,6 +366,15 @@ def _operation_plan(
                 "ResponseAgentObservation",
             ],
         ),
+        (
+            "ordinal_four_turn_sequence",
+            [
+                "PlannerWirePlan",
+                "SectionSpecialistObservation",
+                "ResponseAgentObservation",
+            ]
+            * 4,
+        ),
         ("ordinal_wrong_destination", ["PlannerWirePlan", "SectionSpecialistObservation"]),
         ("ordinal_false_already_satisfied", ["PlannerWirePlan", "SectionSpecialistObservation"]),
         ("ordinal_extra_style", ["PlannerWirePlan", "SectionSpecialistObservation"]),
@@ -458,6 +467,7 @@ def test_direct_factory_scalar_composition_over_mock_http(
         "ordinal_first_repeat",
         "ordinal_second_repeat",
         "ordinal_red_repeat",
+        "ordinal_four_turn_sequence",
         "ordinal_wrong_destination",
         "ordinal_false_already_satisfied",
         "ordinal_extra_style",
@@ -487,6 +497,27 @@ def test_direct_factory_scalar_composition_over_mock_http(
         responses = [wire, None, {"response": "Added the requested GR curve."}]
         if scenario in {"ordinal_first_repeat", "ordinal_second_repeat", "ordinal_red_repeat"}:
             responses.extend([copy.deepcopy(wire), None, {"response": "The request is satisfied."}])
+    sequence_requests = (
+        (
+            "On the first track add the GR curve in standard green.",
+            "On the first track add the GR curve in standard green.",
+            "On the second track add the GR curve in red.",
+            "On the second track add the GR curve in red.",
+        )
+        if scenario == "ordinal_four_turn_sequence"
+        else ()
+    )
+    if sequence_requests:
+        responses = []
+        for index, request_text in enumerate(sequence_requests):
+            ordinal = "second" if index >= 2 else "first"
+            wire = _planner_response(section_hint=None, source_hint="", target=ordinal)
+            wire["section_tasks"][0]["goal"] = request_text
+            wire["section_tasks"][0]["source_hints"] = []
+            wire["section_tasks"][0]["scalar_intent"]["action"] = "plot_curve"
+            responses.extend(
+                [wire, None, {"response": "The requested physical GR objective is verified."}]
+            )
     if scenario == "ordinal_incompatible_first":
         fixture["request"] = "On the first track add the GR curve in standard green."
         wire = _planner_response(section_hint=None, source_hint="", target="first")
@@ -642,6 +673,8 @@ def test_direct_factory_scalar_composition_over_mock_http(
     requests: list[str] = []
     request_bodies: list[dict[str, Any]] = []
     clients: list[AsyncOpenAI] = []
+    sequence_results: list[AuthoringResult] = []
+    sequence_states: list[bytes] = []
 
     def http_response(request: httpx.Request) -> httpx.Response:
         payload = json.loads(request.content)
@@ -663,6 +696,7 @@ def test_direct_factory_scalar_composition_over_mock_http(
             responses.pop(0)
             decision_context = json.loads(payload["messages"][-1]["content"])
             handles = decision_context["request_local_handles"]
+            specialist_calls = requests.count("SectionSpecialistObservation")
             repeat_finding = (
                 scenario
                 in {
@@ -670,8 +704,8 @@ def test_direct_factory_scalar_composition_over_mock_http(
                     "ordinal_second_repeat",
                     "ordinal_red_repeat",
                 }
-                and requests.count("SectionSpecialistObservation") == 2
-            )
+                and specialist_calls == 2
+            ) or (scenario == "ordinal_four_turn_sequence" and specialist_calls in {2, 4})
             false_finding = scenario == "ordinal_false_already_satisfied"
             if repeat_finding or false_finding:
                 reply = {
@@ -680,6 +714,27 @@ def test_direct_factory_scalar_composition_over_mock_http(
                         "explanation": "The inspected binding already meets the request.",
                     },
                     "rationale": "The exact requested binding is present in the assigned track.",
+                }
+            elif scenario == "ordinal_four_turn_sequence" and specialist_calls == 3:
+                track_handle = handles["new_tracks"][0]
+                binding_handle = handles["bindings"][0]
+                reply = {
+                    "decision": {
+                        "action": "add_track",
+                        "track": {
+                            "semantic_id": track_handle,
+                            "kind": "normal",
+                            "title": "Gamma Ray",
+                            "bindings": [
+                                {
+                                    "semantic_id": binding_handle,
+                                    "channel": "GR",
+                                    "style": {"color": "red"},
+                                }
+                            ],
+                        },
+                    },
+                    "rationale": "Create only the authorized second-track binding.",
                 }
             elif scenario in ordinal_scenarios:
                 if handles.get("new_tracks"):
@@ -813,6 +868,20 @@ def test_direct_factory_scalar_composition_over_mock_http(
                 request_options=S06_REQUEST_OPTIONS,
             )
         try:
+            if sequence_requests:
+                for request_text in sequence_requests:
+                    sequence_results.append(
+                        await adapter.revise(
+                            feedback=request_text,
+                            logfile_path=logfile_path,
+                            response_agent=True,
+                        )
+                    )
+                    sequence_states.append(logfile_path.read_bytes())
+                result = sequence_results[0]
+                repeat_result = sequence_results[-1]
+                after_first_turn = sequence_states[0]
+                return result, repeat_result, after_first_turn
             result = await adapter.revise(
                 feedback=fixture["request"], logfile_path=logfile_path, response_agent=True
             )
@@ -846,6 +915,7 @@ def test_direct_factory_scalar_composition_over_mock_http(
                 "ordinal_second_existing",
                 "ordinal_second_create",
                 "ordinal_second_repeat",
+                "ordinal_four_turn_sequence",
             }:
                 starting_mapping["document"]["bindings"]["channels"] = [
                     {
@@ -916,7 +986,29 @@ def test_direct_factory_scalar_composition_over_mock_http(
                 result, repeat_result, after_first_turn = asyncio.run(run(logfile_path))
         else:
             result, repeat_result, after_first_turn = asyncio.run(run(logfile_path))
-        if repeat_result is None:
+        if scenario == "ordinal_four_turn_sequence":
+            if requests != schemas:
+                pytest.fail(
+                    json.dumps(
+                        {
+                            "requests": requests,
+                            "results": [
+                                {
+                                    "success": item.report_facts.get("success"),
+                                    "diagnostics": item.report_facts.get("compilation", {}).get(
+                                        "diagnostics"
+                                    ),
+                                    "response_agent_status": item.response_agent_status,
+                                    "stages": item.report_facts.get("host_stage_evidence"),
+                                }
+                                for item in sequence_results
+                            ],
+                        },
+                        indent=2,
+                        default=str,
+                    )
+                )
+        elif repeat_result is None:
             assert requests == schemas, {
                 "actual_schemas": requests,
                 "expected_schemas": schemas,
@@ -941,7 +1033,7 @@ def test_direct_factory_scalar_composition_over_mock_http(
             body["chat_template_kwargs"] == {"enable_thinking": False} for body in request_bodies
         )
         assert clients[0].max_retries == 0
-        if repeat_result is not None:
+        if repeat_result is not None and scenario != "ordinal_four_turn_sequence":
             assert repeat_result.report_facts["success"] is True, {
                 "apply_status": repeat_result.report_facts.get("apply_status"),
                 "changed": repeat_result.report_facts.get("changed"),
@@ -966,6 +1058,73 @@ def test_direct_factory_scalar_composition_over_mock_http(
                     ]
                 )
                 == 1
+            )
+        if scenario == "ordinal_four_turn_sequence":
+            assert requests == schemas
+            assert len(sequence_results) == 4
+            assert all(item.report_facts["success"] for item in sequence_results)
+            assert all(item.response_agent_status == "succeeded" for item in sequence_results)
+            assert sequence_states[0] == sequence_states[1]
+            assert sequence_states[2] == sequence_states[3]
+            assert sequence_states[1] != original
+            assert sequence_states[2] != sequence_states[1]
+            assert all(
+                not item.operation_outcomes for item in (sequence_results[1], sequence_results[3])
+            )
+
+            final_document = _saved_document(logfile_path)
+            final_tracks = final_document.sections[0].tracks
+            assert len(final_tracks) == 2
+            assert final_tracks[0].title == "Main"
+            (preserved_cali,) = [
+                item for item in final_tracks[0].bindings if item.channel == "CALI"
+            ]
+            assert preserved_cali.binding_id == "existing-cali"
+            assert preserved_cali.label == "Preserved caliper"
+            first_gr = [item for item in final_tracks[0].bindings if item.channel == "GR"]
+            second_gr = [item for item in final_tracks[1].bindings if item.channel == "GR"]
+            assert len(first_gr) == len(second_gr) == 1
+            assert first_gr[0].style.color == "#008000"
+            assert second_gr[0].style.color == "red"
+            assert all(
+                item.report_facts["publication_readback"]["matches_candidate"]
+                for item in sequence_results
+            )
+            assert all(
+                item.report_facts["host_stage_evidence"]["render"] == "PASS"
+                for item in sequence_results
+            )
+
+            expected_colors = ("#008000", "#008000", "red", "red")
+            for turn, expected_color in enumerate(expected_colors):
+                specialist_payload = json.loads(
+                    request_bodies[turn * 3 + 1]["messages"][-1]["content"]
+                )
+                resolved = specialist_payload["assigned_objective"]["resolved_binding_constraints"]
+                assert len(resolved) == 1
+                assert resolved[0]["channel"] == "GR"
+                assert resolved[0]["color"] == expected_color
+                assert (
+                    resolved[0]["binding_handle"]
+                    in specialist_payload["request_local_handles"]["bindings"]
+                )
+
+            fourth_specialist = json.loads(request_bodies[10]["messages"][-1]["content"])
+            existing_gr = [
+                curve
+                for curve in fourth_specialist["document_facts"]["section"]["curves"]
+                if curve["channel"] == "GR"
+            ]
+            tracks_by_handle = {
+                item["handle"]: item
+                for item in fourth_specialist["document_facts"]["section"]["tracks"]
+            }
+            assert len(existing_gr) == 2
+            assert {curve["track_handle"] for curve in existing_gr} == set(tracks_by_handle)
+            assert {curve["style_color"] for curve in existing_gr} == {"#008000", "red"}
+            assert all(
+                curve["physical_identity"] == {"format": "LAS", "curve_index": 7}
+                for curve in existing_gr
             )
         if scenario == "track_captured_selectors":
             assert (
@@ -1080,7 +1239,7 @@ def test_direct_factory_scalar_composition_over_mock_http(
             assert [binding["channel"] for binding in main_track["bindings"]] == ["GR"]
             assert result.report_facts["publication_readback"]["matches_candidate"]
             assert result.report_facts["host_stage_evidence"]["render"] == "PASS"
-        if scenario in ordinal_fixture_scenarios:
+        if scenario in ordinal_fixture_scenarios and scenario != "ordinal_four_turn_sequence":
             if scenario in {
                 "ordinal_wrong_destination",
                 "ordinal_extra_style",

@@ -1055,10 +1055,28 @@ def _independent_section_decision_payload(
     existing_curves = [
         {
             "handle": f"curve-{index}",
+            "track_handle": next(
+                (
+                    track.handle
+                    for track in context.existing_tracks
+                    if track.track_id == curve.track_id
+                ),
+                None,
+            ),
             "track_title": curve.track_title,
             "track_kind": curve.track_kind,
             "channel": curve.channel,
             "label": curve.label,
+            "scale_kind": curve.scale_kind,
+            "scale_minimum": curve.scale_minimum,
+            "scale_maximum": curve.scale_maximum,
+            "reverse": curve.reverse,
+            "source_handle": curve.source_handle,
+            "physical_identity": curve.physical_identity,
+            "style_color": curve.style_color,
+            "style_line_style": curve.style_line_style,
+            "style_line_width": curve.style_line_width,
+            "style_alpha": curve.style_alpha,
         }
         for index, curve in enumerate(context.existing_curves, start=1)
     ]
@@ -1114,6 +1132,22 @@ def _independent_section_decision_payload(
                 for item in task.obligations
             ],
             "source_hints": task.source_hints,
+            "resolved_binding_constraints": [
+                {
+                    "binding_handle": binding.handle,
+                    "track_handle": binding.track_handle,
+                    "channel": binding.channel,
+                    "label": binding.label,
+                    "scale": (
+                        None if binding.scale is None else binding.scale.model_dump(mode="json")
+                    ),
+                    "color": binding.color,
+                    "line_width": binding.line_width,
+                    "line_style": binding.line_style,
+                    "alpha": binding.alpha,
+                }
+                for binding in work_contract.required_bindings
+            ],
         },
         "request_constraints": task.constraints,
         "document_facts": {

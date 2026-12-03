@@ -894,3 +894,32 @@ passed. Manifest SHA-256:
 `0f4ad265f159be7bc6fd3ed1fe0e1a2499de481609721a757167318a754288dc`.
 No live inference, C2 activation, routing, dependency, or production-promotion
 change occurred. S06 remains open. DRIFT_CHECK: PASS.
+
+### Integrated ordinal presentation preflight
+
+SOL's bounded provider-free acceptance of Slice 3 is recorded at
+`d95e3585f0e1c9bb73ced9f995f598645ef0b1ee`; its three review findings are
+closed within the qualified scope. The independent specialist payload now
+projects the existing `SectionWorkContract`'s resolved binding presentation
+constraints and inspected existing-curve presentation, source, physical
+identity, and owning-track facts. No defaults resolver or model round was
+added.
+
+The four-turn canonical mock-HTTP sequence passed in order: add first-track GR
+in standard green; repeat unchanged; add second-track GR in red; repeat
+unchanged. The final state has exactly two normal tracks, retains the original
+CALI binding, and contains one green GR on the first track and one red GR on
+the second, both tied to LAS curve index 7. The second and fourth turns are
+verified no-ops with byte-identical saved state. The fourth specialist input
+distinguishes both same-channel bindings by track and carries their inspected
+physical identity. Candidate/readback, rendering, and response-agent stages
+pass for all four turns.
+
+Provider-free qualification: the ordinal integration selection passed 23
+tests; obligation and host-safeguard suites passed 107 tests. Scoped Ruff,
+formatting, compile, manifest attestation, single-engine reachability, and
+`git diff --check` passed. The first reachability invocation used system Python
+and failed because that interpreter lacks `jsonschema`; the canonical `.venv`
+rerun passed. No live inference or campaign authority was consumed. This is
+integration preflight evidence only, not live scientific acceptance. S06
+remains open. DRIFT_CHECK: PASS.

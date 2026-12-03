@@ -4363,8 +4363,17 @@ def verify_document_obligations(
         if item.owner_kind is OwnerKind.BINDING and item.field in {"channel", "color"}:
             matches = []
             owner = item.owner_ref.casefold()
+            ordinal_track_id = None
+            if item.field == "color" and owner == "request" and not grounded_binding_ids:
+                ordinal_track_id = _ordinal_request_target_track_id(
+                    obligations,
+                    item,
+                    before=before,
+                )
             for section in scoped_sections:
                 for track in section.get("tracks", ()):
+                    if ordinal_track_id is not None and track.get("id") != ordinal_track_id:
+                        continue
                     track_identity = {
                         str(track.get("id", "")).casefold(),
                         str(track.get("title", "")).casefold(),
@@ -4743,6 +4752,42 @@ def _binding_matches_compiled_slot(
     if match is None:
         return False
     return binding_index == int(match.group(1)) - 1
+
+
+def _ordinal_request_target_track_id(
+    obligations: Sequence[RequestObligation],
+    binding_obligation: RequestObligation,
+    *,
+    before: object | None,
+) -> str | None:
+    """Resolve an ordinal color target against the immutable original track order."""
+    targets = [
+        item
+        for item in obligations
+        if item.owner_kind is OwnerKind.TRACK
+        and item.field == "target"
+        and item.scope_key == binding_obligation.scope_key
+        and item.state is ObligationState.SET
+        and str(item.value).strip().casefold() in {"first", "second"}
+    ]
+    if not targets:
+        return None
+    if len(targets) != 1 or before is None:
+        raise ValueError("Ordinal color target is not uniquely bound to original state.")
+    target = targets[0]
+    before_dump = before.model_dump(mode="json")
+    before_sections = before_dump.get("sections", ())
+    matched_sections = _document_sections_for_obligation(before_sections, target)
+    if len(matched_sections) != 1:
+        raise ValueError("Ordinal color target scope is not unique in original state.")
+    index = 0 if str(target.value).strip().casefold() == "first" else 1
+    original_tracks = matched_sections[0].get("tracks", ())
+    if index >= len(original_tracks):
+        raise ValueError("Ordinal color target does not exist in original state.")
+    track_id = original_tracks[index].get("id")
+    if not isinstance(track_id, str) or not track_id:
+        raise ValueError("Ordinal color target has no canonical original track identity.")
+    return track_id
 
 
 __all__ = [
