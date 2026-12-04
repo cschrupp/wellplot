@@ -923,3 +923,15 @@ and failed because that interpreter lacks `jsonschema`; the canonical `.venv`
 rerun passed. No live inference or campaign authority was consumed. This is
 integration preflight evidence only, not live scientific acceptance. S06
 remains open. DRIFT_CHECK: PASS.
+
+### Integrated preflight independent acceptance
+
+SOL independently accepted provider-free integrated preflight candidate
+`346054d4500338482f6890b5f644bcd25175226c`. This accepts the four-turn mock
+qualification and the scoped presentation/ordinal context corrections; it does
+not constitute live execution evidence. Human Authority has made live
+execution conditional on explicit authorization. The model being available is
+runtime status, not campaign authorization. No readiness request or generation
+has been made under this disposition. The four-turn disposable live campaign
+remains pending explicit authority and the applicable live-safety gate. S06
+remains open. DRIFT_CHECK: PASS.
