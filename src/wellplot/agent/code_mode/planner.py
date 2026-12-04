@@ -1151,7 +1151,11 @@ def _canonical_scalar_task(
         channel=channel,
         track_creation=is_track_add,
         target=channels[0].owner_ref if is_track_add else (targets[0] if targets else None),
-        presentation=tuple((item.field, item.value) for item in binding_presentation),
+        presentation=tuple(
+            (item.field, item.value)
+            for item in facts
+            if item.owner_kind == OwnerKind.BINDING and item.field == "color"
+        ),
         scale_facts=scale_facts,
     )
 

@@ -966,3 +966,13 @@ and frozen request-body tests). The final serial selection passed all six
 cases, including both persistence-race variants, the four-turn trace and
 no-inference failure checks. Ruff, compilation, manifest attestation,
 98-component single-engine reachability and diff checks passed.
+
+### Final planner projection parity corrective (provider-free)
+
+Restored projection of compiled binding color into model-driven scalar
+operations without changing the unsupported-field guard. The parity regression
+compares complete canonical operations and attached obligations and references
+for both red and standard green. The four-turn mock sequence still uses eight
+HTTP attempts (four specialist, four response agent), with zero planner
+generations. The nine documented baseline failures and sealed live evidence
+remain unchanged. No live inference. DRIFT_CHECK: PASS.

@@ -1523,6 +1523,41 @@ def _schema_sha256(model: type[BaseModel]) -> str:
     return hashlib.sha256(payload).hexdigest()
 
 
+@pytest.mark.parametrize("color", ["red", "standard green"])
+def test_ordinal_projection_matches_model_driven_authority(color: str) -> None:
+    """Both planning origins carry the same compiled color and attached facts."""
+    request = f"On the first track add the GR curve in {color}."
+    wire = _planner_response(section_hint=None, source_hint="", target="first")
+    wire["section_tasks"][0]["source_hints"] = []
+    host_adapter, host_backend = _adapter([])
+    model_adapter, model_backend = _adapter([wire])
+    compiled = compile_request_contract(request)
+    assert compiled.ordinal_scalar_production
+
+    kwargs = {"request": request, "mode": "revise", "timeout_seconds": 30}
+    host_plan = asyncio.run(host_adapter.session.compiler.dependencies.planner.plan(**kwargs))
+    with patch(
+        "wellplot.agent.code_mode.planner.compile_request_contract",
+        return_value=compiled.model_copy(update={"ordinal_scalar_production": False}),
+    ):
+        model_plan = asyncio.run(model_adapter.session.compiler.dependencies.planner.plan(**kwargs))
+
+    (host_task,) = host_plan.section_tasks
+    (model_task,) = model_plan.section_tasks
+    assert host_task.operations == model_task.operations
+    assert [
+        (field.field, field.state, field.value) for field in host_task.operations[0].field_values
+    ] == [
+        ("channel", "SET", "GR"),
+        ("color", "SET", color),
+    ]
+    assert host_task.obligations == model_task.obligations
+    assert host_task.requirement_refs == model_task.requirement_refs
+    assert len(host_task.obligations) == 3
+    assert not host_backend.calls
+    assert len(model_backend.calls) == 1
+
+
 def test_ordinal_projection_validation_failure_does_not_generate() -> None:
     """A rejected host plan must not enter the model path."""
     from wellplot.agent.code_mode.planner import PlannerHostRejection
