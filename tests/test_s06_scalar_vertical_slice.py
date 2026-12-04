@@ -23,6 +23,7 @@ from tests._mcp_fixtures import REPO_ROOT, create_mcp_fixture_paths
 from wellplot.agent.code_mode.canonical_workers import SectionSpecialistObservation
 from wellplot.agent.code_mode.facade import CodeModeCompileResult
 from wellplot.agent.code_mode.obligations import (
+    RequestCompilationResult,
     RequestCompilationStatus,
     ValidationIssue,
     ValidationIssueSet,
@@ -75,6 +76,7 @@ def test_bounded_ordinal_scalar_requests_compile_without_extra_work(request_text
     result = compile_request_contract(request_text)
 
     assert result.status is RequestCompilationStatus.EXTRACTION_COMPLETE
+    assert result.ordinal_scalar_production
     normalized = request_text.casefold()
     assert [
         (item.owner_kind.value, item.field, item.value) for item in result.requirements.requirements
@@ -369,7 +371,6 @@ def _operation_plan(
         (
             "ordinal_four_turn_sequence",
             [
-                "PlannerWirePlan",
                 "SectionSpecialistObservation",
                 "ResponseAgentObservation",
             ]
@@ -381,7 +382,7 @@ def _operation_plan(
         ("ordinal_wrong_color", ["PlannerWirePlan", "SectionSpecialistObservation"]),
         (
             "ordinal_incompatible_first",
-            ["PlannerWirePlan"],
+            [],
         ),
         ("plot_ambiguous", ["PlannerWirePlan"]),
         ("track_wrong_action", ["PlannerWirePlan", "SectionSpecialistObservation"]),
@@ -508,16 +509,9 @@ def test_direct_factory_scalar_composition_over_mock_http(
         else ()
     )
     if sequence_requests:
-        responses = []
-        for index, request_text in enumerate(sequence_requests):
-            ordinal = "second" if index >= 2 else "first"
-            wire = _planner_response(section_hint=None, source_hint="", target=ordinal)
-            wire["section_tasks"][0]["goal"] = request_text
-            wire["section_tasks"][0]["source_hints"] = []
-            wire["section_tasks"][0]["scalar_intent"]["action"] = "plot_curve"
-            responses.extend(
-                [wire, None, {"response": "The requested physical GR objective is verified."}]
-            )
+        responses = [None, {"response": "The requested physical GR objective is verified."}] * len(
+            sequence_requests
+        )
     if scenario == "ordinal_incompatible_first":
         fixture["request"] = "On the first track add the GR curve in standard green."
         wire = _planner_response(section_hint=None, source_hint="", target="first")
@@ -675,6 +669,7 @@ def test_direct_factory_scalar_composition_over_mock_http(
     clients: list[AsyncOpenAI] = []
     sequence_results: list[AuthoringResult] = []
     sequence_states: list[bytes] = []
+    planner_events: list[dict[str, object]] = []
 
     def http_response(request: httpx.Request) -> httpx.Response:
         payload = json.loads(request.content)
@@ -869,6 +864,10 @@ def test_direct_factory_scalar_composition_over_mock_http(
             )
         try:
             if sequence_requests:
+                planner = adapter.session.compiler.dependencies.planner
+                object.__setattr__(
+                    planner, "trace_callback", lambda event: planner_events.append(dict(event))
+                )
                 for request_text in sequence_requests:
                     sequence_results.append(
                         await adapter.revise(
@@ -985,7 +984,20 @@ def test_direct_factory_scalar_composition_over_mock_http(
             with patch.object(worker, "_collect_validation_issues", inject_transient_issue):
                 result, repeat_result, after_first_turn = asyncio.run(run(logfile_path))
         else:
-            result, repeat_result, after_first_turn = asyncio.run(run(logfile_path))
+            if scenario in ordinal_scenarios and not sequence_requests:
+                # Preserve the historical model-driven ordinal regressions.
+                def compile_for_model(request: str) -> RequestCompilationResult:
+                    return compile_request_contract(request).model_copy(
+                        update={"ordinal_scalar_production": False}
+                    )
+
+                with patch(
+                    "wellplot.agent.code_mode.planner.compile_request_contract",
+                    side_effect=compile_for_model,
+                ):
+                    result, repeat_result, after_first_turn = asyncio.run(run(logfile_path))
+            else:
+                result, repeat_result, after_first_turn = asyncio.run(run(logfile_path))
         if scenario == "ordinal_four_turn_sequence":
             if requests != schemas:
                 pytest.fail(
@@ -1061,6 +1073,13 @@ def test_direct_factory_scalar_composition_over_mock_http(
             )
         if scenario == "ordinal_four_turn_sequence":
             assert requests == schemas
+            assert [event["event"] for event in planner_events].count(
+                "HOST_SCALAR_PROJECTION_PASS"
+            ) == 4
+            assert not any(
+                str(event["event"]).startswith(("PLANNER_GENERATION_", "WIRE_TO_CANONICAL_"))
+                for event in planner_events
+            )
             assert len(sequence_results) == 4
             assert all(item.report_facts["success"] for item in sequence_results)
             assert all(item.response_agent_status == "succeeded" for item in sequence_results)
@@ -1086,6 +1105,9 @@ def test_direct_factory_scalar_composition_over_mock_http(
             assert len(first_gr) == len(second_gr) == 1
             assert first_gr[0].style.color == "#008000"
             assert second_gr[0].style.color == "red"
+            assert first_gr[0].scale == second_gr[0].scale
+            assert first_gr[0].scale is not None
+            assert (first_gr[0].scale.minimum, first_gr[0].scale.maximum) == (0.0, 150.0)
             assert all(
                 item.report_facts["publication_readback"]["matches_candidate"]
                 for item in sequence_results
@@ -1097,9 +1119,7 @@ def test_direct_factory_scalar_composition_over_mock_http(
 
             expected_colors = ("#008000", "#008000", "red", "red")
             for turn, expected_color in enumerate(expected_colors):
-                specialist_payload = json.loads(
-                    request_bodies[turn * 3 + 1]["messages"][-1]["content"]
-                )
+                specialist_payload = json.loads(request_bodies[turn * 2]["messages"][-1]["content"])
                 resolved = specialist_payload["assigned_objective"]["resolved_binding_constraints"]
                 assert len(resolved) == 1
                 assert resolved[0]["channel"] == "GR"
@@ -1109,7 +1129,7 @@ def test_direct_factory_scalar_composition_over_mock_http(
                     in specialist_payload["request_local_handles"]["bindings"]
                 )
 
-            fourth_specialist = json.loads(request_bodies[10]["messages"][-1]["content"])
+            fourth_specialist = json.loads(request_bodies[6]["messages"][-1]["content"])
             existing_gr = [
                 curve
                 for curve in fourth_specialist["document_facts"]["section"]["curves"]
@@ -1349,6 +1369,8 @@ def test_direct_factory_scalar_composition_over_mock_http(
             assert requests == (
                 ["PlannerWirePlan", "SectionSpecialistObservation"]
                 if scenario == "ordinal_false_already_satisfied"
+                else []
+                if scenario == "ordinal_incompatible_first"
                 else ["PlannerWirePlan"]
             )
             assert result.response_agent_status == "not_run"
@@ -1499,6 +1521,48 @@ def _schema_sha256(model: type[BaseModel]) -> str:
         separators=(",", ":"),
     ).encode("utf-8")
     return hashlib.sha256(payload).hexdigest()
+
+
+def test_ordinal_projection_validation_failure_does_not_generate() -> None:
+    """A rejected host plan must not enter the model path."""
+    from wellplot.agent.code_mode.planner import PlannerHostRejection
+
+    adapter, backend = _adapter([])
+    planner = adapter.session.compiler.dependencies.planner
+    with (
+        patch(
+            "wellplot.agent.code_mode.planner.validate_semantic_plan",
+            side_effect=PlannerHostRejection("test_rejection", "Injected host rejection."),
+        ),
+        pytest.raises(PlannerHostRejection, match="Injected host rejection"),
+    ):
+        asyncio.run(
+            planner.plan(
+                request="On the first track add the GR curve in standard green.",
+                mode="revise",
+                timeout_seconds=30,
+            )
+        )
+    assert not backend.calls
+
+
+def test_ordinal_projection_missing_channel_does_not_generate() -> None:
+    """Keep physical-channel admission downstream of deterministic planning."""
+    with tempfile.TemporaryDirectory(dir=REPO_ROOT / "workspace") as directory:
+        logfile = _write_starting_document(Path(directory))
+        before = logfile.read_bytes()
+        adapter, backend = _adapter([])
+        result = asyncio.run(
+            adapter.revise(
+                feedback="On the first track add the ZZABSENT curve in red.",
+                logfile_path=logfile,
+                response_agent=True,
+            )
+        )
+        assert result.report_facts["success"] is False
+        assert result.report_facts["host_stage_evidence"]["private_execution"] == "NOT_REACHED"
+        assert not backend.calls
+        assert logfile.read_bytes() == before
 
 
 def test_s06_scalar_turn_uses_canonical_planner_worker_transaction_and_response_agent() -> None:

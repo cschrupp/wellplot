@@ -1144,16 +1144,40 @@ def _canonical_scalar_task(
     if binding_presentation:
         raise reject()
 
+    return _scalar_task_fields(
+        index=index,
+        section_hint=scope.selector_text,
+        source_labels=source_labels,
+        channel=channel,
+        track_creation=is_track_add,
+        target=channels[0].owner_ref if is_track_add else (targets[0] if targets else None),
+        presentation=tuple((item.field, item.value) for item in binding_presentation),
+        scale_facts=scale_facts,
+    )
+
+
+def _scalar_task_fields(
+    *,
+    index: int,
+    section_hint: str | None,
+    source_labels: tuple[str, ...],
+    channel: str,
+    track_creation: bool,
+    target: str | None,
+    presentation: tuple[tuple[str, object], ...],
+    scale_facts: Mapping[str, object],
+) -> dict[str, object]:
+    """Construct host-owned scalar bookkeeping for either planner origin."""
     # The existing work contract grounds the track and checks the complete
     # operation against independently compiled obligations and the snapshot.
     scope_ref = f"host-section-{index}"
     return {
         "scope_ref": scope_ref,
-        "existing_section_hint": scope.selector_text,
+        "existing_section_hint": section_hint,
         "source_hints": source_labels,
         "capability_ids": (
             ("section.log_plot", "track.normal", "binding.curve")
-            if is_track_add
+            if track_creation
             else ("section.log_plot",)
         ),
         "operations": (
@@ -1161,17 +1185,14 @@ def _canonical_scalar_task(
                 local_ref=f"{scope_ref}.operation",
                 scope_ref=scope_ref,
                 verb="CREATE",
-                object_kind="track" if is_track_add else "binding",
+                object_kind="track" if track_creation else "binding",
                 semantic_ref=f"{scope_ref}.object",
-                target_clue=channels[0].owner_ref
-                if is_track_add
-                else (targets[0] if targets else None),
+                target_clue=target,
                 field_values=(
                     SemanticFieldValue(field="channel", state="SET", value=channel),
                     *(
-                        SemanticFieldValue(field="color", state="SET", value=item.value)
-                        for item in facts
-                        if item.owner_kind == OwnerKind.BINDING and item.field == "color"
+                        SemanticFieldValue(field=field, state="SET", value=value)
+                        for field, value in presentation
                     ),
                     *(
                         SemanticFieldValue(field=f"track_scale_{key}", state="SET", value=value)
@@ -1181,6 +1202,63 @@ def _canonical_scalar_task(
             ),
         ),
     }
+
+
+def _project_ordinal_scalar(request: str, compilation: RequestCompilationResult) -> SemanticPlan:
+    """Project only the complete ordinal scalar production, without a wire DTO."""
+    requirements = compilation.requirements
+    scopes = requirements.scopes.scopes
+    facts = requirements.requirements
+    fields = {(fact.owner_kind, fact.field): fact for fact in facts}
+    target = fields.get((OwnerKind.TRACK, "target"))
+    channel = fields.get((OwnerKind.BINDING, "channel"))
+    color = fields.get((OwnerKind.BINDING, "color"))
+    if (
+        compilation.status is not RequestCompilationStatus.EXTRACTION_COMPLETE
+        or compilation.diagnostic_codes
+        or requirements.dependencies
+        or requirements.shared_scope_rules
+        or len(scopes) != 1
+        or scopes[0].kind != "EXISTING_SECTION"
+        or scopes[0].origin != "HOST_CONTEXT"
+        or scopes[0].selector_text is not None
+        or len(facts) != 2 + (color is not None)
+        or len(fields) != len(facts)
+        or any(fact.state is not ObligationState.SET for fact in facts)
+        or target is None
+        or target.value not in ("first", "second")
+        or target.owner_ref != target.value
+        or channel is None
+        or channel.owner_ref != "request"
+        or not isinstance(channel.value, str)
+        or not re.fullmatch(r"[A-Z][A-Z0-9_]{1,11}", channel.value)
+        or (
+            color is not None
+            and (
+                color.owner_ref != channel.owner_ref or color.value not in ("red", "standard green")
+            )
+        )
+    ):
+        raise PlannerHostRejection(
+            "scalar_intent_not_authorized", "Compiled ordinal scalar projection is not complete."
+        )
+    task = _scalar_task_fields(
+        index=1,
+        section_hint=None,
+        source_labels=(),
+        channel=channel.value,
+        track_creation=False,
+        target=target.value,
+        presentation=() if color is None else (("color", color.value),),
+        scale_facts={},
+    )
+    return SemanticPlan.model_validate(
+        {
+            "version": "wellplot.semantic-plan.v2",
+            "summary": request,
+            "section_tasks": [{"goal": request, **task}],
+        }
+    )
 
 
 def _missing_section_hint_error(input_value: object) -> ValidationError:
@@ -1386,6 +1464,119 @@ class SemanticPlanner:
                 "Compound request execution is not authorized.",
             )
 
+        def admit_scalar(plan: SemanticPlan, intent: _PlannerScalarIntent | None) -> SemanticPlan:
+            if not self.independent_scalar_section_decision:
+                return plan
+            if plan.report_task is not None or len(plan.section_tasks) != 1:
+                raise PlannerHostRejection(
+                    "scalar_intent_extra_work_not_authorized",
+                    "Independent scalar work requires one section and no report work.",
+                )
+            task = plan.section_tasks[0]
+            if len(task.operations) == 1 and not task.presentation_constraints:
+                operation = task.operations[0]
+                if (
+                    intent is not None
+                    and intent.action == "add_track"
+                    and intent.scale is None
+                    and _is_compiled_scalar_track_creation(compilation)
+                    and operation.object_kind == "track"
+                    and operation.verb == "CREATE"
+                    and operation.condition is None
+                    and operation.parent_ref is None
+                    and not task.requirements
+                    and not task.constraints
+                ):
+                    return plan
+                if (
+                    operation.object_kind == "binding"
+                    and operation.verb in {"CREATE", "ENSURE"}
+                    and operation.condition is None
+                    and operation.parent_ref is None
+                    and len(operation.field_values) in {1, 2}
+                    and sum(item.field == "channel" for item in operation.field_values) == 1
+                    and all(
+                        item.state == "SET"
+                        and (
+                            item.field == "channel"
+                            or item.field == "color"
+                            and any(
+                                fact.owner_kind == OwnerKind.BINDING
+                                and fact.field == "color"
+                                and fact.value == item.value
+                                for fact in compilation.requirements.requirements
+                            )
+                        )
+                        for item in operation.field_values
+                    )
+                ):
+                    return plan
+            raise PlannerHostRejection(
+                "scalar_intent_extra_work_not_authorized",
+                "Independent scalar work requires one unconditional binding or scalar track.",
+            )
+
+        def validate_plan(candidate: SemanticPlan, *, attempt: int | None) -> SemanticPlan:
+            trace_fields = (
+                {"attempt": attempt} if attempt is not None else {"origin": "host_projection"}
+            )
+            self._trace("EXTRACTION_COVERAGE_ENTER", **trace_fields)
+            try:
+                _validate_extraction_coverage(candidate)
+            except PlannerSemanticError as error:
+                self._trace(
+                    "EXTRACTION_COVERAGE_FAIL",
+                    **trace_fields,
+                    **_safe_trace_failure(error),
+                )
+                raise
+            self._trace("EXTRACTION_COVERAGE_PASS", **trace_fields)
+            self._trace("SEMANTIC_PLAN_VALIDATION_ENTER", **trace_fields)
+            try:
+                validated = validate_semantic_plan(candidate, self.registry, mode=mode)
+            except PlannerSemanticError as error:
+                self._trace(
+                    "SEMANTIC_PLAN_VALIDATION_FAIL",
+                    **trace_fields,
+                    **_safe_trace_failure(error),
+                )
+                raise
+            self._trace("SEMANTIC_PLAN_VALIDATION_PASS", **trace_fields)
+            return validated
+
+        def attach(candidate: SemanticPlan, *, attempt: int | None) -> SemanticPlan:
+            trace_fields = (
+                {"attempt": attempt} if attempt is not None else {"origin": "host_projection"}
+            )
+            self._trace("COMPILED_REQUIREMENT_ATTACHMENT_ENTER", **trace_fields)
+            try:
+                candidate = _attach_compiled_requirements(candidate, compilation)
+            except PlannerSemanticError as error:
+                self._trace(
+                    "COMPILED_REQUIREMENT_ATTACHMENT_FAIL",
+                    **trace_fields,
+                    **_safe_trace_failure(error),
+                )
+                raise
+            self._trace("COMPILED_REQUIREMENT_ATTACHMENT_PASS", **trace_fields)
+            return candidate
+
+        if (
+            _h1_case is None
+            and mode == "revise"
+            and self.independent_scalar_section_decision
+            and compilation.ordinal_scalar_production
+        ):
+            self._trace("HOST_SCALAR_PROJECTION_ENTER")
+            try:
+                plan = admit_scalar(_project_ordinal_scalar(request, compilation), None)
+                validated = validate_plan(attach(plan, attempt=None), attempt=None)
+            except (PlannerSemanticError, ValidationError) as error:
+                self._trace("HOST_SCALAR_PROJECTION_FAIL", **_safe_trace_failure(error))
+                raise
+            self._trace("HOST_SCALAR_PROJECTION_PASS")
+            return validated
+
         context = {
             "request": request,
             "mode": mode,
@@ -1498,57 +1689,8 @@ class SemanticPlanner:
 
         def convert(wire_plan: _PlannerWirePlan) -> SemanticPlan:
             plan = _canonical_plan_from_wire(wire_plan, compilation)
-            if not self.independent_scalar_section_decision:
-                return plan
-            if plan.report_task is not None or len(plan.section_tasks) != 1:
-                raise PlannerHostRejection(
-                    "scalar_intent_extra_work_not_authorized",
-                    "Independent scalar work requires one section and no report work.",
-                )
-            task = plan.section_tasks[0]
-            if len(task.operations) == 1 and not task.presentation_constraints:
-                operation = task.operations[0]
-                intent = wire_plan.section_tasks[0].scalar_intent
-                if (
-                    intent is not None
-                    and intent.action == "add_track"
-                    and intent.scale is None
-                    and _is_compiled_scalar_track_creation(compilation)
-                    and operation.object_kind == "track"
-                    and operation.verb == "CREATE"
-                    and operation.condition is None
-                    and operation.parent_ref is None
-                    and not task.requirements
-                    and not task.constraints
-                ):
-                    return plan
-                if (
-                    operation.object_kind == "binding"
-                    and operation.verb in {"CREATE", "ENSURE"}
-                    and operation.condition is None
-                    and operation.parent_ref is None
-                    and len(operation.field_values) in {1, 2}
-                    and sum(item.field == "channel" for item in operation.field_values) == 1
-                    and all(
-                        item.state == "SET"
-                        and (
-                            item.field == "channel"
-                            or item.field == "color"
-                            and any(
-                                fact.owner_kind == OwnerKind.BINDING
-                                and fact.field == "color"
-                                and fact.value == item.value
-                                for fact in compilation.requirements.requirements
-                            )
-                        )
-                        for item in operation.field_values
-                    )
-                ):
-                    return plan
-            raise PlannerHostRejection(
-                "scalar_intent_extra_work_not_authorized",
-                "Independent scalar work requires one unconditional binding or scalar track.",
-            )
+            intent = wire_plan.section_tasks[0].scalar_intent if wire_plan.section_tasks else None
+            return admit_scalar(plan, intent)
 
         self._trace("WIRE_TO_CANONICAL_ENTER", attempt=wire_attempt)
         try:
@@ -1561,46 +1703,13 @@ class SemanticPlanner:
             )
             raise
         self._trace("WIRE_TO_CANONICAL_PASS", attempt=wire_attempt)
-        self._trace("COMPILED_REQUIREMENT_ATTACHMENT_ENTER", attempt=wire_attempt)
         attachment_error: PlannerSemanticError | None = None
         try:
-            plan = _attach_compiled_requirements(plan, compilation)
+            plan = attach(plan, attempt=wire_attempt)
         except PlannerSemanticError as error:
-            self._trace(
-                "COMPILED_REQUIREMENT_ATTACHMENT_FAIL",
-                attempt=wire_attempt,
-                **_safe_trace_failure(error),
-            )
             if error.code != "duplicate_scope_assignment":
                 raise PlannerSemanticFailure(error.code, error.safe_message) from error
             attachment_error = error
-        else:
-            self._trace("COMPILED_REQUIREMENT_ATTACHMENT_PASS", attempt=wire_attempt)
-
-        def validate_plan(candidate: SemanticPlan, *, attempt: int) -> SemanticPlan:
-            self._trace("EXTRACTION_COVERAGE_ENTER", attempt=attempt)
-            try:
-                _validate_extraction_coverage(candidate)
-            except PlannerSemanticError as error:
-                self._trace(
-                    "EXTRACTION_COVERAGE_FAIL",
-                    attempt=attempt,
-                    **_safe_trace_failure(error),
-                )
-                raise
-            self._trace("EXTRACTION_COVERAGE_PASS", attempt=attempt)
-            self._trace("SEMANTIC_PLAN_VALIDATION_ENTER", attempt=attempt)
-            try:
-                validated = validate_semantic_plan(candidate, self.registry, mode=mode)
-            except PlannerSemanticError as error:
-                self._trace(
-                    "SEMANTIC_PLAN_VALIDATION_FAIL",
-                    attempt=attempt,
-                    **_safe_trace_failure(error),
-                )
-                raise
-            self._trace("SEMANTIC_PLAN_VALIDATION_PASS", attempt=attempt)
-            return validated
 
         if attachment_error is not None:
             if invalid_response_retry_used:

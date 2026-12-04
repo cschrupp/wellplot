@@ -935,3 +935,34 @@ runtime status, not campaign authorization. No readiness request or generation
 has been made under this disposition. The four-turn disposable live campaign
 remains pending explicit authority and the applicable live-safety gate. S06
 remains open. DRIFT_CHECK: PASS.
+
+### Planner responsibility corrective (provider-free)
+
+The failed live ordinal campaign remains sealed (review ZIP SHA-256
+`56b5341ce4d4e58fbbd6750c9ed5b544a893febd1c1f93b48c16483fa5cdb6bb`).
+Its first request was fully compiled before both model planner attempts.
+
+Only the existing full-input ordinal scalar production, with complete coverage
+and the exact bounded obligation shape, enters direct projection in the
+independent scalar revise composition. It constructs the canonical plan from
+request facts without a provider DTO, then runs shared scalar admission,
+requirement attachment, coverage and semantic validation. Projection failures
+are terminal; explicit model observations and other planner requests retain the
+previous path. Enrichment, source admission, worker decisions, catalog defaults
+and mutation checks are unchanged.
+
+The four-turn mock HTTP transaction uses eight generations: zero planner,
+four section-specialist and four response-agent calls; zero corrections or SDK
+retries. Both repeats save byte-identical state without operations. CALI is
+preserved and each GR retains its requested track, physical LAS curve index 7,
+applicable scale and requested color. The trace records host projection rather
+than provider or wire validation. No live inference was run. S06 stays open.
+DRIFT_CHECK: PASS.
+
+Regression qualification: 548 passed in the broader selection; the nine
+failures all reproduced with the parent compiler and planner loaded from
+`cbe8acd47858532b8d6459ce3d15591d8e8e6d08` (historical specialist correction
+and frozen request-body tests). The final serial selection passed all six
+cases, including both persistence-race variants, the four-turn trace and
+no-inference failure checks. Ruff, compilation, manifest attestation,
+98-component single-engine reachability and diff checks passed.

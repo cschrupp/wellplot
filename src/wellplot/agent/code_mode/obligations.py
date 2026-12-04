@@ -345,6 +345,7 @@ class RequestCompilationResult(BaseModel):
     anchors: tuple[SupportedAnchor, ...] = ()
     status: RequestCompilationStatus
     diagnostic_codes: tuple[str, ...] = ()
+    ordinal_scalar_production: bool = Field(default=False, exclude=True)
 
 
 class ValidationIssue(BaseModel):
@@ -1524,7 +1525,7 @@ def extract_supported_obligations(request: str) -> tuple[RequestObligation, ...]
             )
         )
     if ordinal_curve is not None and ordinal_curve.group("color") is not None:
-        requested_color = ordinal_curve.group("color").casefold()
+        requested_color = " ".join(ordinal_curve.group("color").casefold().split())
         obligations.append(
             _make_obligation(
                 request=request,
@@ -2258,10 +2259,8 @@ def compile_request_contract(request: str) -> RequestCompilationResult:
             status=RequestCompilationStatus.COVERAGE_FAILURE,
             diagnostic_codes=("supported_request_coverage_failure",),
         )
-    if (
-        _ORDINAL_TRACK_CURVE_CANDIDATE_RE.match(request)
-        and _ORDINAL_TRACK_CURVE_RE.fullmatch(request) is None
-    ):
+    ordinal_scalar = _ORDINAL_TRACK_CURVE_RE.fullmatch(request) is not None
+    if _ORDINAL_TRACK_CURVE_CANDIDATE_RE.match(request) and not ordinal_scalar:
         return RequestCompilationResult(
             requirements=CanonicalRequirementSet(
                 request_sha256=request_sha256,
@@ -2362,6 +2361,9 @@ def compile_request_contract(request: str) -> RequestCompilationResult:
         anchors=anchors,
         status=status,
         diagnostic_codes=tuple(dict.fromkeys(diagnostics)),
+        ordinal_scalar_production=(
+            ordinal_scalar and status is RequestCompilationStatus.EXTRACTION_COMPLETE
+        ),
     )
 
 
