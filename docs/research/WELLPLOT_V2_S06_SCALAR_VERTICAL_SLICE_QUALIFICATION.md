@@ -976,3 +976,30 @@ for both red and standard green. The four-turn mock sequence still uses eight
 HTTP attempts (four specialist, four response agent), with zero planner
 generations. The nine documented baseline failures and sealed live evidence
 remain unchanged. No live inference. DRIFT_CHECK: PASS.
+
+### Deterministic sparse scalar presentation corrective
+
+The scientific campaign `wellplot-s06-integrated-ordinal-20261205-001`
+remains failed and sealed at SHA-256
+`e31b9537257e187f162b844301594b0b40aa32973a10a0708819d5257aa83f96`.
+Host projection passed. The first specialist response omitted the resolved
+color; its native correction used the unresolved phrase and was rejected.
+
+In the existing independent scalar path, admission still rejects explicit
+conflicts and unauthorized presentation. After admission, the existing
+requirement application fills only an omitted color from the resolved work
+contract for a single binding or its compound track creation. Worker
+verification compares the resolved value, without changing original request
+provenance. A failure to verify that host-completed color fails closed rather
+than requesting a model correction. The opt-in direct action observer keeps
+the original validated proposal separate from the host-completed action.
+
+Provider-free: the four-turn test replays the first captured L1 answer
+verbatim, omits color for the compound second-track creation, and verifies
+green, red, CALI preservation, two byte-identical no-ops, and eight mock
+generations (zero planner, four specialist, four response agent). The broader
+targeted run passed 31 tests; the final replay and related negative selection
+passed five, plus one explicit extra-scale case. Scoped lint, formatting,
+compilation, manifest attestation, 98-component reachability and diff checks
+passed. Known baseline failures were not modified or rerun. No live inference.
+S06 remains open. DRIFT_CHECK: PASS.

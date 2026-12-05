@@ -379,6 +379,7 @@ def _operation_plan(
         ("ordinal_wrong_destination", ["PlannerWirePlan", "SectionSpecialistObservation"]),
         ("ordinal_false_already_satisfied", ["PlannerWirePlan", "SectionSpecialistObservation"]),
         ("ordinal_extra_style", ["PlannerWirePlan", "SectionSpecialistObservation"]),
+        ("ordinal_extra_scale", ["PlannerWirePlan", "SectionSpecialistObservation"]),
         ("ordinal_wrong_color", ["PlannerWirePlan", "SectionSpecialistObservation"]),
         (
             "ordinal_incompatible_first",
@@ -472,6 +473,7 @@ def test_direct_factory_scalar_composition_over_mock_http(
         "ordinal_wrong_destination",
         "ordinal_false_already_satisfied",
         "ordinal_extra_style",
+        "ordinal_extra_scale",
         "ordinal_wrong_color",
     }
     if scenario in ordinal_scenarios:
@@ -670,6 +672,7 @@ def test_direct_factory_scalar_composition_over_mock_http(
     sequence_results: list[AuthoringResult] = []
     sequence_states: list[bytes] = []
     planner_events: list[dict[str, object]] = []
+    section_events: list[dict[str, object]] = []
 
     def http_response(request: httpx.Request) -> httpx.Response:
         payload = json.loads(request.content)
@@ -710,6 +713,29 @@ def test_direct_factory_scalar_composition_over_mock_http(
                     },
                     "rationale": "The exact requested binding is present in the assigned track.",
                 }
+            elif scenario == "ordinal_four_turn_sequence" and specialist_calls == 1:
+                # Verbatim first response from the sealed 2026-12-05 L1 exchange.
+                reply = (
+                    """{
+  "decision": {
+    "action": "add_binding",
+    "target": {
+      "handle": "track-1"
+    },
+    "binding": {
+      "semantic_id": "request.binding.1",
+      "channel": "GR"
+    }
+  },
+  "rationale": """
+                    "\"The action is fixed to add_binding. The target track is 'track-1' "
+                    "(the first track). The channel is 'GR', which is addressable in the "
+                    "inspected source 'source-1'. The binding handle 'request.binding.1' is "
+                    'assigned by the host and must be used verbatim."\n}'
+                )
+                assert hashlib.sha256(reply.encode()).hexdigest() == (
+                    "b4de840654508260d05f4dbee1d1134bc1f6fe0d89e77c89394a5468532bd893"
+                )
             elif scenario == "ordinal_four_turn_sequence" and specialist_calls == 3:
                 track_handle = handles["new_tracks"][0]
                 binding_handle = handles["bindings"][0]
@@ -724,7 +750,6 @@ def test_direct_factory_scalar_composition_over_mock_http(
                                 {
                                     "semantic_id": binding_handle,
                                     "channel": "GR",
-                                    "style": {"color": "red"},
                                 }
                             ],
                         },
@@ -772,6 +797,8 @@ def test_direct_factory_scalar_composition_over_mock_http(
                         binding["style"] = {"color": "blue"}
                     elif scenario == "ordinal_extra_style":
                         binding["style"] = {"color": "#008000", "line_width": 2.0}
+                    elif scenario == "ordinal_extra_scale":
+                        binding["scale"] = {"kind": "linear", "minimum": 0, "maximum": 200}
                     else:
                         binding["style"] = {"color": "#008000"}
                     reply = {
@@ -867,6 +894,11 @@ def test_direct_factory_scalar_composition_over_mock_http(
                 planner = adapter.session.compiler.dependencies.planner
                 object.__setattr__(
                     planner, "trace_callback", lambda event: planner_events.append(dict(event))
+                )
+                object.__setattr__(
+                    adapter.session.compiler.dependencies.section_compiler,
+                    "action_observer",
+                    lambda event: section_events.append(dict(event)),
                 )
                 for request_text in sequence_requests:
                     sequence_results.append(
@@ -1073,6 +1105,19 @@ def test_direct_factory_scalar_composition_over_mock_http(
             )
         if scenario == "ordinal_four_turn_sequence":
             assert requests == schemas
+            assert [event["event"] for event in section_events] == [
+                "SECTION_ACTION_VALIDATED",
+                "SECTION_ACTION_HOST_COMPLETED",
+                "SECTION_ACTION_VALIDATED",
+                "SECTION_ACTION_HOST_COMPLETED",
+            ]
+            first, completed_first, second, completed_second = [
+                event["action"] for event in section_events
+            ]
+            assert "style" not in first["binding"]
+            assert completed_first["binding"]["style"]["color"] == "#008000"
+            assert "style" not in second["track"]["bindings"][0]
+            assert completed_second["track"]["bindings"][0]["style"]["color"] == "red"
             assert [event["event"] for event in planner_events].count(
                 "HOST_SCALAR_PROJECTION_PASS"
             ) == 4
@@ -1263,6 +1308,7 @@ def test_direct_factory_scalar_composition_over_mock_http(
             if scenario in {
                 "ordinal_wrong_destination",
                 "ordinal_extra_style",
+                "ordinal_extra_scale",
                 "ordinal_wrong_color",
                 "ordinal_false_already_satisfied",
                 "ordinal_incompatible_first",

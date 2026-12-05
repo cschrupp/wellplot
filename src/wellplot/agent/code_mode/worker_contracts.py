@@ -2413,6 +2413,8 @@ def validate_section_action_contract(
     action: object,
     contract: SectionWorkContract,
     operation_contract: SectionOperationContract | None = None,
+    *,
+    allow_omitted_binding_color: bool = False,
 ) -> None:
     """Reject provider output that violates the deterministic work contract."""
     if getattr(action, "action", None) != contract.required_action:
@@ -2559,7 +2561,13 @@ def validate_section_action_contract(
                 action.binding.style is not None
                 and (
                     expected.color is None
-                    or action.binding.style.color != expected.color
+                    or (
+                        action.binding.style.color != expected.color
+                        and not (
+                            allow_omitted_binding_color
+                            and "color" not in action.binding.style.model_fields_set
+                        )
+                    )
                     or any(
                         getattr(action.binding.style, field) is not None
                         for field in (
@@ -2729,6 +2737,14 @@ def validate_section_action_contract(
             if expected_value is None:
                 continue
             actual_value = _actual_binding_value(actual, field)
+            if (
+                allow_omitted_binding_color
+                and contract.required_action == "add_track"
+                and field == "color"
+                and actual_value is None
+                and "color" not in getattr(getattr(actual, "style", None), "model_fields_set", ())
+            ):
+                continue
             if actual_value != expected_value:
                 raise SectionWorkContractError(
                     "worker_contract_binding_mismatch",

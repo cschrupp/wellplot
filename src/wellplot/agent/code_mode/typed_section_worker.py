@@ -398,7 +398,12 @@ class CanonicalSectionWorker:
                 raise SectionActionEvidenceError() from None
         error: SectionWorkContractError | None = None
         try:
-            validate_section_action_contract(action, contract, operation_contract)
+            validate_section_action_contract(
+                action,
+                contract,
+                operation_contract,
+                allow_omitted_binding_color=self.independent_decision_manual is not None,
+            )
             if self.independent_decision_manual is not None and isinstance(action, AddTrackAction):
                 track = action.track
                 expected_bindings = {item.handle: item for item in contract.required_bindings}
@@ -413,8 +418,11 @@ class CanonicalSectionWorker:
                             getattr(binding, "style", None) is not None
                             and (
                                 binding.semantic_id not in expected_bindings
-                                or expected_bindings[binding.semantic_id].color
-                                != binding.style.color
+                                or (
+                                    expected_bindings[binding.semantic_id].color
+                                    != binding.style.color
+                                    and "color" in binding.style.model_fields_set
+                                )
                                 or any(
                                     getattr(binding.style, field) is not None
                                     for field in (
@@ -715,16 +723,41 @@ class CanonicalSectionWorker:
                         action, task.obligations, work_contract=work_contract
                     )
                 assert object_bindings is not None
+                resolved_binding_color = (
+                    work_contract.required_bindings[0].color
+                    if independent_decision and len(work_contract.required_bindings) == 1
+                    else None
+                )
                 action = apply_compiled_requirements(
-                    action, task.obligations, object_bindings=object_bindings
+                    action,
+                    task.obligations,
+                    object_bindings=object_bindings,
+                    resolved_binding_color=resolved_binding_color,
+                )
+                obligations = tuple(
+                    item.model_copy(update={"value": resolved_binding_color})
+                    if resolved_binding_color is not None
+                    and item.owner_kind is OwnerKind.BINDING
+                    and item.field == "color"
+                    and item.state is ObligationState.SET
+                    else item
+                    for item in task.obligations
                 )
                 issues = _collect_validation_issues(
                     action,
-                    task.obligations,
+                    obligations,
                     section_context=section_context,
                     section_title=task.existing_section_hint,
                     object_bindings=object_bindings,
                 )
+                if resolved_binding_color is not None and any(
+                    item.owner_kind is OwnerKind.BINDING and item.field == "color"
+                    for item in issues.issues
+                ):
+                    raise SemanticActionError(
+                        "worker_contract_binding_mismatch",
+                        "The host-completed binding color could not be verified.",
+                    )
                 if issues.issues:
                     raise SemanticActionError(
                         "semantic_contract_incomplete",
@@ -732,11 +765,24 @@ class CanonicalSectionWorker:
                     )
                 validate_section_obligations(
                     action,
-                    task.obligations,
+                    obligations,
                     section_context=section_context,
                     section_title=task.existing_section_hint,
                     object_bindings=object_bindings,
                 )
+                if (
+                    resolved_binding_color is not None
+                    and action != raw_action
+                    and self.action_observer is not None
+                    and self.action_capture_mode == "off"
+                ):
+                    self.action_observer(
+                        {
+                            "event": "SECTION_ACTION_HOST_COMPLETED",
+                            "attempt": attempt + 1,
+                            "action": action.model_dump(mode="json", exclude_unset=True),
+                        }
+                    )
                 try:
                     lowering_action = _restore_add_tracks_operation_refs(raw_action, action)
                     host_binding_id = None
@@ -815,7 +861,7 @@ class CanonicalSectionWorker:
                     )
                 issues = _collect_validation_issues(
                     action,
-                    task.obligations,
+                    obligations,
                     section_context=section_context,
                     section_title=task.existing_section_hint,
                     object_bindings=object_bindings,
@@ -2079,11 +2125,31 @@ def apply_compiled_requirements(
     obligations: tuple[RequestObligation, ...],
     *,
     object_bindings: SectionObjectBindings | None = None,
+    resolved_binding_color: str | None = None,
 ) -> SectionSemanticAction:
     """Apply host-owned requirements to objects in the shared binding result."""
     if object_bindings is None:
         object_bindings = resolve_section_object_bindings(action, obligations)
     requirements = [item for item in obligations if item.state is ObligationState.SET]
+    if resolved_binding_color is not None and isinstance(
+        action, (AddBindingAction, AddTrackAction)
+    ):
+        # The sparse contract has already admitted the single binding handle.
+        payload = action.model_dump(mode="json", exclude_unset=True)
+        binding = (
+            payload["binding"]
+            if isinstance(action, AddBindingAction)
+            else payload["track"]["bindings"][0]
+        )
+        style = dict(binding.get("style") or {})
+        style.setdefault("color", resolved_binding_color)
+        binding["style"] = style
+        action = type(action).model_validate(payload)
+        requirements = [
+            item
+            for item in requirements
+            if not (item.owner_kind is OwnerKind.BINDING and item.field == "color")
+        ]
     if action.action == "update_curve_scale":
         return action
     if action.action == "reconstruct":
