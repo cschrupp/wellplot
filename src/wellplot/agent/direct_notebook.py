@@ -20,6 +20,7 @@ from ..mcp import service as mcp_service
 from ..model.authoring import AuthoringDocumentSpec
 from ._private_apply import _apply_private_authoring
 from .code_mode.enrichment import validate_enriched_snapshot
+from .code_mode.obligations import ObligationState, RequestCompilationStatus
 from .composition import create_canonical_compile_facade, create_provider_backend
 from .providers.base import ProviderRequestError, StructuredGenerationRequest
 from .response_agent import ResponseAgentObservation
@@ -969,12 +970,6 @@ class DirectNotebookSession:
     ) -> AuthoringResult:
         """Answer from the actual saved document and canonical transaction evidence."""
         try:
-            manual_bytes = (self.server_root / RESPONSE_AGENT_MANUAL_PATH).read_bytes()
-            if hashlib.sha256(manual_bytes).hexdigest() != RESPONSE_AGENT_MANUAL_SHA256:
-                return _response_agent_failure(
-                    projected_result,
-                    "response_manual_identity_mismatch",
-                )
             actual_bytes = logfile_path.read_bytes()
             if actual_bytes.decode("utf-8") != projected_result.draft_text:
                 return _response_agent_failure(
@@ -1036,25 +1031,65 @@ class DirectNotebookSession:
                     response_agent_failure_code=None,
                     report_facts=facts,
                 )
-            payload = {
-                "original_request": request,
-                "ordered_dialogue": [{"role": "user", "content": request}],
-                "saved_document": saved_document,
-                "inspected_facts": inspected_facts,
-                "verified_outcome": transaction,
-            }
-            generation_request = StructuredGenerationRequest(
-                system_prompt=manual_bytes.decode("utf-8"),
-                user_prompt=json.dumps(payload, ensure_ascii=False, sort_keys=True),
-                timeout_seconds=self.session.config.timeout_seconds,
-                temperature=self.session.config.temperature,
-                max_output_tokens=self.session.config.max_output_tokens,
+            facts = projected_result.report_facts
+            compilation = compile_result.requirement_compilation
+            inspected = compile_result.inspection_context
+            verified_no_op = (
+                transaction["status"] == "saved_state_verified"
+                and facts.get("success") is True
+                and facts.get("apply_status") == "no_op"
+                and facts.get("changed") is False
+                and not projected_result.operation_outcomes
+                and not transaction["unresolved_work"]
+                and not projected_result.needs_clarification
+                and not projected_result.user_report.needs_clarification
+                and not projected_result.user_report.could_not_do
+                and not projected_result.user_report.why_not
+                and not compile_result.diagnostics
+                and inspected is not None
+                and not inspected.plan.unresolved_requirements
+                and not inspected.plan.unresolved_semantics
+                and compilation is not None
+                and compilation.status is RequestCompilationStatus.EXTRACTION_COMPLETE
+                and bool(compilation.requirements.requirements)
+                and {item.requirement_id for item in compile_result.obligations}
+                == {item.requirement_id for item in inspected.plan.obligations}
+                and all(
+                    item.state not in {ObligationState.UNRESOLVED, ObligationState.CONFLICTING}
+                    for item in compilation.requirements.requirements
+                )
+                and saved_document["content_sha256"] == original_context.source_file_sha256
             )
-            generated = await self.session.generate_structured(
-                generation_request,
-                response_model=ResponseAgentObservation,
-            )
-            observation = ResponseAgentObservation.model_validate(generated.value)
+            if verified_no_op:
+                response_text = (
+                    "The saved document already satisfies the request. "
+                    "I verified it; no changes were made or saved."
+                )
+            else:
+                manual_bytes = (self.server_root / RESPONSE_AGENT_MANUAL_PATH).read_bytes()
+                if hashlib.sha256(manual_bytes).hexdigest() != RESPONSE_AGENT_MANUAL_SHA256:
+                    return _response_agent_failure(
+                        projected_result, "response_manual_identity_mismatch"
+                    )
+                payload = {
+                    "original_request": request,
+                    "ordered_dialogue": [{"role": "user", "content": request}],
+                    "saved_document": saved_document,
+                    "inspected_facts": inspected_facts,
+                    "verified_outcome": transaction,
+                }
+                generation_request = StructuredGenerationRequest(
+                    system_prompt=manual_bytes.decode("utf-8"),
+                    user_prompt=json.dumps(payload, ensure_ascii=False, sort_keys=True),
+                    timeout_seconds=self.session.config.timeout_seconds,
+                    temperature=self.session.config.temperature,
+                    max_output_tokens=self.session.config.max_output_tokens,
+                )
+                generated = await self.session.generate_structured(
+                    generation_request,
+                    response_model=ResponseAgentObservation,
+                )
+                response_text = ResponseAgentObservation.model_validate(generated.value).response
         except ProviderRequestError as error:
             return _response_agent_failure(
                 projected_result,
@@ -1107,12 +1142,21 @@ class DirectNotebookSession:
             )
 
         facts = dict(projected_result.report_facts)
+        if verified_no_op:
+            facts["response_agent"] = {"status": "not_run", "reason": "verified_no_op"}
+            return replace(
+                projected_result,
+                final_text=response_text,
+                user_report=replace(projected_result.user_report, done=(response_text,)),
+                response_agent_status="not_run",
+                report_facts=facts,
+            )
         facts["response_agent"] = {"status": "succeeded"}
         return replace(
             projected_result,
-            final_text=observation.response,
+            final_text=response_text,
             response_agent_status="succeeded",
-            response_agent_text=observation.response,
+            response_agent_text=response_text,
             report_facts=facts,
         )
 

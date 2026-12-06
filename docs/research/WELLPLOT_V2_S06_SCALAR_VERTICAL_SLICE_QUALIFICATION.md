@@ -1003,3 +1003,32 @@ passed five, plus one explicit extra-scale case. Scoped lint, formatting,
 compilation, manifest attestation, 98-component reachability and diff checks
 passed. Known baseline failures were not modified or rerun. No live inference.
 S06 remains open. DRIFT_CHECK: PASS.
+
+### Independent canonical live acceptance and response-fidelity finding
+
+SOL accepted the canonical authoring results of
+`wellplot-s06-integrated-ordinal-20261205-002` at
+`29a4343af407773e276e17173ee35af59fa54819`. Sealed ZIP SHA-256:
+`2bae3f0bb526282c2312b48de263602a022e473fed9bb6c58c33a6ce6b7521fe`.
+Canonical transactions and host projection passed 4/4, deterministic
+presentation completion passed, and idempotency passed 2/2. Response
+fidelity passed only 2/4: L2 and L4 implied a fresh addition despite
+verified byte-identical no-ops. Both repeat specialist decisions were
+`add_binding`, not `already_satisfied`. The original sealed harness PASS
+is unchanged. No replay of the live campaign is authorized.
+
+Provider-free corrective: direct notebook response projection now produces
+a host acknowledgment only for a verified, unchanged saved state with
+zero operations and a complete, resolved obligation set. The existing
+readback and final document/source freshness checks gate the acknowledgment.
+Its response-agent status is `not_run` with reason `verified_no_op`;
+mutating transactions retain model-generated responses.
+
+The sealed L2 and L4 specialist decisions were replayed in the canonical
+mock integration. Both repeats remained byte-identical and emitted no
+response generation; the sequence used four specialist and two response
+generations. The final focused selection passed 13 tests, including a
+concurrent saved-file edit during no-op response verification and the
+existing failure and freshness cases. Scoped Ruff, compilation, manifest
+attestation, 98-component reachability and diff checks passed. No live
+inference or production activation. S06 remains open. DRIFT_CHECK: PASS.

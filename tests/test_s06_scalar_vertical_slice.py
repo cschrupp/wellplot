@@ -343,7 +343,6 @@ def _operation_plan(
                 "ResponseAgentObservation",
                 "PlannerWirePlan",
                 "SectionSpecialistObservation",
-                "ResponseAgentObservation",
             ],
         ),
         (
@@ -354,7 +353,6 @@ def _operation_plan(
                 "ResponseAgentObservation",
                 "PlannerWirePlan",
                 "SectionSpecialistObservation",
-                "ResponseAgentObservation",
             ],
         ),
         (
@@ -365,7 +363,6 @@ def _operation_plan(
                 "ResponseAgentObservation",
                 "PlannerWirePlan",
                 "SectionSpecialistObservation",
-                "ResponseAgentObservation",
             ],
         ),
         (
@@ -373,8 +370,11 @@ def _operation_plan(
             [
                 "SectionSpecialistObservation",
                 "ResponseAgentObservation",
-            ]
-            * 4,
+                "SectionSpecialistObservation",
+                "SectionSpecialistObservation",
+                "ResponseAgentObservation",
+                "SectionSpecialistObservation",
+            ],
         ),
         ("ordinal_wrong_destination", ["PlannerWirePlan", "SectionSpecialistObservation"]),
         ("ordinal_false_already_satisfied", ["PlannerWirePlan", "SectionSpecialistObservation"]),
@@ -499,7 +499,7 @@ def test_direct_factory_scalar_composition_over_mock_http(
         wire["section_tasks"][0]["scalar_intent"]["action"] = "plot_curve"
         responses = [wire, None, {"response": "Added the requested GR curve."}]
         if scenario in {"ordinal_first_repeat", "ordinal_second_repeat", "ordinal_red_repeat"}:
-            responses.extend([copy.deepcopy(wire), None, {"response": "The request is satisfied."}])
+            responses.extend([copy.deepcopy(wire), None])
     sequence_requests = (
         (
             "On the first track add the GR curve in standard green.",
@@ -511,9 +511,8 @@ def test_direct_factory_scalar_composition_over_mock_http(
         else ()
     )
     if sequence_requests:
-        responses = [None, {"response": "The requested physical GR objective is verified."}] * len(
-            sequence_requests
-        )
+        verified = {"response": "The requested physical GR objective is verified."}
+        responses = [None, verified, None, None, verified, None]
     if scenario == "ordinal_incompatible_first":
         fixture["request"] = "On the first track add the GR curve in standard green."
         wire = _planner_response(section_hint=None, source_hint="", target="first")
@@ -703,7 +702,7 @@ def test_direct_factory_scalar_composition_over_mock_http(
                     "ordinal_red_repeat",
                 }
                 and specialist_calls == 2
-            ) or (scenario == "ordinal_four_turn_sequence" and specialist_calls in {2, 4})
+            )
             false_finding = scenario == "ordinal_false_already_satisfied"
             if repeat_finding or false_finding:
                 reply = {
@@ -712,6 +711,33 @@ def test_direct_factory_scalar_composition_over_mock_http(
                         "explanation": "The inspected binding already meets the request.",
                     },
                     "rationale": "The exact requested binding is present in the assigned track.",
+                }
+            elif scenario == "ordinal_four_turn_sequence" and specialist_calls in {2, 4}:
+                # Replay the sealed L2/L4 specialist decisions, not an already-satisfied DTO.
+                rationale = {
+                    2: (
+                        "The action is fixed to add_binding. The target track 'track-1' is "
+                        "inspected and available. The channel 'GR' is addressable in the source "
+                        "inventory. The binding handle 'request.binding.1' is assigned in "
+                        "request_local_handles and resolved_binding_constraints, so it is used "
+                        "verbatim."
+                    ),
+                    4: (
+                        "The action is fixed to add a binding. The target track 'track-2' is "
+                        "inspected and exists. The channel 'GR' is addressable in the source "
+                        "inventory. The resolved binding constraints explicitly assign the "
+                        "handle 'request.binding.1' to this binding and specify the color "
+                        "'red', which matches the explicit requirement. The binding is added to "
+                        "the existing track without modifying other curves."
+                    ),
+                }[specialist_calls]
+                reply = {
+                    "decision": {
+                        "action": "add_binding",
+                        "target": {"handle": "track-1" if specialist_calls == 2 else "track-2"},
+                        "binding": {"semantic_id": "request.binding.1", "channel": "GR"},
+                    },
+                    "rationale": rationale,
                 }
             elif scenario == "ordinal_four_turn_sequence" and specialist_calls == 1:
                 # Verbatim first response from the sealed 2026-12-05 L1 exchange.
@@ -1059,17 +1085,7 @@ def test_direct_factory_scalar_composition_over_mock_http(
                 "diagnostics": result.report_facts.get("compilation", {}).get("diagnostics", []),
             }
         else:
-            assert requests[:3] == schemas[:3]
-            repeat_schemas = requests[3:]
-            assert repeat_schemas in [
-                ["PlannerWirePlan", "SectionSpecialistObservation"],
-                [
-                    "PlannerWirePlan",
-                    "SectionSpecialistObservation",
-                    "ResponseAgentObservation",
-                ],
-            ]
-            assert len(requests) <= 6
+            assert requests == schemas
         assert len(request_bodies) == len(requests)
         assert all(body["temperature"] == 0.0 for body in request_bodies)
         assert all(body["max_completion_tokens"] == 4096 for body in request_bodies)
@@ -1088,10 +1104,10 @@ def test_direct_factory_scalar_composition_over_mock_http(
                 "publication_readback": repeat_result.report_facts.get("publication_readback"),
                 "stages": repeat_result.report_facts.get("host_stage_evidence"),
             }
-            assert repeat_result.response_agent_status == "succeeded"
+            assert repeat_result.response_agent_status == "not_run"
             assert after_first_turn is not None
             assert logfile_path.read_bytes() == after_first_turn
-            assert len(requests) == 6
+            assert len(requests) == 5
             assert (
                 len(
                     [
@@ -1108,10 +1124,8 @@ def test_direct_factory_scalar_composition_over_mock_http(
             assert [event["event"] for event in section_events] == [
                 "SECTION_ACTION_VALIDATED",
                 "SECTION_ACTION_HOST_COMPLETED",
-                "SECTION_ACTION_VALIDATED",
-                "SECTION_ACTION_HOST_COMPLETED",
-            ]
-            first, completed_first, second, completed_second = [
+            ] * 4
+            first, completed_first, _, _, second, completed_second, _, _ = [
                 event["action"] for event in section_events
             ]
             assert "style" not in first["binding"]
@@ -1127,7 +1141,17 @@ def test_direct_factory_scalar_composition_over_mock_http(
             )
             assert len(sequence_results) == 4
             assert all(item.report_facts["success"] for item in sequence_results)
-            assert all(item.response_agent_status == "succeeded" for item in sequence_results)
+            assert [item.response_agent_status for item in sequence_results] == [
+                "succeeded",
+                "not_run",
+                "succeeded",
+                "not_run",
+            ]
+            for item in (sequence_results[1], sequence_results[3]):
+                assert item.report_facts["response_agent"]["reason"] == "verified_no_op"
+                assert item.response_agent_text is None
+                assert "already satisfies the request" in item.final_text
+                assert "no changes were made or saved" in item.final_text
             assert sequence_states[0] == sequence_states[1]
             assert sequence_states[2] == sequence_states[3]
             assert sequence_states[1] != original
@@ -1163,8 +1187,8 @@ def test_direct_factory_scalar_composition_over_mock_http(
             )
 
             expected_colors = ("#008000", "#008000", "red", "red")
-            for turn, expected_color in enumerate(expected_colors):
-                specialist_payload = json.loads(request_bodies[turn * 2]["messages"][-1]["content"])
+            for index, expected_color in zip((0, 2, 3, 5), expected_colors, strict=True):
+                specialist_payload = json.loads(request_bodies[index]["messages"][-1]["content"])
                 resolved = specialist_payload["assigned_objective"]["resolved_binding_constraints"]
                 assert len(resolved) == 1
                 assert resolved[0]["channel"] == "GR"
@@ -1174,7 +1198,7 @@ def test_direct_factory_scalar_composition_over_mock_http(
                     in specialist_payload["request_local_handles"]["bindings"]
                 )
 
-            fourth_specialist = json.loads(request_bodies[6]["messages"][-1]["content"])
+            fourth_specialist = json.loads(request_bodies[5]["messages"][-1]["content"])
             existing_gr = [
                 curve
                 for curve in fourth_specialist["document_facts"]["section"]["curves"]
@@ -1379,7 +1403,7 @@ def test_direct_factory_scalar_composition_over_mock_http(
                 )
                 if repeat_result is not None:
                     assert repeat_result.report_facts["success"] is True
-                    assert repeat_result.response_agent_status == "succeeded"
+                    assert repeat_result.response_agent_status == "not_run"
                     assert repeat_result.operation_outcomes == ()
         if scenario in {"captured_handle", "authorized_handle"}:
             messages = request_bodies[1]["messages"]
@@ -1863,7 +1887,10 @@ def test_s06_scalar_turn_uses_canonical_planner_worker_transaction_and_response_
             assert result.report_facts["host_stage_evidence"][stage] == "PASS"
 
 
-def test_repeated_scalar_request_does_not_duplicate_a_satisfied_binding() -> None:
+@pytest.mark.parametrize("stale_readback", [False, True])
+def test_repeated_scalar_request_does_not_duplicate_a_satisfied_binding(
+    stale_readback: bool,
+) -> None:
     """A repeated conversational request preserves the already verified GR binding."""
     fixture = _fixture()
     responses = [
@@ -1872,7 +1899,6 @@ def test_repeated_scalar_request_does_not_duplicate_a_satisfied_binding() -> Non
         {"response": "GR is plotted on Main."},
         _planner_response(),
         _specialist_response(),
-        {"response": "The requested GR curve is already present on Main."},
     ]
     with tempfile.TemporaryDirectory(
         dir=EVALUATIONS_ROOT,
@@ -1886,11 +1912,25 @@ def test_repeated_scalar_request_does_not_duplicate_a_satisfied_binding() -> Non
                 feedback=fixture["request"], logfile_path=logfile_path, response_agent=True
             )
         )
-        second = asyncio.run(
-            adapter.revise(
-                feedback=fixture["request"], logfile_path=logfile_path, response_agent=True
+        before_repeat = logfile_path.read_bytes()
+        from wellplot.agent import direct_notebook
+
+        inspect_facts = direct_notebook._response_inspected_facts
+
+        def inspect_then_modify(**kwargs: object) -> dict[str, object]:
+            facts = inspect_facts(**kwargs)
+            if stale_readback:
+                logfile_path.write_bytes(before_repeat + b"\n# Concurrent edit\n")
+            return facts
+
+        with patch.object(
+            direct_notebook, "_response_inspected_facts", side_effect=inspect_then_modify
+        ):
+            second = asyncio.run(
+                adapter.revise(
+                    feedback=fixture["request"], logfile_path=logfile_path, response_agent=True
+                )
             )
-        )
 
         assert first.report_facts["success"] is True
         assert second.report_facts["success"] is True, {
@@ -1898,8 +1938,15 @@ def test_repeated_scalar_request_does_not_duplicate_a_satisfied_binding() -> Non
             "stages": second.report_facts.get("host_stage_evidence"),
             "diagnostics": second.report_facts.get("compilation", {}).get("diagnostics"),
         }
-        assert second.response_agent_status == "succeeded"
-        assert len(backend.calls) == 6
+        if stale_readback:
+            assert second.response_agent_status == "failed"
+            assert second.response_agent_failure_code == "saved_document_changed_during_response"
+            assert "already satisfies" not in second.final_text
+        else:
+            assert second.response_agent_status == "not_run"
+            assert second.report_facts["response_agent"]["reason"] == "verified_no_op"
+            assert logfile_path.read_bytes() == before_repeat
+        assert len(backend.calls) == 5
         persisted = _saved_document(logfile_path)
         gr_bindings = [
             binding
