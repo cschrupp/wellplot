@@ -1071,3 +1071,80 @@ mixed repair and composed safety-layer warnings. No baseline test was
 changed to suppress them. Five focused ordinal/response regressions passed.
 Scoped lint, formatting, compilation, manifest attestation, 98-component
 single-engine reachability and diff checks passed. DRIFT_CHECK: PASS.
+
+### Slice 4 engineering smoke 001: forensic adjudication and corrective
+
+SOL independently verified `wellplot-s4-las-revise-engineering-live-001`
+at `08e86f4bac1d292c6287c3226802f54d0795fc64` (sealed ZIP SHA-256
+`f425716456ce5355f90751f4ad2fe6cc9bb3ab0e8e284c974c5531fdd8cb9e48`).
+Preserve its original FAILED terminal and archive. Readiness passed and
+compilation was EXTRACTION_COMPLETE. First output failed advertised schema and
+local typing; the native correction passed typing but failed canonical
+admission (`scalar_intent_not_authorized`). Both omitted the report objective.
+No worker ran, no publication occurred, and the saved YAML was byte-identical.
+The collector's UnboundLocalError left the terminal at zero physical attempts;
+its raw HTTP and call ledger independently establish 2 logical / 2 physical,
+one native correction, zero SDK retries. Authority was consumed.
+
+**Planner responsibility.** The compiler owns the report assignment, section
+and binding targets, and scale kind and bounds. It does not independently
+compile the explicit `fixture.las` selector. Neither the model's selector nor
+a declared source basename establishes request provenance. Do not use
+deterministic projection for this production. Pass the established facts
+(without host IDs or provenance bookkeeping) through the existing planner
+context for fully extracted revise requests targeting an existing binding's
+scale. Use operation form, preserve the independent report task where present,
+and retain model interpretation for the unresolved selector. Original scope
+attachment, coverage, worker contracts, physical grounding and postconditions
+still govern admission. No new grammar, flag, route or worker behavior.
+
+**Retained inline collector correction.** In the recovered direct-session
+invocation, move `turn_roles` above construction of the result payload, and
+populate it from the turn's `logical_call_started` entries, not from worker
+outputs. Capture reject diagnostics from
+`(facts.get("compilation") or {}).get("diagnostics", [])` and retain
+`PLANNER_GENERATION_FAIL` / `WIRE_TO_CANONICAL_FAIL` trace rows in the terminal.
+Set terminal logical total from `ledger.started_calls`; calculate the
+physical total independently of projected result records:
+
+```python
+physical_attempts_total = sum(
+    json.loads(row).get("event") == "physical_request"
+    for row in model_path.read_text().splitlines()
+)
+```
+
+For this single-turn smoke use the existing active turn counters for per-turn
+maxima, even if no record was projected. For the existing HTTP schema guard,
+read the role from `d4.current_logical_call_context()` to keep concurrent report
+and section requests role-bound. Do not edit the original terminal or introduce
+another launcher.
+
+**Provider-free evidence.** The corrected invocation used the existing
+D4 counting backend, D5 HTTP observer and general direct-session factory
+against mock HTTP. Replaying both original response bodies preserved the
+planner schema failure and canonical rejection, closed the client, sealed an
+accurate 2/2 terminal with the diagnostic, and left saved bytes unchanged
+(mock rejected ZIP SHA-256
+`4f125811d7540f5e353762f0077960cb42c84cceae6a6fd29816d1fc37e78106`).
+The positive replay used 4/4: one planner, report, section, and response call.
+It updated the well header and the existing physical GR binding
+(`main.gr.GR.3`, LAS index 3, gAPI) to linear 8–122, with exact unrelated-state
+preservation, matching canonical readback, both renders, and a truthful
+injected response (mock accepted ZIP SHA-256
+`5e00d398a2d27cac47cf05ffcfbb4a5200dd58141655c656d0257ce1407a58b5`).
+The repository integration verifies one publication on success, none for an
+invalid mixed scale, missing report task, unavailable source or unauthorized
+creation. The existing enrichment ambiguity guard remains in force.
+
+The composition still permits two planner attempts, two per participating
+worker, and one response generation. Mixed first-pass is 4; ceiling is 7,
+with zero SDK retries in the bound engineering invocation. The separate
+scientific sequence remains frozen at 13 first-pass and 22 maximum calls
+with per-turn ceilings 5/5/5/7. No live calls, smoke replay or C2 activation.
+A future live smoke requires separate fresh authority.
+
+Scoped qualification: 179 passed (notebook/MCP transactions, planner,
+enrichment and single-engine convergence). Ruff lint and format,
+compilation, D5 production-manifest attestation, 98-component reachability,
+and diff checks passed. DRIFT_CHECK: PASS.

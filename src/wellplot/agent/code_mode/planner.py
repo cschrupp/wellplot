@@ -1588,6 +1588,37 @@ class SemanticPlanner:
             "source_summary": _safe_source_summary(source_summary),
             "capabilities": _planning_catalog(self.registry),
         }
+        facts = compilation.requirements.requirements
+        if (
+            _h1_case is None
+            and mode == "revise"
+            and compilation.status is RequestCompilationStatus.EXTRACTION_COMPLETE
+            and any(
+                fact.owner_kind == OwnerKind.BINDING and fact.field == "target" for fact in facts
+            )
+            and any(
+                fact.owner_kind == OwnerKind.BINDING and fact.field == "scale_kind"
+                for fact in facts
+            )
+        ):
+            context["compiled_request_facts"] = [
+                {
+                    "owner_kind": fact.owner_kind.value,
+                    "owner_ref": fact.owner_ref,
+                    "field": fact.field,
+                    "state": fact.state.value,
+                    "value": fact.value,
+                }
+                for fact in facts
+            ]
+            context["compiled_request_guidance"] = (
+                "Use these established facts without reinterpreting them. Preserve every "
+                "compiled report assignment in report_task, including in mixed requests. "
+                "Revise the existing binding's scale using an operation-form section task, "
+                "not scalar_intent or a create operation. The facts are not exhaustive: "
+                "preserve explicit source selectors from USER REQUEST in source_hints; "
+                "the host verifies source and target identity."
+            )
         self._trace(
             "PLANNER_CONTEXT",
             context=context

@@ -354,6 +354,7 @@ def test_notebook_successive_las_sparse_revisions() -> None:
     class Backend(_McpSourceContextBackend):
         turn = "header"
         reject_scale = False
+        invalid_plan = None
 
         def __init__(self) -> None:
             super().__init__()
@@ -394,6 +395,17 @@ def test_notebook_successive_las_sparse_revisions() -> None:
                     }
                 if turn == "mixed":
                     wire["section_tasks"][0]["operations"][0]["field_values"][0]["value"] = 10.0
+                    if self.invalid_plan == "missing_report":
+                        del wire["report_task"]
+                    elif self.invalid_plan == "unavailable_source":
+                        wire["section_tasks"][0]["source_hints"] = ["missing.las"]
+                    elif self.invalid_plan == "create":
+                        operation = wire["section_tasks"][0]["operations"][0]
+                        operation.update(
+                            verb="CREATE",
+                            semantic_ref="new_gr",
+                            field_values=[{"field": "channel", "state": "SET", "value": "GR"}],
+                        )
                 if turn == "fill":
                     task = wire["section_tasks"][0]
                     task.update(
@@ -474,9 +486,12 @@ def test_notebook_successive_las_sparse_revisions() -> None:
         }
         path.write_text(yaml.safe_dump(mapping))
         backend = Backend()
+        trace = []
         notebook = DirectNotebookSession(
             session=AgentSession(
-                compiler=create_canonical_compile_facade(backend=backend, server_root=REPO_ROOT)
+                compiler=create_canonical_compile_facade(
+                    backend=backend, server_root=REPO_ROOT, trace_callback=trace.append
+                )
             ),
             provider="test",
             model="test",
@@ -491,6 +506,7 @@ def test_notebook_successive_las_sparse_revisions() -> None:
             for turn, request_text in requests.items():
                 backend.turn = turn
                 backend.calls.clear()
+                trace.clear()
                 persist.reset_mock()
                 result = asyncio.run(
                     notebook.revise(feedback=request_text, logfile_path=path, response_agent=True)
@@ -513,6 +529,24 @@ def test_notebook_successive_las_sparse_revisions() -> None:
                 assert backend.calls[-1] is ResponseAgentObservation
                 assert set(backend.calls[1:-1]) == expected
                 assert len(backend.calls[1:-1]) == len(expected)
+                (context,) = [row["context"] for row in trace if row["event"] == "PLANNER_CONTEXT"]
+                if turn in {"scale", "mixed"}:
+                    facts = context["compiled_request_facts"]
+                    assert any(
+                        fact["field"] == "target" and fact["value"] == "GR" for fact in facts
+                    )
+                    assert not any(fact["field"] == "source" for fact in facts)
+                    assert (
+                        "not scalar_intent or a create operation"
+                        in context["compiled_request_guidance"]
+                    )
+                    if turn == "mixed":
+                        assert any(
+                            fact["owner_kind"] == "report" and fact["value"] == report_values[turn]
+                            for fact in facts
+                        )
+                else:
+                    assert "compiled_request_facts" not in context
                 persist.assert_called_once()
                 assert fixture.las_path.read_bytes() == source
 
@@ -573,6 +607,22 @@ def test_notebook_successive_las_sparse_revisions() -> None:
             assert rejected.response_agent_status == "not_run"
             assert path.read_bytes() == original
             persist.assert_not_called()
+
+            backend.reject_scale = False
+            for invalid in ("missing_report", "unavailable_source", "create"):
+                backend.invalid_plan = invalid
+                backend.calls.clear()
+                rejected = asyncio.run(
+                    notebook.revise(
+                        feedback=requests["mixed"].replace("Final LAS Review", "Must not publish"),
+                        logfile_path=path,
+                        response_agent=True,
+                    )
+                )
+                assert rejected.report_facts["success"] is False, invalid
+                assert rejected.response_agent_status == "not_run", invalid
+                assert path.read_bytes() == original, invalid
+                persist.assert_not_called()
 
 
 def test_compile_only_does_not_apply_or_publish() -> None:
