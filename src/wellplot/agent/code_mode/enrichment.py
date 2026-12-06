@@ -958,7 +958,7 @@ def _resolved_section_id(
         exact = tuple(
             section
             for section in sections
-            if _normalize_lexical(getattr(section, field_name, "")) == hint
+            if hint and _normalize_lexical(getattr(section, field_name, "")) == hint
         )
         if exact:
             return _unique_section_id(exact, task_index=task_index)
@@ -966,9 +966,9 @@ def _resolved_section_id(
         section
         for section in sections
         if any(
-            hint in _normalize_lexical(getattr(section, field_name, ""))
-            or _normalize_lexical(getattr(section, field_name, "")) in hint
+            hint and label and (hint in label or label in hint)
             for field_name in ("title", "subtitle")
+            for label in (_normalize_lexical(getattr(section, field_name, "")),)
         )
     )
     if contained:

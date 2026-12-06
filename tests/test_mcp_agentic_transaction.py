@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import asyncio
+import copy
 import hashlib
+import json
 import shutil
 import tempfile
 from pathlib import Path
@@ -20,12 +22,13 @@ from tests._mcp_fixtures import (
     create_mcp_fixture_paths,
 )
 
+from wellplot.agent.code_mode.canonical_workers import ReportSemanticResponse
 from wellplot.agent.code_mode.obligations import (
     RequestObligation,
     verify_document_postconditions,
 )
 from wellplot.agent.code_mode.planner import _PlannerWirePlan
-from wellplot.agent.code_mode.semantic_actions import UpdateCurveScaleAction
+from wellplot.agent.code_mode.semantic_actions import AddFillAction, UpdateCurveScaleAction
 from wellplot.agent.code_mode.source_loader import LogfileSourceLoader
 from wellplot.agent.code_mode.state import SemanticReleaseCustody
 from wellplot.agent.composition import create_canonical_compile_facade
@@ -35,6 +38,7 @@ from wellplot.agent.direct_notebook import (
     _load_document_context,
 )
 from wellplot.agent.providers.base import ProviderMetrics, StructuredGenerationResult
+from wellplot.agent.response_agent import ResponseAgentObservation
 from wellplot.agent.session import (
     AgentMetrics,
     AgentSession,
@@ -334,6 +338,241 @@ def test_notebook_and_mcp_revisions_persist_equivalent_canonical_documents() -> 
         "max": 125.0,
         "reverse": False,
     }
+
+
+def test_notebook_successive_las_sparse_revisions() -> None:
+    """Qualify the same saved LAS document through sparse and mixed revisions."""
+    scale_request = "In Main Log, set the GR curve to a linear 5-125 scale using fixture.las."
+    requests = {
+        "header": "Well: LAS Review",
+        "scale": scale_request,
+        "fill": "Split the GR curve fill at baseline 0.",
+        "mixed": "Well: Final LAS Review\n" + scale_request.replace("5-125", "10-120"),
+    }
+    report_values = {"header": "LAS Review", "mixed": "Final LAS Review"}
+
+    class Backend(_McpSourceContextBackend):
+        turn = "header"
+        reject_scale = False
+
+        def __init__(self) -> None:
+            super().__init__()
+            self.calls: list[type[object]] = []
+
+        async def generate_structured(
+            self, request: object, *, response_model: type[object]
+        ) -> StructuredGenerationResult[object]:
+            self.calls.append(response_model)
+            turn = self.turn
+            if response_model is _PlannerWirePlan:
+                candidate = await super().generate_structured(
+                    request, response_model=response_model
+                )
+                wire = candidate.value.model_dump(mode="json")
+                if turn == "header":
+                    wire["section_tasks"] = []
+                if turn in report_values:
+                    wire["report_task"] = {
+                        "goal": "Change the well header value.",
+                        "capability_ids": ["report.standard"],
+                        "operations": [
+                            {
+                                "local_ref": "set_well",
+                                "scope_ref": "report",
+                                "verb": "SET",
+                                "object_kind": "report_field",
+                                "target_clue": "well",
+                                "field_values": [
+                                    {
+                                        "field": "metadata",
+                                        "state": "SET",
+                                        "value": report_values[turn],
+                                    }
+                                ],
+                            }
+                        ],
+                    }
+                if turn == "mixed":
+                    wire["section_tasks"][0]["operations"][0]["field_values"][0]["value"] = 10.0
+                if turn == "fill":
+                    task = wire["section_tasks"][0]
+                    task.update(
+                        existing_section_hint=None,
+                        source_hints=[],
+                        capability_ids=[*task["capability_ids"], "fill.curve"],
+                        operations=[
+                            {
+                                "local_ref": "add_fill",
+                                "scope_ref": task["scope_ref"],
+                                "verb": "CREATE",
+                                "object_kind": "fill",
+                                "semantic_ref": "split_fill",
+                                "target_clue": "GR",
+                            }
+                        ],
+                    )
+                payload = wire
+            elif response_model is ReportSemanticResponse:
+                payload = {
+                    "general_fields": [{"slot_id": "general.well", "value": report_values[turn]}]
+                }
+            elif response_model is AddFillAction:
+                contract = json.loads(request.user_prompt)["section_work_contract"]
+                handle = contract["target_handle"]
+                payload = {
+                    "action": "add_fill",
+                    "target": {"handle": handle},
+                    "fill": {
+                        "kind": "baseline_split",
+                        "semantic_id": "split_fill",
+                        "target_binding": handle,
+                        "baseline": 0,
+                    },
+                }
+            elif response_model is UpdateCurveScaleAction and turn == "mixed":
+                handle = json.loads(request.user_prompt)["section_work_contract"]["target_handle"]
+                payload = {
+                    "action": "update_curve_scale",
+                    "target": {"handle": "unapproved-curve" if self.reject_scale else handle},
+                    "scale": {"kind": "linear", "minimum": 10, "maximum": 120},
+                }
+            elif response_model is ResponseAgentObservation:
+                payload = {"response": "The requested changes were saved and verified."}
+            else:
+                return await super().generate_structured(request, response_model=response_model)
+            return StructuredGenerationResult(
+                value=response_model.model_validate(payload), metrics=ProviderMetrics()
+            )
+
+    def canonical(path: Path) -> dict[str, Any]:
+        document = _load_document_context(path, root=REPO_ROOT).document.model_dump(mode="json")
+
+        def remove_compatibility(value: object) -> None:
+            if isinstance(value, dict):
+                # Legacy serialization mirrors are not independent authoring state.
+                if isinstance(extensions := value.get("extensions"), dict):
+                    extensions.pop("compatibility", None)
+                for child in value.values():
+                    remove_compatibility(child)
+            elif isinstance(value, list):
+                for child in value:
+                    remove_compatibility(child)
+
+        remove_compatibility(document)
+        return document
+
+    with tempfile.TemporaryDirectory(dir=REPO_ROOT, prefix="las-revise-") as directory:
+        fixture = create_mcp_fixture_paths(Path(directory))
+        path = fixture.single_logfile
+        mapping = yaml.safe_load(path.read_text())
+        layout = mapping["document"]["layout"]
+        layout["log_sections"][0]["data"]["source_path"] = str(fixture.las_path)
+        for binding in mapping["document"]["bindings"]["channels"]:
+            binding.setdefault("label", binding["channel"])
+        layout["heading"] = {
+            "general_fields": [{"key": "well", "label": "Well", "value": "Before"}]
+        }
+        path.write_text(yaml.safe_dump(mapping))
+        backend = Backend()
+        notebook = DirectNotebookSession(
+            session=AgentSession(
+                compiler=create_canonical_compile_facade(backend=backend, server_root=REPO_ROOT)
+            ),
+            provider="test",
+            model="test",
+            credential_source=None,
+            server_root=REPO_ROOT,
+        )
+        source = fixture.las_path.read_bytes()
+        before = canonical(path)
+        with patch.object(
+            mcp_service, "persist_authoring_document", wraps=mcp_service.persist_authoring_document
+        ) as persist:
+            for turn, request_text in requests.items():
+                backend.turn = turn
+                backend.calls.clear()
+                persist.reset_mock()
+                result = asyncio.run(
+                    notebook.revise(feedback=request_text, logfile_path=path, response_agent=True)
+                )
+                assert result.report_facts["success"], (
+                    turn,
+                    result.user_report.why_not,
+                    backend.calls,
+                )
+                assert result.report_facts["publication_readback"]["matches_candidate"]
+                assert result.response_agent_status == "succeeded"
+                assert result.report_preview_png and result.section_preview_png
+                expected = {
+                    "header": {ReportSemanticResponse},
+                    "scale": {UpdateCurveScaleAction},
+                    "fill": {AddFillAction},
+                    "mixed": {ReportSemanticResponse, UpdateCurveScaleAction},
+                }[turn]
+                assert backend.calls[0] is _PlannerWirePlan
+                assert backend.calls[-1] is ResponseAgentObservation
+                assert set(backend.calls[1:-1]) == expected
+                assert len(backend.calls[1:-1]) == len(expected)
+                persist.assert_called_once()
+                assert fixture.las_path.read_bytes() == source
+
+                after = canonical(path)
+                restored = copy.deepcopy(after)
+                gr_index = next(
+                    index
+                    for index, track in enumerate(after["sections"][0]["tracks"])
+                    if track["id"] == "gr"
+                )
+                track = after["sections"][0]["tracks"][gr_index]
+                restored_track = restored["sections"][0]["tracks"][gr_index]
+                before_track = before["sections"][0]["tracks"][gr_index]
+                (gr,) = track["bindings"]
+                assert gr["channel"] == "GR"
+                assert gr["binding_id"] == before_track["bindings"][0]["binding_id"]
+                if turn in report_values:
+                    (well,) = after["header"]["general_fields"]
+                    assert well["value"]["value"] == report_values[turn]
+                    restored["header"]["general_fields"][0]["value"] = before["header"][
+                        "general_fields"
+                    ][0]["value"]
+                if turn in {"scale", "mixed"}:
+                    bounds = (5, 125) if turn == "scale" else (10, 120)
+                    assert (gr["scale"]["minimum"], gr["scale"]["maximum"]) == bounds
+                    assert gr["scale"]["kind"] == "linear"
+                    restored_track["bindings"][0]["scale"] = before_track["bindings"][0]["scale"]
+                if turn == "fill":
+                    (fill,) = track["fills"]
+                    assert fill["binding_id"] == gr["binding_id"]
+                    assert fill["kind"] == "baseline_split"
+                    assert fill["baseline"]["value"] == 0
+                    restored_track["fills"] = before_track["fills"]
+                assert restored == before, turn
+                before = after
+            original = path.read_bytes()
+            backend.reject_scale = True
+            backend.calls.clear()
+            report_values["mixed"] = "Must not publish"
+            persist.reset_mock()
+            rejected = asyncio.run(
+                notebook.revise(
+                    feedback=requests["mixed"].replace("Final LAS Review", "Must not publish"),
+                    logfile_path=path,
+                    response_agent=True,
+                )
+            )
+            assert rejected.report_facts["success"] is False
+            assert any(
+                item["code"] == "worker_contract_incomplete"
+                for item in rejected.report_facts["compilation"]["diagnostics"]
+            )
+            assert set(backend.calls) == {
+                _PlannerWirePlan,
+                ReportSemanticResponse,
+                UpdateCurveScaleAction,
+            }
+            assert rejected.response_agent_status == "not_run"
+            assert path.read_bytes() == original
+            persist.assert_not_called()
 
 
 def test_compile_only_does_not_apply_or_publish() -> None:

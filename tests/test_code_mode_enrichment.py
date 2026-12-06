@@ -614,6 +614,39 @@ def test_section_hint_containment_requires_one_match(tmp_path: Path) -> None:
         assert ambiguous_mode.value.code is EnrichmentErrorCode.SECTION_HINT_AMBIGUOUS
 
 
+def test_blank_section_labels_do_not_supply_containment_evidence(tmp_path: Path) -> None:
+    """A blank subtitle cannot resolve an unknown hint or make a valid hint ambiguous."""
+    enricher, _ = _enricher(tmp_path)
+    document = _document()
+    document.sections[1].subtitle = None
+    resolved = enricher.enrich(
+        plan=_plan(hint="Extended CBL presentation"),
+        document=document,
+        source_candidates=(),
+        mode="revise",
+    )
+    assert resolved.sections[0].section_id == "main"
+    for hint in ("Unknown pass", "   "):
+        task = _plan().section_tasks[0].model_copy(update={"existing_section_hint": hint})
+        with pytest.raises(SemanticEnrichmentError) as failure:
+            enricher.enrich(
+                plan=_plan().model_copy(update={"section_tasks": (task,)}),
+                document=document,
+                source_candidates=(),
+                mode="revise",
+            )
+        assert failure.value.code is EnrichmentErrorCode.SECTION_HINT_UNRESOLVED
+    document.sections[1].subtitle = "CBL comparison"
+    with pytest.raises(SemanticEnrichmentError) as ambiguous:
+        enricher.enrich(
+            plan=_plan(hint="CBL"),
+            document=document,
+            source_candidates=(),
+            mode="revise",
+        )
+    assert ambiguous.value.code is EnrichmentErrorCode.SECTION_HINT_AMBIGUOUS
+
+
 def test_new_section_has_no_allocated_id_and_existing_channels_use_facade(tmp_path: Path) -> None:
     """New tasks remain unresolved while existing tasks receive canonical projections."""
     (tmp_path / "main.las").write_text("source", encoding="utf-8")

@@ -10,6 +10,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, ValidationError
 
 from ...capabilities import CapabilityRegistry
+from .obligations import ObligationState, OwnerKind, RequestCompilationStatus
 from .planner import PlannerSemanticError, SemanticPlan, validate_semantic_plan
 
 REPORT_BOUNDARY_POLICY_VERSION = "cm58.report-boundary.v3"
@@ -295,6 +296,20 @@ def enforce_report_boundary_safety(
     """Enforce v3 report-boundary admissibility before semantic enrichment."""
     intent = classify_report_boundary_intent(request)
     report_task = plan.report_task
+    compilation = plan.requirement_compilation
+    if (
+        intent is ReportBoundaryIntent.SECTION_ONLY
+        and compilation is not None
+        and compilation.status is RequestCompilationStatus.EXTRACTION_COMPLETE
+        and any(
+            item.owner_kind is OwnerKind.REPORT
+            and item.field == "metadata"
+            and item.state is ObligationState.SET
+            for item in compilation.requirements.requirements
+        )
+    ):
+        # A verified metadata fact is stronger than the absence of a report keyword.
+        intent = ReportBoundaryIntent.MIXED
 
     if intent is ReportBoundaryIntent.REPORT_ONLY:
         if report_task is None:

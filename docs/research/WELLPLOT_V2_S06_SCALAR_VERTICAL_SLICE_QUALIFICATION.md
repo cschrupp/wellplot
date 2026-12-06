@@ -1032,3 +1032,42 @@ concurrent saved-file edit during no-op response verification and the
 existing failure and freshness cases. Scoped Ruff, compilation, manifest
 attestation, 98-component reachability and diff checks passed. No live
 inference or production activation. S06 remains open. DRIFT_CHECK: PASS.
+
+### Slice 4 provider-free candidate
+
+Baseline: `ce62be8a1f508e224300aec74c3b1603dbf5fe33`. The existing section
+resolver now ignores empty labels during exact and containment matching.
+Exact title/subtitle precedence and fail-closed uniqueness remain intact.
+Mixed notebook qualification exposed one additional gap: the lexical report
+boundary dropped a report task for an independently compiled `Well:`
+metadata assignment when the same request also contained section work.
+The existing boundary now treats that authoritative compiled metadata as
+report intent; no grammar, worker, verifier or routing changes.
+
+| ID | Provider-free delivery evidence |
+|---|---|
+| LAS-01 | Existing section grounding, exact and unique containment, and refreshed scope from the saved LAS document. |
+| LAS-02 | Sparse well header update, independently and alongside a scale edit; unrelated canonical fields unchanged. |
+| LAS-03 | Accepted scalar track-creation regression reused; not restaged as part of the new sequence. |
+| LAS-04 | Accepted scalar physical GR binding regression reused; not restaged as part of the new sequence. |
+| LAS-05 | Grounded GR linear scale revision and a later mixed re-revision; sibling curves and presentation preserved. |
+| LAS-06 | Standalone baseline split at zero on the same persisted GR binding after the scale revision; no same-request dependent execution. |
+| LAS-07 | Canonical per-turn comparisons after masking only the expected delta and generated legacy compatibility mirrors. |
+| LAS-08 | Bad or ambiguous hints fail closed; existing source/snapshot and fill rejection tests retained. Rejected mixed scale prevents the header half from publishing. |
+| LAS-09 | Four successful notebook revisions on the same saved fixture; one publication, matching readback and section/report previews per turn. |
+
+Limitations: the sequence qualifies sparse metadata, scalar scale and one
+standalone split geometry, not arbitrary existing-curve style, general
+two-endpoint fill authoring or combined prerequisite/fill execution. Fixture
+bindings use explicit existing labels so unrelated label preservation is
+asserted without relying on legacy serialization defaults. All C2 guards
+remain active. No live inference, dependency changes or production promotion.
+
+Qualification: 161 passes in the enrichment, notebook/MCP transaction,
+report-boundary, worker-authorization and S06 host-safeguard selection. Three
+existing report-boundary graph failures reproduced with the two changed
+runtime modules loaded from the accepted parent: section-only cleanup,
+mixed repair and composed safety-layer warnings. No baseline test was
+changed to suppress them. Five focused ordinal/response regressions passed.
+Scoped lint, formatting, compilation, manifest attestation, 98-component
+single-engine reachability and diff checks passed. DRIFT_CHECK: PASS.
