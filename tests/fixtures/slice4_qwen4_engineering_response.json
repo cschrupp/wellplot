@@ -1,0 +1,5 @@
+{
+  "archive_sha256": "dd60a6cb7c6517e42bb2b504869ba5af937a28ea8f867b0a5b3d891c483b39b8",
+  "request": "Well: LAS Engineering Check\nIn Main Log, set the GR curve to a linear 8-122 scale using fixture.las.",
+  "captured_content": "{\"response\":\"Done. The GR curve in the Main Log section is now set to a linear scale with a range of 8 to 122. The saved document reflects this change and has been verified.\"}"
+}

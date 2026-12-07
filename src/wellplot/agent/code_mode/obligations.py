@@ -2213,6 +2213,16 @@ def _request_scope_declarations(
     return ScopeDeclarationSet(scopes=tuple(scopes))
 
 
+def is_bounded_sparse_revision(request: str) -> bool:
+    """Recognize only the full-input sparse projection production."""
+    lines = request.strip().split("\n")
+    has_header = _SPARSE_WELL_HEADER_RE.fullmatch(lines[0]) is not None
+    return (len(lines) == 1 and has_header) or (
+        (len(lines) == 1 or len(lines) == 2 and has_header)
+        and _SPARSE_SCALE_REVISION_RE.fullmatch(lines[-1]) is not None
+    )
+
+
 def compile_request_contract(request: str) -> RequestCompilationResult:
     """Compile request facts once and independently verify supported coverage."""
     if not isinstance(request, str) or not request.strip():
@@ -2367,12 +2377,6 @@ def compile_request_contract(request: str) -> RequestCompilationResult:
             else ()
         ),
     )
-    lines = request.strip().split("\n")
-    has_header = _SPARSE_WELL_HEADER_RE.fullmatch(lines[0]) is not None
-    sparse_revision = (len(lines) == 1 and has_header) or (
-        (len(lines) == 1 or len(lines) == 2 and has_header)
-        and _SPARSE_SCALE_REVISION_RE.fullmatch(lines[-1]) is not None
-    )
     return RequestCompilationResult(
         requirements=requirement_set,
         anchors=anchors,
@@ -2382,7 +2386,8 @@ def compile_request_contract(request: str) -> RequestCompilationResult:
             ordinal_scalar and status is RequestCompilationStatus.EXTRACTION_COMPLETE
         ),
         sparse_revision_production=(
-            sparse_revision and status is RequestCompilationStatus.EXTRACTION_COMPLETE
+            status is RequestCompilationStatus.EXTRACTION_COMPLETE
+            and is_bounded_sparse_revision(request)
         ),
     )
 

@@ -20,7 +20,12 @@ from ..mcp import service as mcp_service
 from ..model.authoring import AuthoringDocumentSpec
 from ._private_apply import _apply_private_authoring
 from .code_mode.enrichment import validate_enriched_snapshot
-from .code_mode.obligations import ObligationState, RequestCompilationStatus
+from .code_mode.obligations import (
+    ObligationState,
+    OwnerKind,
+    RequestCompilationStatus,
+    is_bounded_sparse_revision,
+)
 from .composition import create_canonical_compile_facade, create_provider_backend
 from .providers.base import ProviderRequestError, StructuredGenerationRequest
 from .response_agent import ResponseAgentObservation
@@ -407,7 +412,7 @@ def _saved_document_response_view(
     logfile_path: Path,
     root: Path,
     content_sha256: str,
-) -> dict[str, object]:
+) -> tuple[AuthoringDocumentSpec, dict[str, object]]:
     """Project the reloaded saved document without exposing filesystem paths or IDs."""
     spec = load_logfile_text(
         draft_text,
@@ -450,12 +455,16 @@ def _saved_document_response_view(
                 "tracks": tracks,
             }
         )
-    return {
+    return document, {
         "content_sha256": content_sha256,
         "canonical_document_sha256": _canonical_document_sha256(document),
         "name": document.name,
         "title": document.title,
         "subtitle": document.subtitle,
+        "general_header_fields": [
+            {"key": field.key, "label": field.label, "value": field.value.value}
+            for field in document.header.general_fields
+        ],
         "sections": sections,
     }
 
@@ -571,6 +580,115 @@ def _response_transaction_view(
         "operation_outcomes": projected_result.operation_outcomes,
         "unresolved_work": tuple(unresolved_work),
     }
+
+
+def _saved_sparse_revision_acknowledgement(
+    *,
+    request: str,
+    document: AuthoringDocumentSpec,
+    compile_result: AgentSessionResult,
+    execution: AuthoringExecutionResult | None,
+) -> str | None:
+    """Acknowledge only exact, completed sparse objectives, from readback values."""
+    compilation = compile_result.requirement_compilation
+    inspected = compile_result.inspection_context
+    if (
+        not is_bounded_sparse_revision(request)
+        or compilation is None
+        or compilation.requirements.dependencies
+        or compilation.requirements.shared_scope_rules
+        or inspected is None
+        or execution is None
+        or not execution.success
+    ):
+        return None
+    facts = compilation.requirements.requirements
+    fields = {(fact.owner_kind, fact.field): fact for fact in facts}
+    if len(fields) != len(facts) or any(fact.state is not ObligationState.SET for fact in facts):
+        return None
+    expected: set[tuple[str, str]] = set()
+    changes: list[str] = []
+    report = fields.pop((OwnerKind.REPORT, "metadata"), None)
+    if report is not None:
+        metadata = [
+            binding
+            for binding in inspected.report.metadata_bindings
+            if binding.fact == report
+            and binding.status == "resolved"
+            and binding.group == "general"
+        ]
+        if report.owner_ref != "well" or len(metadata) != 1:
+            return None
+        slots = [
+            field
+            for field in document.header.general_fields
+            if field.slot_id == metadata[0].slot_id
+        ]
+        if len(slots) != 1 or slots[0].value.value is None or slots[0].value.value != report.value:
+            return None
+        (slot,) = slots
+        changes.append(f"{slot.label}: {slot.value.value}")
+        expected.add(("header_slot", slot.slot_id))
+    if fields:
+        if (
+            set(fields)
+            != {
+                (OwnerKind.SECTION, "target"),
+                (OwnerKind.SOURCE, "source"),
+                (OwnerKind.BINDING, "target"),
+                (OwnerKind.BINDING, "scale_kind"),
+                (OwnerKind.BINDING, "scale_minimum"),
+                (OwnerKind.BINDING, "scale_maximum"),
+            }
+            or len(inspected.sections) != 1
+        ):
+            return None
+        section_context = inspected.sections[0]
+        sections = [
+            section for section in document.sections if section.id == section_context.section_id
+        ]
+        target = str(fields[OwnerKind.BINDING, "target"].value).casefold()
+        curves = [
+            curve for curve in section_context.existing_curves if curve.channel.casefold() == target
+        ]
+        if len(sections) != 1 or len(curves) != 1 or not curves[0].physical_identity:
+            return None
+        (section,) = sections
+        (curve,) = curves
+        bindings = [
+            binding
+            for track in section.tracks
+            if track.id == curve.track_id
+            for binding in getattr(track, "bindings", ())
+            if binding.binding_id == curve.binding_id and binding.channel == curve.channel
+        ]
+        if len(bindings) != 1 or bindings[0].scale is None:
+            return None
+        scale = bindings[0].scale
+        if (scale.kind.value, scale.minimum, scale.maximum) != tuple(
+            fields[OwnerKind.BINDING, field].value
+            for field in ("scale_kind", "scale_minimum", "scale_maximum")
+        ):
+            return None
+        changes.append(
+            f"{curve.channel} in {section.title}: {scale.kind.value} scale "
+            f"{scale.minimum} to {scale.maximum}"
+        )
+        expected.add(("curve_binding", curve.binding_id))
+    if (
+        not expected
+        or len(execution.outcomes) != len(expected)
+        or {(outcome.object_kind.value, outcome.object_id) for outcome in execution.outcomes}
+        != expected
+        or not all(
+            outcome.action.value == "update"
+            and outcome.status.value == "completed"
+            and outcome.postcondition_verified
+            for outcome in execution.outcomes
+        )
+    ):
+        return None
+    return "Saved and verified: " + "; ".join(changes) + "."
 
 
 @dataclass(frozen=True, slots=True)
@@ -731,6 +849,7 @@ class DirectNotebookSession:
             original_context=context,
             compile_result=result,
             projected_result=projected,
+            execution=execution,
         )
 
     def _project_result(
@@ -968,6 +1087,7 @@ class DirectNotebookSession:
         original_context: _NotebookDocumentContext,
         compile_result: AgentSessionResult,
         projected_result: AuthoringResult,
+        execution: AuthoringExecutionResult | None,
     ) -> AuthoringResult:
         """Answer from the actual saved document and canonical transaction evidence."""
         try:
@@ -981,7 +1101,7 @@ class DirectNotebookSession:
                         "I cannot confirm its current state."
                     ),
                 )
-            saved_document = _saved_document_response_view(
+            saved_model, saved_document = _saved_document_response_view(
                 projected_result.draft_text,
                 logfile_path=logfile_path,
                 root=self.server_root,
@@ -1035,12 +1155,8 @@ class DirectNotebookSession:
             facts = projected_result.report_facts
             compilation = compile_result.requirement_compilation
             inspected = compile_result.inspection_context
-            verified_no_op = (
-                transaction["status"] == "saved_state_verified"
-                and facts.get("success") is True
-                and facts.get("apply_status") == "no_op"
-                and facts.get("changed") is False
-                and not projected_result.operation_outcomes
+            fully_resolved = (
+                facts.get("success") is True
                 and not transaction["unresolved_work"]
                 and not projected_result.needs_clarification
                 and not projected_result.user_report.needs_clarification
@@ -1059,14 +1175,39 @@ class DirectNotebookSession:
                     item.state not in {ObligationState.UNRESOLVED, ObligationState.CONFLICTING}
                     for item in compilation.requirements.requirements
                 )
+            )
+            verified_no_op = (
+                fully_resolved
+                and transaction["status"] == "saved_state_verified"
+                and facts.get("apply_status") == "no_op"
+                and facts.get("changed") is False
+                and not projected_result.operation_outcomes
                 and saved_document["content_sha256"] == original_context.source_file_sha256
             )
+            deterministic_reason = None
+            response_text = None
             if verified_no_op:
+                deterministic_reason = "verified_no_op"
                 response_text = (
                     "The saved document already satisfies the request. "
                     "I verified it; no changes were made or saved."
                 )
-            else:
+            elif (
+                fully_resolved
+                and transaction["status"] == "published_and_verified"
+                and facts.get("apply_status") == "persisted"
+                and inspected_facts["status"] == "verified"
+                and not projected_result.user_report.request_inconsistencies
+            ):
+                response_text = _saved_sparse_revision_acknowledgement(
+                    request=request,
+                    document=saved_model,
+                    compile_result=compile_result,
+                    execution=execution,
+                )
+                if response_text is not None:
+                    deterministic_reason = "verified_sparse_revision"
+            if response_text is None:
                 manual_bytes = (self.server_root / RESPONSE_AGENT_MANUAL_PATH).read_bytes()
                 if hashlib.sha256(manual_bytes).hexdigest() != RESPONSE_AGENT_MANUAL_SHA256:
                     return _response_agent_failure(
@@ -1101,7 +1242,7 @@ class DirectNotebookSession:
 
         try:
             current_bytes = logfile_path.read_bytes()
-            current_view = _saved_document_response_view(
+            _, current_view = _saved_document_response_view(
                 current_bytes.decode("utf-8"),
                 logfile_path=logfile_path,
                 root=self.server_root,
@@ -1143,8 +1284,8 @@ class DirectNotebookSession:
             )
 
         facts = dict(projected_result.report_facts)
-        if verified_no_op:
-            facts["response_agent"] = {"status": "not_run", "reason": "verified_no_op"}
+        if deterministic_reason is not None:
+            facts["response_agent"] = {"status": "not_run", "reason": deterministic_reason}
             return replace(
                 projected_result,
                 final_text=response_text,

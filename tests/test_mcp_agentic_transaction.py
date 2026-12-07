@@ -8,6 +8,7 @@ import hashlib
 import json
 import shutil
 import tempfile
+from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, Never
@@ -39,6 +40,7 @@ from wellplot.agent.direct_notebook import (
 )
 from wellplot.agent.providers.base import ProviderMetrics, StructuredGenerationResult
 from wellplot.agent.response_agent import ResponseAgentObservation
+from wellplot.agent.results import AuthoringResult
 from wellplot.agent.session import (
     AgentMetrics,
     AgentSession,
@@ -340,7 +342,8 @@ def test_notebook_and_mcp_revisions_persist_equivalent_canonical_documents() -> 
     }
 
 
-def test_notebook_successive_las_sparse_revisions() -> None:
+@pytest.mark.parametrize("engineering_replay", [False, True])
+def test_notebook_successive_las_sparse_revisions(engineering_replay: bool) -> None:
     """Qualify the same saved LAS document through sparse and mixed revisions."""
     scale_request = "In Main Log, set the GR curve to a linear 5-125 scale using fixture.las."
     requests = {
@@ -349,7 +352,15 @@ def test_notebook_successive_las_sparse_revisions() -> None:
         "fill": "Split the GR curve fill at baseline 0.",
         "mixed": "Well: Final LAS Review\n" + scale_request.replace("5-125", "10-120"),
     }
-    report_values = {"header": "LAS Review", "mixed": "Final LAS Review"}
+    evidence = json.loads(
+        (Path(__file__).parent / "fixtures/slice4_qwen4_engineering_response.json").read_text()
+    )
+    incomplete_reply = json.loads(evidence["captured_content"])
+    mixed_value, mixed_bounds = "Final LAS Review", (10, 120)
+    if engineering_replay:
+        requests["mixed"] = evidence["request"]
+        mixed_value, mixed_bounds = "LAS Engineering Check", (8, 122)
+    report_values = {"header": "LAS Review", "mixed": mixed_value}
 
     class Backend(_McpSourceContextBackend):
         turn = "header"
@@ -394,7 +405,9 @@ def test_notebook_successive_las_sparse_revisions() -> None:
                         ],
                     }
                 if turn == "mixed":
-                    wire["section_tasks"][0]["operations"][0]["field_values"][0]["value"] = 10.0
+                    wire["section_tasks"][0]["operations"][0]["field_values"][0]["value"] = (
+                        mixed_bounds[0]
+                    )
                     if self.invalid_plan == "missing_report":
                         del wire["report_task"]
                     elif self.invalid_plan == "unavailable_source":
@@ -446,10 +459,26 @@ def test_notebook_successive_las_sparse_revisions() -> None:
                 payload = {
                     "action": "update_curve_scale",
                     "target": {"handle": "unapproved-curve" if self.reject_scale else handle},
-                    "scale": {"kind": "linear", "minimum": 10, "maximum": 120},
+                    "scale": {
+                        "kind": "linear",
+                        "minimum": mixed_bounds[0],
+                        "maximum": mixed_bounds[1],
+                    },
                 }
             elif response_model is ResponseAgentObservation:
-                payload = {"response": "The requested changes were saved and verified."}
+                view = json.loads(request.user_prompt)["saved_document"]
+                assert view["general_header_fields"] == [
+                    {
+                        "key": "well",
+                        "label": "Well",
+                        "value": report_values["mixed" if turn == "mixed" else "header"],
+                    }
+                ]
+                payload = (
+                    incomplete_reply
+                    if turn == "mixed"
+                    else {"response": "The requested changes were saved and verified."}
+                )
             else:
                 return await super().generate_structured(request, response_model=response_model)
             return StructuredGenerationResult(
@@ -500,9 +529,23 @@ def test_notebook_successive_las_sparse_revisions() -> None:
         )
         source = fixture.las_path.read_bytes()
         before = canonical(path)
-        with patch.object(
-            mcp_service, "persist_authoring_document", wraps=mcp_service.persist_authoring_document
-        ) as persist:
+        response_inputs: dict[str, Any] = {}
+        generate_response = DirectNotebookSession._generate_response_agent
+
+        async def capture_response(
+            session: DirectNotebookSession, **kwargs: object
+        ) -> AuthoringResult:
+            response_inputs.update(kwargs)
+            return await generate_response(session, **response_inputs)
+
+        with (
+            patch.object(
+                mcp_service,
+                "persist_authoring_document",
+                wraps=mcp_service.persist_authoring_document,
+            ) as persist,
+            patch.object(DirectNotebookSession, "_generate_response_agent", capture_response),
+        ):
             for turn, request_text in requests.items():
                 backend.turn = turn
                 backend.calls.clear()
@@ -517,7 +560,6 @@ def test_notebook_successive_las_sparse_revisions() -> None:
                     backend.calls,
                 )
                 assert result.report_facts["publication_readback"]["matches_candidate"]
-                assert result.response_agent_status == "succeeded"
                 assert result.report_preview_png and result.section_preview_png
                 expected = {
                     "header": {ReportSemanticResponse},
@@ -525,16 +567,31 @@ def test_notebook_successive_las_sparse_revisions() -> None:
                     "fill": {AddFillAction},
                     "mixed": {ReportSemanticResponse, UpdateCurveScaleAction},
                 }[turn]
-                assert backend.calls[-1] is ResponseAgentObservation
                 stages = {row["event"] for row in trace}
                 if turn == "fill":
                     assert backend.calls[0] is _PlannerWirePlan
+                    assert backend.calls[-1] is ResponseAgentObservation
+                    assert result.response_agent_status == "succeeded"
                     assert "PLANNER_GENERATION_PASS" in stages
                     worker_calls = backend.calls[1:-1]
                 else:
                     assert "HOST_SPARSE_REVISION_PROJECTION_PASS" in stages
                     assert "PLANNER_GENERATION_ENTER" not in stages
-                    worker_calls = backend.calls[:-1]
+                    worker_calls = backend.calls
+                    assert result.response_agent_status == "not_run"
+                    assert (
+                        result.report_facts["response_agent"]["reason"]
+                        == "verified_sparse_revision"
+                    )
+                    assert result.final_text.startswith("Saved and verified:")
+                    if turn in report_values:
+                        assert f"Well: {report_values[turn]}" in result.final_text
+                    if turn in {"scale", "mixed"}:
+                        bounds = (5, 125) if turn == "scale" else mixed_bounds
+                        assert (
+                            f"GR in Main Log: linear scale {float(bounds[0])} to {float(bounds[1])}"
+                            in result.final_text
+                        )
                 assert set(worker_calls) == expected
                 assert len(worker_calls) == len(expected)
                 persist.assert_called_once()
@@ -560,7 +617,7 @@ def test_notebook_successive_las_sparse_revisions() -> None:
                         "general_fields"
                     ][0]["value"]
                 if turn in {"scale", "mixed"}:
-                    bounds = (5, 125) if turn == "scale" else (10, 120)
+                    bounds = (5, 125) if turn == "scale" else mixed_bounds
                     assert (gr["scale"]["minimum"], gr["scale"]["maximum"]) == bounds
                     assert gr["scale"]["kind"] == "linear"
                     restored_track["bindings"][0]["scale"] = before_track["bindings"][0]["scale"]
@@ -573,13 +630,56 @@ def test_notebook_successive_las_sparse_revisions() -> None:
                 assert restored == before, turn
                 before = after
             original = path.read_bytes()
+            if engineering_replay:
+                execution = response_inputs["execution"]
+                assert len(execution.outcomes) == 2
+                partial = execution.model_copy(update={"outcomes": execution.outcomes[1:]})
+                compiled = response_inputs["compile_result"]
+                inspected = compiled.inspection_context
+                unresolved = inspected.plan.model_copy(
+                    update={"unresolved_requirements": ("Unresolved requested work",)}
+                )
+                incomplete = compiled.model_copy(
+                    update={"inspection_context": inspected.model_copy(update={"plan": unresolved})}
+                )
+                for overrides in (
+                    {"execution": partial},
+                    {"compile_result": incomplete},
+                ):
+                    response = asyncio.run(
+                        generate_response(notebook, **(response_inputs | overrides))
+                    )
+                    assert response.response_agent_status == "succeeded"
+                    assert response.final_text == incomplete_reply["response"]
+                    assert "LAS Engineering Check" not in response.final_text
+                    assert path.read_bytes() == original
+                blocked_facts = copy.deepcopy(response_inputs["projected_result"].report_facts)
+                blocked_facts["publication_readback"]["expected_canonical_sha256"] = "0" * 64
+                blocked = replace(response_inputs["projected_result"], report_facts=blocked_facts)
+                response = asyncio.run(
+                    generate_response(notebook, **(response_inputs | {"projected_result": blocked}))
+                )
+                assert (
+                    response.report_facts["response_agent"]["reason"] == "transaction_not_verified"
+                )
+                with patch(
+                    "wellplot.agent.direct_notebook._response_inspected_facts",
+                    return_value={"status": "stale", "sections": []},
+                ):
+                    response = asyncio.run(generate_response(notebook, **response_inputs))
+                assert (
+                    response.report_facts["response_agent"]["reason"]
+                    == "inspected_source_state_stale"
+                )
+                assert path.read_bytes() == original
+                persist.assert_called_once()
             backend.reject_scale = True
             backend.calls.clear()
             report_values["mixed"] = "Must not publish"
             persist.reset_mock()
             rejected = asyncio.run(
                 notebook.revise(
-                    feedback=requests["mixed"].replace("Final LAS Review", "Must not publish"),
+                    feedback=requests["mixed"].replace(mixed_value, "Must not publish"),
                     logfile_path=path,
                     response_agent=True,
                 )
@@ -616,7 +716,7 @@ def test_notebook_successive_las_sparse_revisions() -> None:
                 rejected = asyncio.run(
                     notebook.revise(
                         feedback="Please apply these revisions:\n"
-                        + requests["mixed"].replace("Final LAS Review", "Must not publish"),
+                        + requests["mixed"].replace(mixed_value, "Must not publish"),
                         logfile_path=path,
                         response_agent=True,
                     )

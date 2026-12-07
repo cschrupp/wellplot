@@ -1222,3 +1222,48 @@ These budgets describe the candidate, not new authority or a change to the
 historical frozen proposal. The parent-reproduced failure is
 `test_section_work_contract.py::test_canonical_worker_accepts_two_operation_bound_sparse_additions`
 (`worker_correction_scope_violation`).
+
+### Qwen4 engineering smoke 002 adjudication and response corrective
+
+SOL independently accepted the canonical transaction at
+`2ef22b1758efd4a4bfdd2902bd1e5b487fef3cac`. Preserve the sealed collector
+PASS, consumed `HA-S4-LAS-REVISE-QWEN4-ENGINEERING-002`, and archive SHA-256
+`dd60a6cb7c6517e42bb2b504869ba5af937a28ea8f867b0a5b3d891c483b39b8`.
+Independent grades: host projection PASS; report and section specialists
+PASS on first attempt; scientific objectives 2/2; publication and canonical
+readback PASS. Response truthfulness PASS, completeness 1/2 NOT MET. Three
+logical generations and three physical attempts, zero planner calls,
+corrections or SDK retries; 30.678 seconds end-to-end.
+
+The captured response request did not expose the saved general header or
+the completed header field's value. The scale-only response is retained
+verbatim in the provider-free regression. The existing saved-document view
+now exposes general header key, label and actual saved literal value, not
+internal slot IDs. Before using the deterministic acknowledgement, reuse
+full-input sparse recognition, attached compiled obligations, inspected slot
+and physical binding identities, and verified executor update outcomes.
+Require one completed verified update per requested object and exact values
+in the canonical saved document. The acknowledgement is built from that
+readback, not request text. Preserve both freshness checks, the verified
+no-op response, and the model path for other eligible responses.
+
+The canonical notebook integration covers the frozen turns and exact
+engineering stimulus. Header, scale and mixed cases acknowledge without
+response generation; standalone fill remains model-driven. In the replay
+of incomplete outcome evidence and unresolved work, the captured reply
+is routed through the existing model path, not treated as a deterministic
+completion. Invalid mixed admission, stale inspection and unverified
+readback remain blocked from deterministic completion. This is
+provider-free evidence, not a live repeat.
+
+For fully resolved frozen turns, derived first-pass/max logical budgets
+(also physical at zero SDK retries): T1 header 1/2, T2 scale 1/2, T3 fill
+3/5, T4 mixed 2/4; total 7/13. Where deterministic evidence is insufficient
+and the existing model response remains eligible, up to one additional
+response generation is reachable on that turn. This does not amend the
+historical scientific proposal or authorize a campaign. DRIFT_CHECK: PASS.
+
+Scoped provider-free regression: 368 passed (notebook/MCP, planner,
+obligations, direct notebook transactions, scalar vertical slice and
+single-engine convergence). Ruff, format, compilation, manifest attestation,
+98-component reachability and diff checks passed.

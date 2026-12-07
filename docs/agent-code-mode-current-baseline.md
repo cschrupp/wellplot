@@ -85,6 +85,16 @@ scope, source and operation contracts. Other requests retain planner
 interpretation. The corrective candidate awaits review; no live replay,
 scientific T1-T4 execution or C2 activation is authorized.
 
+**Slice 4 Qwen4 engineering smoke 002 independently adjudicated
+(EMPIRICALLY_SUPPORTED):** At `2ef22b1758efd4a4bfdd2902bd1e5b487fef3cac`,
+projection, both first-attempt specialists, both scientific objectives,
+publication and canonical readback passed. The response was truthful but
+complete for only 1/2 objectives. Preserve the sealed collector PASS and
+consumed authority. The bounded response candidate, not a reopening of
+authoring, projects actual saved header values and acknowledges fully
+verified sparse revisions without inference. Independent provider-free
+review is next; no live replay or scientific campaign is authorized.
+
 This document is the concise current baseline for the agent/Code-Mode semantic
 boundary. It promotes accepted CM/TW/D5 knowledge into current project
 authority. Historical records remain immutable evidence and are cited for
