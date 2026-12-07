@@ -39,7 +39,7 @@ from ...semantic_catalog import (
 
 if TYPE_CHECKING:
     from ...model.intent import AuthoringDocumentIntent
-    from .enrichment import ReportContext, ResolvedSectionContext
+    from .enrichment import ExistingCurveContext, ReportContext, ResolvedSectionContext
     from .semantic_actions import SectionSemanticAction
 
 
@@ -346,6 +346,7 @@ class RequestCompilationResult(BaseModel):
     status: RequestCompilationStatus
     diagnostic_codes: tuple[str, ...] = ()
     ordinal_scalar_production: bool = Field(default=False, exclude=True)
+    sparse_revision_production: bool = Field(default=False, exclude=True)
 
 
 class ValidationIssue(BaseModel):
@@ -625,7 +626,8 @@ _QUOTED_CHANNEL_RE = re.compile(
     r"\b(?:channel|curve)\s+['\"](?P<channel>[A-Z][A-Z0-9_]{1,11})['\"]"
 )
 _SOURCE_RE = re.compile(
-    r"\b(?:from|source(?:\s+file)?)\s+['\"]?"
+    r"\b(?:from|source(?:\s+file)?|(?<=scale )using(?=[ \t]+[A-Za-z0-9_-]+\.las\.?[ \t]*(?:\n|\Z)))"
+    r"\s+['\"]?"
     r"(?P<source>[A-Za-z0-9_./ -]+\.(?:las|dlis))['\"]?\b",
     re.IGNORECASE,
 )
@@ -654,6 +656,15 @@ _SCALE_PREFIX_RANGE_RE = re.compile(
     r"(?:to|\.\.|[\u2012\u2013\u2014-])\s*"
     r"(?P<maximum>-?[0-9]+(?:\.[0-9]+)?)\s+scale\b",
     re.IGNORECASE,
+)
+_SPARSE_SCALE_REVISION_RE = re.compile(
+    _SECTION_IN_COMMA_TARGET_RE.pattern
+    + r"[ \t]+(?i:set the) [A-Z][A-Z0-9_]{1,11} (?i:curve to a (?:linear|log)) "
+    r"-?[0-9]+(?:\.[0-9]+)?--?[0-9]+(?:\.[0-9]+)? "
+    r"(?i:scale using) [A-Za-z0-9_-]+\.(?i:las)\.?"
+)
+_SPARSE_WELL_HEADER_RE = re.compile(
+    r"Well:[ \t]+(?![^\n]*\b(?:and|then)\b)[\w][\w -]*", re.IGNORECASE
 )
 _FILL_COLOR_RE = re.compile(r"\busing\s+(?P<color>#[0-9a-f]{6})\b", re.IGNORECASE)
 _FILL_ALPHA_RE = re.compile(r"\bat\s+(?P<alpha>[0-9]+(?:\.[0-9]+)?)%\s+opacity\b", re.IGNORECASE)
@@ -2356,6 +2367,12 @@ def compile_request_contract(request: str) -> RequestCompilationResult:
             else ()
         ),
     )
+    lines = request.strip().split("\n")
+    has_header = _SPARSE_WELL_HEADER_RE.fullmatch(lines[0]) is not None
+    sparse_revision = (len(lines) == 1 and has_header) or (
+        (len(lines) == 1 or len(lines) == 2 and has_header)
+        and _SPARSE_SCALE_REVISION_RE.fullmatch(lines[-1]) is not None
+    )
     return RequestCompilationResult(
         requirements=requirement_set,
         anchors=anchors,
@@ -2363,6 +2380,9 @@ def compile_request_contract(request: str) -> RequestCompilationResult:
         diagnostic_codes=tuple(dict.fromkeys(diagnostics)),
         ordinal_scalar_production=(
             ordinal_scalar and status is RequestCompilationStatus.EXTRACTION_COMPLETE
+        ),
+        sparse_revision_production=(
+            sparse_revision and status is RequestCompilationStatus.EXTRACTION_COMPLETE
         ),
     )
 
@@ -3733,6 +3753,39 @@ def validate_section_obligations(
             raise ValueError("Requested section target was not satisfied.")
 
 
+def existing_curve_matches_source_obligations(
+    curve: ExistingCurveContext,
+    obligations: Sequence[RequestObligation],
+    context: ResolvedSectionContext,
+) -> bool:
+    """Compare the request selector to the already grounded, inspected binding source."""
+    selectors = [
+        item.value
+        for item in obligations
+        if item.owner_kind is OwnerKind.SOURCE and item.field == "source"
+    ]
+    if not selectors:
+        return True
+    if len(selectors) != 1 or not isinstance(selectors[0], str):
+        return False
+    matches = [
+        source
+        for source in context.sources
+        if source.canonical_path
+        and Path(source.canonical_path).name.casefold() == selectors[0].casefold()
+    ]
+    if len(matches) != 1:
+        return False
+    (source,) = matches
+    return (
+        source.inspection_state == "inspected"
+        and source.handle == curve.source_handle
+        and source.revision_token is not None
+        and source.revision_token == curve.source_revision
+        and bool(curve.physical_identity)
+    )
+
+
 def _validate_existing_curve_scale_obligations(
     action: SectionSemanticAction,
     obligations: tuple[RequestObligation, ...],
@@ -3744,6 +3797,8 @@ def _validate_existing_curve_scale_obligations(
     from .semantic_actions import resolve_existing_curve
 
     target = resolve_existing_curve(action.target, section_context)
+    if not existing_curve_matches_source_obligations(target, obligations, section_context):
+        raise ValueError("Requested scale source does not match the inspected existing curve.")
     identities = {
         target.binding_id.casefold(),
         target.channel.casefold(),
@@ -3772,6 +3827,8 @@ def _validate_existing_curve_scale_obligations(
                 _normalize_requirement_key(str(item.value))
             ):
                 raise ValueError("Requested existing-curve section target was not satisfied.")
+            continue
+        if item.owner_kind is OwnerKind.SOURCE and item.field == "source":
             continue
         if item.owner_kind is not OwnerKind.BINDING:
             raise ValueError("Existing-curve update cannot satisfy this obligation kind.")

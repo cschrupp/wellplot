@@ -148,6 +148,7 @@ def _declared_source_inventory(
             trusted_format=source_format if source_format in {"las", "dlis"} else None,
             inspection_state="not_inspected",
             expected_revision_token=revision,
+            declared_section_ids=section_labels,
         )
         candidates_list.append(candidate)
     return tuple(candidates_list)

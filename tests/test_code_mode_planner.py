@@ -51,6 +51,40 @@ from wellplot.agent.providers.response_diagnostics import (
 from wellplot.capabilities import CapabilityRegistry, CapabilitySpec, create_builtin_registry
 
 
+def test_slice4_qwen4_replies_remain_locally_invalid() -> None:
+    """Preserve advertised-schema parity separately from lost scientific intent."""
+    evidence = json.loads(
+        (
+            Path(__file__).parent / "fixtures/slice4_qwen4_engineering_planner_replies.json"
+        ).read_text()
+    )
+    initial, correction = map(json.loads, evidence["responses"])
+    for reply in (initial, correction):
+        Draft202012Validator(_PlannerWirePlan.model_json_schema()).validate(reply)
+        with pytest.raises(ValidationError):
+            _PlannerWirePlan.model_validate(reply)
+        (section,) = reply["section_tasks"]
+        assert section["existing_section_hint"] == "Main Log"
+        assert section["source_hints"] == ["fixture.las"]
+        assert section["operations"]
+    assert initial.get("report_task") is None
+    assert not initial["section_tasks"][0].get("capability_ids")
+    corrected_section = correction["section_tasks"][0]
+    assert not corrected_section.get("scope_ref")
+    assert not corrected_section.get("capability_ids")
+    (scale_operation,) = corrected_section["operations"]
+    assert {field["field"]: field["value"] for field in scale_operation["field_values"]} == {
+        "scale_kind": "linear",
+        "scale_minimum": 8.0,
+        "scale_maximum": 122.0,
+    }
+    (report_operation,) = correction["report_task"]["operations"]
+    assert "target_clue" not in report_operation
+    assert report_operation["field_values"] == [
+        {"field": "title", "state": "SET", "value": "LAS Engineering Check"}
+    ]
+
+
 @dataclass
 class _RecordedBackend:
     """Fake structured backend that records the single planner request."""
@@ -956,6 +990,82 @@ def test_semantic_plan_rejects_empty_work() -> None:
     """A plan without report or section work is not executable."""
     with pytest.raises(ValidationError, match="report task or section tasks"):
         SemanticPlan(summary="No work")
+
+
+def test_bounded_sparse_revision_uses_compiled_source_and_no_inference() -> None:
+    """Keep exact source provenance and skip generation for a complete mixed request."""
+    request = (
+        "Well: Mañana\nIn Main Log, set the GR curve to a linear 8-122 scale using fixture.las."
+    )
+    compilation = planner_module.compile_request_contract(request)
+    assert compilation.sparse_revision_production
+    (source,) = [fact for fact in compilation.requirements.requirements if fact.field == "source"]
+    assert source.value == "fixture.las"
+    assert request.encode()[source.start_byte : source.end_byte] == b"using fixture.las"
+    assert any(
+        anchor.field == "source"
+        and (anchor.start_byte, anchor.end_byte) == (source.start_byte, source.end_byte)
+        for anchor in compilation.anchors
+    )
+    backend = _RecordedBackend(None)
+    planner = SemanticPlanner(backend=backend, registry=create_builtin_registry())
+    plan = asyncio.run(planner.plan(request=request, mode="revise", timeout_seconds=5))
+    assert not backend.requests
+    assert plan.report_task is not None
+    assert plan.report_task.operations[0].target_clue == "well"
+    (section,) = plan.section_tasks
+    assert section.source_hints == ("fixture.las",)
+    assert section.operations[0].verb == "SET"
+    assert section.operations[0].target_clue == "GR"
+    assert {fact.field for fact in section.obligations} == {
+        "target",
+        "source",
+        "scale_kind",
+        "scale_minimum",
+        "scale_maximum",
+    }
+
+
+@pytest.mark.parametrize(
+    "request_text",
+    [
+        "In Main Log, set the GR curve to a linear 8-122 scale.",
+        "In Main Log, set the GR curve to a linear 8-122 scale using fixture.las. Add a track.",
+        "In Main Log, set the GR curve to a linear 8-122 scale using ../fixture.las.",
+        "Well: LAS Review\nIn Main Log, set the GR curve to a linear 8-122 scale "
+        "using fixture.las.\nKeep the CALI scale.",
+        "Well: LAS Review and set the title",
+    ],
+)
+def test_sparse_revision_projection_requires_full_input(request_text: str) -> None:
+    """A recognized fragment cannot authorize direct projection of a longer request."""
+    assert not planner_module.compile_request_contract(request_text).sparse_revision_production
+
+
+def test_sparse_revision_projection_failure_cannot_fall_back(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A damaged projection candidate fails closed even if the provider is available."""
+    request = "In Main Log, set the GR curve to a linear 8-122 scale using fixture.las."
+    compilation = planner_module.compile_request_contract(request)
+    missing = compilation.requirements.model_copy(
+        update={
+            "requirements": tuple(
+                fact for fact in compilation.requirements.requirements if fact.field != "source"
+            )
+        }
+    )
+    monkeypatch.setattr(
+        planner_module,
+        "compile_request_contract",
+        lambda _: compilation.model_copy(update={"requirements": missing}),
+    )
+    backend = _RecordedBackend(None)
+    planner = SemanticPlanner(backend=backend, registry=create_builtin_registry())
+    with pytest.raises(PlannerSemanticFailure) as failure:
+        asyncio.run(planner.plan(request=request, mode="revise", timeout_seconds=5))
+    assert failure.value.code == "sparse_revision_projection_incomplete"
+    assert not backend.requests
 
 
 @pytest.mark.parametrize("stripped", [False, True])

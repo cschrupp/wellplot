@@ -74,6 +74,7 @@ class SourceCandidate(_EnrichmentModel):
     inspection_state: Literal["inspected", "not_inspected", "unavailable"] = "not_inspected"
     channels: tuple[ChannelContext, ...] = ()
     expected_revision_token: str | None = None
+    declared_section_ids: tuple[str, ...] = ()
 
     @field_validator("labels")
     @classmethod
@@ -106,6 +107,7 @@ class SourceContext(_EnrichmentModel):
     handle: str = Field(default="source-1", min_length=1)
     labels: tuple[str, ...] = ()
     canonical_path: str | None = None
+    declared_section_ids: tuple[str, ...] = Field(default=(), exclude=True)
     source_format: SourceFormat | None = None
     inspection_state: Literal["inspected", "not_inspected", "unavailable"] = "inspected"
     revision_token: str | None = None
@@ -541,6 +543,7 @@ class SemanticEnricher:
             handle=candidate.handle,
             labels=candidate.labels,
             canonical_path=str(candidate.path),
+            declared_section_ids=candidate.declared_section_ids,
             source_format=candidate.source_format,
             inspection_state="inspected",
             revision_token=revision_after,
@@ -598,6 +601,7 @@ class _NormalizedCandidate:
     inspection_state: Literal["inspected", "not_inspected", "unavailable"]
     labels: tuple[str, ...]
     expected_revision_token: str | None = None
+    declared_section_ids: tuple[str, ...] = ()
 
 
 def _existing_curves(
@@ -613,13 +617,18 @@ def _existing_curves(
         if section.id != section_id:
             continue
         data_source = section.data_source
+        declared_path = None if data_source is None else Path(data_source.source_path).expanduser()
+        # The adapter resolves relative logfile paths, not the runtime cwd.
         source_matches = tuple(
             source
             for source in sources
-            if data_source is not None
+            if declared_path is not None
             and source.canonical_path is not None
-            and Path(source.canonical_path).expanduser().resolve(strict=False)
-            == Path(data_source.source_path).expanduser().resolve(strict=False)
+            and (
+                Path(source.canonical_path) == declared_path.resolve(strict=False)
+                if declared_path.is_absolute()
+                else section_id in source.declared_section_ids
+            )
         )
         source = source_matches[0] if len(source_matches) == 1 else None
         curves: list[ExistingCurveContext] = []
@@ -795,6 +804,7 @@ def _normalize_candidates(
                 inspection_state=candidate.inspection_state,
                 labels=tuple(candidate.labels),
                 expected_revision_token=candidate.expected_revision_token,
+                declared_section_ids=candidate.declared_section_ids,
             )
         )
     ordered = sorted(normalized, key=lambda item: (item.candidate_id.casefold(), item.candidate_id))
@@ -807,6 +817,7 @@ def _normalize_candidates(
             inspection_state=item.inspection_state,
             labels=item.labels,
             expected_revision_token=item.expected_revision_token,
+            declared_section_ids=item.declared_section_ids,
         )
         for index, item in enumerate(ordered)
     )

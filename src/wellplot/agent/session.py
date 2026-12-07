@@ -71,6 +71,7 @@ class AgentSourceConfig(_SessionModel):
     inspection_state: Literal["inspected", "not_inspected", "unavailable"] = "not_inspected"
     channels: tuple[ChannelContext, ...] = ()
     expected_revision_token: str | None = None
+    declared_section_ids: tuple[str, ...] = Field(default=(), exclude=True)
 
     @field_validator("labels")
     @classmethod
@@ -91,6 +92,7 @@ class AgentSourceConfig(_SessionModel):
             inspection_state=self.inspection_state,
             channels=self.channels,
             expected_revision_token=self.expected_revision_token,
+            declared_section_ids=self.declared_section_ids,
         )
 
 

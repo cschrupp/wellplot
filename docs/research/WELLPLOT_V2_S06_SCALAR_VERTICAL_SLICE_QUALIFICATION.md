@@ -1148,3 +1148,77 @@ Scoped qualification: 179 passed (notebook/MCP transactions, planner,
 enrichment and single-engine convergence). Ruff lint and format,
 compilation, D5 production-manifest attestation, 98-component reachability,
 and diff checks passed. DRIFT_CHECK: PASS.
+
+### Qwen4 alternate-runtime diagnostic closeout
+
+SOL independently verified `wellplot-s4-las-revise-qwen4-engineering-live-001`
+at `fb8fa080258f18585ed249bfb4e867a664b9e8dd`, archive SHA-256
+`5aef9b0d2194fe51863b91235c8f8c7235e17d5e3bb3df503ad526389a8c3b0e`.
+Preserve FAILED and consumed authority
+`HA-S4-LAS-REVISE-QWEN4-ENGINEERING-001`. Both replies used operation form,
+selected the correct existing section and source, and passed advertised
+JSON Schema but failed local typing. The first omitted report work and
+section capabilities. The native correction supplied all three scale facts
+but omitted required section bookkeeping, substituted report title for well
+metadata, and omitted the report SET target clue. The captured replies are
+retained unchanged as negative planner regressions.
+
+Two logical generations and two HTTP attempts, one native correction, zero
+SDK retries; 5,717 input and 422 output tokens, 75.05 s combined HTTP time.
+No conversion, specialist execution, response generation or publication;
+saved bytes unchanged. Ollama 0.40.21 and Qwen4 are candidates for bounded
+engineering diagnostics only. Transport success is not general runtime
+qualification or a controlled model-only comparison. Smoke 002 and all
+historical dispositions remain unchanged.
+
+### Bounded sparse revision projection corrective (provider-free candidate)
+
+**ADAPT.** Recognize only a full `Well: <literal>` line, an existing-curve
+scale revision with one named section and explicit LAS basename, or their
+exact two-line combination. The existing compiler records the source clause
+with original byte provenance and an independent source anchor. Additional
+instructions, missing selectors and other request forms do not qualify for
+projection. A selected projection with incomplete facts fails closed, not
+through a provider fallback.
+
+In general revise mode the planner constructs canonical report metadata SET
+and existing-binding scale SET tasks before inference. Existing capability
+closure, scope attachment and coverage run unchanged. The scale operation
+keeps the one-field SET shape; the existing work contract binds all three
+scale facts. The notebook/MCP adapters carry their existing resolved
+section-to-source associations for relative logfile declarations without
+rewriting persisted paths. Scale admission checks the exact selected
+basename against the inspected source of the grounded binding, with matching
+source handle and revision. Worker action, lowering, verification,
+publication, readback and rendering remain canonical.
+
+The integrated provider-free sequence uses zero planner calls for header,
+scale and mixed turns; standalone fill retains its model path. A successful
+projected mixed turn has three first-pass generations (report, section and
+response), at most five with existing worker corrections, and one
+publication. This is qualification evidence, not a change to the frozen
+scientific campaign or authority. The restricted independent-scalar flag,
+observation modes and C2 execution guard are unchanged. DRIFT_CHECK: PASS.
+
+Scoped qualification: 365 passed; one pre-existing two-operation sparse
+addition test failed with `worker_correction_scope_violation` and reproduced
+with source loaded from the exact accepted parent. Scoped Ruff, formatting,
+compilation, manifest attestation, 98-component reachability and diff
+checks passed. No live calls or replay.
+
+Review packaging compared the projected plan to the retained successful
+mock's actual model-driven planner reply for the same header and 8-122
+scale request. After canonical conversion, attachment, coverage and
+validation, the two plans had equal bound scopes, source hints, capability
+closures, operation verbs/kinds/targets/values, and complete attached
+obligations (including source and scale provenance). Raw task and operation
+bookkeeping references are not required to match. This was a read-only
+comparison of the existing paths and evidence, not another test run.
+
+Derived first-pass / maximum generations for the unchanged LAS-REVISE
+stimuli: T1 header 2/3, T2 scale 2/3, T3 standalone fill 3/5, T4 mixed 3/5,
+total 10/16. At zero SDK retries these are also the HTTP attempt budgets.
+These budgets describe the candidate, not new authority or a change to the
+historical frozen proposal. The parent-reproduced failure is
+`test_section_work_contract.py::test_canonical_worker_accepts_two_operation_bound_sparse_additions`
+(`worker_correction_scope_violation`).

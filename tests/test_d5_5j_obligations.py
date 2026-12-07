@@ -834,6 +834,39 @@ def _existing_gr_scale_action(
     )
 
 
+@pytest.mark.parametrize("wrong_source", [False, True])
+def test_existing_curve_scale_requires_source_of_grounded_binding(wrong_source: bool) -> None:
+    """Selecting a LAS source does not authorize editing a binding tied to another source."""
+    request = "In Main Log, set the GR curve to a linear 5-125 scale using fixture.las."
+    context = _existing_gr_context()
+    curve = context.existing_curves[0].model_copy(
+        update={
+            "source_handle": "source-2" if wrong_source else "source-1",
+            "source_revision": "inspected-revision",
+            "physical_identity": {"format": "LAS", "curve_index": 3},
+        }
+    )
+    source = SourceContext(
+        candidate_id="declared-las",
+        handle="source-1",
+        canonical_path="/qualified/fixture.las",
+        source_format="las",
+        revision_token="inspected-revision",
+    )
+    context = context.model_copy(update={"existing_curves": (curve,), "sources": (source,)})
+    action = _existing_gr_scale_action()
+    obligations = extract_supported_obligations(request)
+    if wrong_source:
+        with pytest.raises(ValueError, match="does not match the inspected existing curve"):
+            validate_section_obligations(
+                action, obligations, section_context=context, section_title="Main Log"
+            )
+    else:
+        validate_section_obligations(
+            action, obligations, section_context=context, section_title="Main Log"
+        )
+
+
 def test_existing_curve_scale_obligation_uses_host_grounded_selector() -> None:
     """The exact D4-L01:T2 sparse action satisfies the selected GR obligations."""
     request = "In Main Log, set the Gamma Ray curve to a linear 5–125 scale."

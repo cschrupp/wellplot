@@ -75,6 +75,16 @@ inference settings were unchanged. G03 preserved the existing ILD binding.
 This is bounded development evidence, not generalized scientific competence.
 S06 stays open; no dependency, routing or C2 change follows from acceptance.
 
+**Slice 4 Qwen4 diagnostic closed (EMPIRICALLY_SUPPORTED; decision ADAPT):**
+The alternate Ollama runtime exercised the existing OpenAI-compatible
+planner transport, but both replies failed local typing and no worker or
+publication ran. Retain it as an engineering candidate, not a replacement
+runtime. SOL directs provider-free work on complete, dependency-free
+report/scale projection using request-owned source provenance and existing
+scope, source and operation contracts. Other requests retain planner
+interpretation. The corrective candidate awaits review; no live replay,
+scientific T1-T4 execution or C2 activation is authorized.
+
 This document is the concise current baseline for the agent/Code-Mode semantic
 boundary. It promotes accepted CM/TW/D5 knowledge into current project
 authority. Historical records remain immutable evidence and are cited for

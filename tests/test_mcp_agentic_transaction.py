@@ -525,28 +525,18 @@ def test_notebook_successive_las_sparse_revisions() -> None:
                     "fill": {AddFillAction},
                     "mixed": {ReportSemanticResponse, UpdateCurveScaleAction},
                 }[turn]
-                assert backend.calls[0] is _PlannerWirePlan
                 assert backend.calls[-1] is ResponseAgentObservation
-                assert set(backend.calls[1:-1]) == expected
-                assert len(backend.calls[1:-1]) == len(expected)
-                (context,) = [row["context"] for row in trace if row["event"] == "PLANNER_CONTEXT"]
-                if turn in {"scale", "mixed"}:
-                    facts = context["compiled_request_facts"]
-                    assert any(
-                        fact["field"] == "target" and fact["value"] == "GR" for fact in facts
-                    )
-                    assert not any(fact["field"] == "source" for fact in facts)
-                    assert (
-                        "not scalar_intent or a create operation"
-                        in context["compiled_request_guidance"]
-                    )
-                    if turn == "mixed":
-                        assert any(
-                            fact["owner_kind"] == "report" and fact["value"] == report_values[turn]
-                            for fact in facts
-                        )
+                stages = {row["event"] for row in trace}
+                if turn == "fill":
+                    assert backend.calls[0] is _PlannerWirePlan
+                    assert "PLANNER_GENERATION_PASS" in stages
+                    worker_calls = backend.calls[1:-1]
                 else:
-                    assert "compiled_request_facts" not in context
+                    assert "HOST_SPARSE_REVISION_PROJECTION_PASS" in stages
+                    assert "PLANNER_GENERATION_ENTER" not in stages
+                    worker_calls = backend.calls[:-1]
+                assert set(worker_calls) == expected
+                assert len(worker_calls) == len(expected)
                 persist.assert_called_once()
                 assert fixture.las_path.read_bytes() == source
 
@@ -600,7 +590,6 @@ def test_notebook_successive_las_sparse_revisions() -> None:
                 for item in rejected.report_facts["compilation"]["diagnostics"]
             )
             assert set(backend.calls) == {
-                _PlannerWirePlan,
                 ReportSemanticResponse,
                 UpdateCurveScaleAction,
             }
@@ -609,17 +598,40 @@ def test_notebook_successive_las_sparse_revisions() -> None:
             persist.assert_not_called()
 
             backend.reject_scale = False
+            backend.calls.clear()
+            no_source = requests["mixed"].replace("fixture.las", "missing.las")
+            rejected = asyncio.run(
+                notebook.revise(feedback=no_source, logfile_path=path, response_agent=True)
+            )
+            assert rejected.report_facts["success"] is False
+            assert _PlannerWirePlan not in backend.calls
+            assert UpdateCurveScaleAction not in backend.calls
+            assert path.read_bytes() == original
+            persist.assert_not_called()
+
             for invalid in ("missing_report", "unavailable_source", "create"):
                 backend.invalid_plan = invalid
                 backend.calls.clear()
+                trace.clear()
                 rejected = asyncio.run(
                     notebook.revise(
-                        feedback=requests["mixed"].replace("Final LAS Review", "Must not publish"),
+                        feedback="Please apply these revisions:\n"
+                        + requests["mixed"].replace("Final LAS Review", "Must not publish"),
                         logfile_path=path,
                         response_agent=True,
                     )
                 )
                 assert rejected.report_facts["success"] is False, invalid
+                assert backend.calls[0] is _PlannerWirePlan
+                (context,) = [row["context"] for row in trace if row["event"] == "PLANNER_CONTEXT"]
+                facts = context["compiled_request_facts"]
+                assert any(
+                    fact["field"] == "source" and fact["value"] == "fixture.las" for fact in facts
+                )
+                assert any(
+                    fact["owner_kind"] == "report" and fact["value"] == "Must not publish"
+                    for fact in facts
+                )
                 assert rejected.response_agent_status == "not_run", invalid
                 assert path.read_bytes() == original, invalid
                 persist.assert_not_called()

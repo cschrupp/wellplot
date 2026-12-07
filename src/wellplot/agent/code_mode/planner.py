@@ -1265,6 +1265,100 @@ def _project_ordinal_scalar(request: str, compilation: RequestCompilationResult)
     )
 
 
+def _project_sparse_revision(request: str, compilation: RequestCompilationResult) -> SemanticPlan:
+    """Build only the bounded operations established by the compiled request."""
+    requirements = compilation.requirements
+    facts = requirements.requirements
+    fields = {(fact.owner_kind, fact.field): fact for fact in facts}
+    scopes = requirements.scopes.scopes
+    report = fields.get((OwnerKind.REPORT, "metadata"))
+    scale_fields = {
+        (OwnerKind.SECTION, "target"),
+        (OwnerKind.SOURCE, "source"),
+        (OwnerKind.BINDING, "target"),
+        (OwnerKind.BINDING, "scale_kind"),
+        (OwnerKind.BINDING, "scale_minimum"),
+        (OwnerKind.BINDING, "scale_maximum"),
+    }
+    section_fields = set(fields) - {(OwnerKind.REPORT, "metadata")}
+    has_scale = section_fields == scale_fields
+    if (
+        requirements.dependencies
+        or requirements.shared_scope_rules
+        or len(fields) != len(facts)
+        or any(f.state is not ObligationState.SET for f in facts)
+        or (section_fields and not has_scale)
+        or (not has_scale and report is None)
+        or (report is not None and report.owner_ref != "well")
+        or len(scopes) != int(has_scale)
+        or (
+            has_scale
+            and (
+                scopes[0].kind != "EXISTING_SECTION"
+                or scopes[0].origin != "REQUEST"
+                or scopes[0].selector_text != fields[OwnerKind.SECTION, "target"].value
+            )
+        )
+    ):
+        raise PlannerHostRejection(
+            "sparse_revision_projection_incomplete",
+            "Compiled sparse revision facts do not identify one complete operation per objective.",
+        )
+    report_task = None
+    if report is not None:
+        report_task = ReportTask(
+            goal="Revise the well header.",
+            capability_ids=("report.standard",),
+            operations=(
+                SemanticOperation(
+                    local_ref="set-well",
+                    scope_ref="report",
+                    verb="SET",
+                    object_kind="report_field",
+                    target_clue=report.owner_ref,
+                    field_values=(
+                        SemanticFieldValue(field="metadata", state="SET", value=report.value),
+                    ),
+                ),
+            ),
+        )
+    sections = ()
+    if has_scale:
+        scope_ref = "host-section-1"
+        sections = (
+            SectionTask(
+                goal="Revise the existing curve scale.",
+                existing_section_hint=scopes[0].selector_text,
+                source_hints=(str(fields[OwnerKind.SOURCE, "source"].value),),
+                capability_ids=("section.log_plot", "track.normal", "binding.curve"),
+                scope_ref=scope_ref,
+                operations=(
+                    SemanticOperation(
+                        local_ref="set-curve-scale",
+                        scope_ref=scope_ref,
+                        verb="SET",
+                        object_kind="binding",
+                        target_clue=str(fields[OwnerKind.BINDING, "target"].value),
+                        # SET takes one field; the work contract binds all three scale facts.
+                        field_values=(
+                            SemanticFieldValue(
+                                field="scale_minimum",
+                                state="SET",
+                                value=fields[OwnerKind.BINDING, "scale_minimum"].value,
+                            ),
+                        ),
+                    ),
+                ),
+            ),
+        )
+    return SemanticPlan(
+        version="wellplot.semantic-plan.v2",
+        summary=request,
+        report_task=report_task,
+        section_tasks=sections,
+    )
+
+
 def _missing_section_hint_error(input_value: object) -> ValidationError:
     """Build the standard Pydantic missing-field error for provider mappings."""
     return ValidationError.from_exception_data(
@@ -1579,6 +1673,22 @@ class SemanticPlanner:
                 self._trace("HOST_SCALAR_PROJECTION_FAIL", **_safe_trace_failure(error))
                 raise
             self._trace("HOST_SCALAR_PROJECTION_PASS")
+            return validated
+
+        if (
+            _h1_case is None
+            and mode == "revise"
+            and not self.independent_scalar_section_decision
+            and compilation.sparse_revision_production
+        ):
+            self._trace("HOST_SPARSE_REVISION_PROJECTION_ENTER")
+            try:
+                plan = _project_sparse_revision(request, compilation)
+                validated = validate_plan(attach(plan, attempt=None), attempt=None)
+            except (PlannerSemanticError, ValidationError) as error:
+                self._trace("HOST_SPARSE_REVISION_PROJECTION_FAIL", **_safe_trace_failure(error))
+                raise
+            self._trace("HOST_SPARSE_REVISION_PROJECTION_PASS")
             return validated
 
         context = {

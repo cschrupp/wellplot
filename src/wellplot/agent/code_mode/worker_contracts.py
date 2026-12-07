@@ -40,6 +40,7 @@ from .obligations import (
     OwnerKind,
     ReportMetadataBinding,
     RequestObligation,
+    existing_curve_matches_source_obligations,
 )
 from .planner import (
     MAX_SEMANTIC_OPERATIONS,
@@ -1580,6 +1581,7 @@ def build_section_work_contract(
         )
         or (item.owner_kind is OwnerKind.BINDING and item.field == "target")
         or (item.owner_kind is OwnerKind.SECTION and item.field == "target")
+        or (item.owner_kind is OwnerKind.SOURCE and item.field == "source")
         for item in obligations
     )
     if fill_facts:
@@ -1648,6 +1650,14 @@ def build_section_work_contract(
             )
         target_identity = _scale_target_identity(tuple(obligations), owner_names)
         target_handle = _exact_existing_curve_handle(target_identity, section_context)
+        curve_index = int(target_handle.removeprefix("curve-")) - 1
+        if not existing_curve_matches_source_obligations(
+            section_context.existing_curves[curve_index], obligations, section_context
+        ):
+            raise SectionWorkContractError(
+                "section_work_scale_source_mismatch",
+                "Requested scale source does not match the inspected existing curve.",
+            )
         required_scale = _scale_from_items(list(obligations))
         if (
             required_scale is None
@@ -1795,6 +1805,7 @@ def build_section_operation_contract(
         (item.owner_kind is OwnerKind.BINDING and item.field in scale_fields)
         or (item.owner_kind is OwnerKind.BINDING and item.field == "target")
         or (item.owner_kind is OwnerKind.SECTION and item.field == "target")
+        or (item.owner_kind is OwnerKind.SOURCE and item.field == "source")
         for item in obligations
     )
     scale_facts = tuple(
