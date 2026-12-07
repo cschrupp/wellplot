@@ -990,6 +990,44 @@ def test_action_selection_is_deterministic_for_add_scale_and_fill() -> None:
     assert fill.target_handle == "curve-1"
 
 
+@pytest.mark.parametrize("fault", [None, "ambiguous", "missing", "stale_source"])
+def test_baseline_split_requires_unique_fresh_physical_identity(fault: str | None) -> None:
+    """Exercise the canonical fill contract against damaged inspection evidence."""
+    context = _context()
+    identity = {"format": "LAS", "curve_index": 3}
+    source = context.sources[0].model_copy(
+        update={
+            "revision_token": "inspected",
+            "channels": (ChannelContext(mnemonic="GR", kind="scalar", physical_identity=identity),),
+        }
+    )
+    target = context.existing_curves[0].model_copy(
+        update={
+            "source_handle": source.handle,
+            "source_revision": "stale" if fault == "stale_source" else "inspected",
+            "snapshot_id": "snapshot-fill",
+            "physical_identity": identity,
+        }
+    )
+    targets = (target,)
+    if fault == "ambiguous":
+        targets += (target.model_copy(update={"binding_id": "other-gr"}),)
+    elif fault == "missing":
+        targets = ()
+    context = context.model_copy(
+        update={"snapshot_id": "snapshot-fill", "existing_curves": targets, "sources": (source,)}
+    )
+    request = "Split the GR curve fill at baseline -2."
+    if fault is None:
+        work = _contract(request, context=context)
+        assert work.required_action == "add_fill" and work.target_handle == "curve-1"
+        assert work.required_fill == {"kind": "baseline_split", "baseline": -2.0}
+    else:
+        with pytest.raises(SectionWorkContractError) as error:
+            _contract(request, context=context)
+        assert error.value.code == "section_operation_fill_target_unresolved"
+
+
 def test_scale_update_operation_contract_preserves_binding_and_reconciles() -> None:
     """A requested scale update stays bound to the existing curve end to end."""
     task, context, work_contract = _scale_update_contract_inputs()

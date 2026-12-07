@@ -210,7 +210,7 @@ def test_split_fill_through_canonical_adapters(
             assert fixture.single_logfile.read_bytes() == original
         else:
             assert success, errors
-            assert backend.calls == [_PlannerWirePlan, AddFillAction]
+            assert backend.calls == [AddFillAction]
             persist.assert_called_once()
             after = _request_context(str(fixture.single_logfile), root=REPO_ROOT).document
             (track,) = [track for track in after.sections[0].tracks if getattr(track, "fills", ())]

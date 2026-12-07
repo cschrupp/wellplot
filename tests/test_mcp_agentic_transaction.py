@@ -365,6 +365,7 @@ def test_notebook_successive_las_sparse_revisions(engineering_replay: bool) -> N
     class Backend(_McpSourceContextBackend):
         turn = "header"
         reject_scale = False
+        fill_fault = None
         invalid_plan = None
 
         def __init__(self) -> None:
@@ -419,23 +420,6 @@ def test_notebook_successive_las_sparse_revisions(engineering_replay: bool) -> N
                             semantic_ref="new_gr",
                             field_values=[{"field": "channel", "state": "SET", "value": "GR"}],
                         )
-                if turn == "fill":
-                    task = wire["section_tasks"][0]
-                    task.update(
-                        existing_section_hint=None,
-                        source_hints=[],
-                        capability_ids=[*task["capability_ids"], "fill.curve"],
-                        operations=[
-                            {
-                                "local_ref": "add_fill",
-                                "scope_ref": task["scope_ref"],
-                                "verb": "CREATE",
-                                "object_kind": "fill",
-                                "semantic_ref": "split_fill",
-                                "target_clue": "GR",
-                            }
-                        ],
-                    )
                 payload = wire
             elif response_model is ReportSemanticResponse:
                 payload = {
@@ -454,6 +438,14 @@ def test_notebook_successive_las_sparse_revisions(engineering_replay: bool) -> N
                         "baseline": 0,
                     },
                 }
+                if self.fill_fault == "baseline":
+                    payload["fill"]["baseline"] = 1
+                elif self.fill_fault == "geometry":
+                    payload["fill"]["kind"] = "to_lower_limit"
+                    del payload["fill"]["baseline"]
+                elif self.fill_fault == "binding":
+                    payload["target"]["handle"] = "curve-1"
+                    payload["fill"]["target_binding"] = "curve-1"
             elif response_model is UpdateCurveScaleAction and turn == "mixed":
                 handle = json.loads(request.user_prompt)["section_work_contract"]["target_handle"]
                 payload = {
@@ -467,6 +459,16 @@ def test_notebook_successive_las_sparse_revisions(engineering_replay: bool) -> N
                 }
             elif response_model is ResponseAgentObservation:
                 view = json.loads(request.user_prompt)["saved_document"]
+                if turn == "fill":
+                    track = next(t for t in view["sections"][0]["tracks"] if t["title"] == "GR")
+                    assert track["fills"] == [
+                        {
+                            "kind": "baseline_split",
+                            "channel": "GR",
+                            "other_channel": None,
+                            "baseline": 0,
+                        }
+                    ]
                 assert view["general_header_fields"] == [
                     {
                         "key": "well",
@@ -551,6 +553,36 @@ def test_notebook_successive_las_sparse_revisions(engineering_replay: bool) -> N
                 backend.calls.clear()
                 trace.clear()
                 persist.reset_mock()
+                if turn == "fill" and engineering_replay:
+                    starting_bytes = path.read_bytes()
+                    for fault in ("baseline", "geometry", "binding"):
+                        backend.fill_fault = fault
+                        denied = asyncio.run(
+                            notebook.revise(
+                                feedback=request_text, logfile_path=path, response_agent=True
+                            )
+                        )
+                        assert denied.report_facts["success"] is False, fault
+                        assert denied.response_agent_status == "not_run"
+                        assert path.read_bytes() == starting_bytes
+                        assert backend.calls == [AddFillAction]
+                        backend.calls.clear()
+                    backend.fill_fault = None
+                    for denied_request in (
+                        request_text.replace("GR", "ZZ"),
+                        "Plot physical GR. Then split the GR curve fill at baseline 0.",
+                        request_text + " Then delete CALI.",
+                    ):
+                        denied = asyncio.run(
+                            notebook.revise(
+                                feedback=denied_request, logfile_path=path, response_agent=True
+                            )
+                        )
+                        assert denied.report_facts["success"] is False
+                        assert not backend.calls
+                        assert path.read_bytes() == starting_bytes
+                    persist.assert_not_called()
+                    trace.clear()
                 result = asyncio.run(
                     notebook.revise(feedback=request_text, logfile_path=path, response_agent=True)
                 )
@@ -568,30 +600,36 @@ def test_notebook_successive_las_sparse_revisions(engineering_replay: bool) -> N
                     "mixed": {ReportSemanticResponse, UpdateCurveScaleAction},
                 }[turn]
                 stages = {row["event"] for row in trace}
-                if turn == "fill":
-                    assert backend.calls[0] is _PlannerWirePlan
-                    assert backend.calls[-1] is ResponseAgentObservation
-                    assert result.response_agent_status == "succeeded"
-                    assert "PLANNER_GENERATION_PASS" in stages
-                    worker_calls = backend.calls[1:-1]
-                else:
-                    assert "HOST_SPARSE_REVISION_PROJECTION_PASS" in stages
-                    assert "PLANNER_GENERATION_ENTER" not in stages
-                    worker_calls = backend.calls
-                    assert result.response_agent_status == "not_run"
+                assert "HOST_SPARSE_REVISION_PROJECTION_PASS" in stages
+                assert "PLANNER_GENERATION_ENTER" not in stages
+                worker_calls = backend.calls
+                assert result.response_agent_status == "not_run"
+                assert result.report_facts["response_agent"]["reason"] == "verified_sparse_revision"
+                assert result.final_text.startswith("Saved and verified:")
+                if turn in report_values:
+                    assert f"Well: {report_values[turn]}" in result.final_text
+                if turn in {"scale", "mixed"}:
+                    bounds = (5, 125) if turn == "scale" else mixed_bounds
                     assert (
-                        result.report_facts["response_agent"]["reason"]
-                        == "verified_sparse_revision"
+                        f"GR in Main Log: linear scale {float(bounds[0])} to {float(bounds[1])}"
+                        in result.final_text
                     )
-                    assert result.final_text.startswith("Saved and verified:")
-                    if turn in report_values:
-                        assert f"Well: {report_values[turn]}" in result.final_text
-                    if turn in {"scale", "mixed"}:
-                        bounds = (5, 125) if turn == "scale" else mixed_bounds
-                        assert (
-                            f"GR in Main Log: linear scale {float(bounds[0])} to {float(bounds[1])}"
-                            in result.final_text
+                if turn == "fill":
+                    assert (
+                        result.final_text
+                        == "Saved and verified: GR in Main Log: baseline split at 0.0."
+                    )
+                    if engineering_replay:
+                        execution = response_inputs["execution"]
+                        missing = execution.model_copy(update={"outcomes": ()})
+                        fallback = asyncio.run(
+                            generate_response(
+                                notebook, **(response_inputs | {"execution": missing})
+                            )
                         )
+                        assert fallback.response_agent_status == "succeeded"
+                        assert backend.calls == [AddFillAction, ResponseAgentObservation]
+                        backend.calls.pop()
                 assert set(worker_calls) == expected
                 assert len(worker_calls) == len(expected)
                 persist.assert_called_once()

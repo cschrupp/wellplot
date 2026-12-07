@@ -95,6 +95,17 @@ authoring, projects actual saved header values and acknowledges fully
 verified sparse revisions without inference. Independent provider-free
 review is next; no live replay or scientific campaign is authorized.
 
+**Slice 4 Qwen4 scientific campaign 001 adjudicated
+(EMPIRICALLY_SUPPORTED; decision ADAPT):** SOL accepted T1 header and T2
+scale, including their deterministic acknowledgements, at
+`7556d53b97d7a7649536111864f4c081d9a55de6`. Preserve the campaign FAILED
+disposition: T3 failed planner validation without changing T2's saved bytes;
+T4 was not run. The proposed corrective reuses the full-input standalone
+baseline-split facts, existing physical target resolution and saved-state
+verification. It is provider-free only pending independent review. Preserve
+T2 as the candidate seed for separately authorized T3 engineering work;
+no replay, scientific execution, or C2 activation is authorized.
+
 This document is the concise current baseline for the agent/Code-Mode semantic
 boundary. It promotes accepted CM/TW/D5 knowledge into current project
 authority. Historical records remain immutable evidence and are cited for

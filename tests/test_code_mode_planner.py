@@ -1068,6 +1068,69 @@ def test_sparse_revision_projection_failure_cannot_fall_back(
     assert not backend.requests
 
 
+def test_scientific_t3_wire_failures_and_projected_baseline_split() -> None:
+    """Keep the captured schema discrepancy while removing redundant planning."""
+    evidence = json.loads(
+        (
+            Path(__file__).parent / "fixtures/slice4_qwen4_scientific_t3_planner_replies.json"
+        ).read_text()
+    )
+    first, corrected = map(json.loads, evidence["responses"])
+    for wire, error in (
+        (first, "SET requires a natural-language target_clue"),
+        (corrected, "complete operation inventory"),
+    ):
+        Draft202012Validator(_PlannerWirePlan.model_json_schema()).validate(wire)
+        with pytest.raises(ValidationError, match=error):
+            _PlannerWirePlan.model_validate(wire)
+    assert "scope_ref" not in corrected["section_tasks"][0]
+
+    backend = _RecordedBackend(None)
+    planner = SemanticPlanner(backend=backend, registry=create_builtin_registry())
+    for request, channel, baseline in (
+        (evidence["request"], "GR", 0.0),
+        ("Split the NPHI curve fill at baseline -0.125.", "NPHI", -0.125),
+    ):
+        plan = asyncio.run(planner.plan(request=request, mode="revise", timeout_seconds=5))
+        (task,) = plan.section_tasks
+        (operation,) = task.operations
+        assert task.existing_section_hint is None and not task.source_hints
+        assert set(task.capability_ids) == {"section.log_plot", "track.normal", "fill.curve"}
+        assert (operation.verb, operation.object_kind, operation.target_clue) == (
+            "CREATE",
+            "fill",
+            channel,
+        )
+        assert {fact.field: fact.value for fact in task.obligations} == {
+            "target": channel,
+            "kind": "baseline_split",
+            "baseline": baseline,
+        }
+    assert not backend.requests
+
+
+def test_baseline_split_projection_missing_compiled_fact_never_falls_back(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Reject damaged fill authority before worker or planner dispatch."""
+    request = "Split the GR curve fill at baseline 0."
+    compiled = planner_module.compile_request_contract(request)
+    incomplete = compiled.requirements.model_copy(
+        update={"requirements": compiled.requirements.requirements[:-1]}
+    )
+    monkeypatch.setattr(
+        planner_module,
+        "compile_request_contract",
+        lambda _: compiled.model_copy(update={"requirements": incomplete}),
+    )
+    backend = _RecordedBackend(None)
+    planner = SemanticPlanner(backend=backend, registry=create_builtin_registry())
+    with pytest.raises(PlannerSemanticFailure) as failure:
+        asyncio.run(planner.plan(request=request, mode="revise", timeout_seconds=5))
+    assert failure.value.code == "baseline_split_projection_incomplete"
+    assert not backend.requests
+
+
 @pytest.mark.parametrize("stripped", [False, True])
 def test_c2_planner_stops_before_provider(monkeypatch: pytest.MonkeyPatch, stripped: bool) -> None:
     """Block generation even when the compiled dependency has been stripped."""

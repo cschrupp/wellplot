@@ -1,0 +1,8 @@
+{
+  "archive_sha256": "76a69ede42e323ba6e0d3ed92d8142a37699eafd7a7b7c2b99ed0a28a626a233",
+  "request": "Split the GR curve fill at baseline 0.",
+  "responses": [
+    "{\n  \"version\": \"wellplot.semantic-plan.v2\",\n  \"summary\": \"Split the GR curve fill at baseline 0 in Main Log.\",\n  \"section_tasks\": [\n    {\n      \"goal\": \"Split the GR curve fill at baseline 0 in Main Log.\",\n      \"existing_section_hint\": \"Main Log\",\n      \"scope_ref\": \"main-log\",\n      \"operations\": [\n        {\n          \"local_ref\": \"split-gr-fill\",\n          \"scope_ref\": \"main-log\",\n          \"verb\": \"SET\",\n          \"object_kind\": \"fill\",\n          \"field_values\": [\n            {\n              \"field\": \"scale_kind\",\n              \"state\": \"SET\",\n              \"value\": \"split\"\n            }\n          ]\n        }\n      ]\n    }\n  ]\n}",
+    "{\"version\":\"wellplot.semantic-plan.v2\",\"summary\":\"Split the GR curve fill at baseline 0.\",\"section_tasks\":[{\"goal\":\"Split the GR curve fill at baseline 0.\",\"existing_section_hint\":\"Main Log\",\"capability_ids\":[\"section.log_plot\",\"fill.curve\"],\"operations\":[{\"local_ref\":\"split-gr-fill\",\"scope_ref\":\"section-1\",\"verb\":\"SET\",\"object_kind\":\"fill\",\"field_values\":[{\"field\":\"kind\",\"state\":\"SET\",\"value\":\"split\"}],\"target_clue\":\"the GR curve fill\"}]}]}"
+  ]
+}

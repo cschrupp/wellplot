@@ -24,8 +24,11 @@ from .code_mode.obligations import (
     ObligationState,
     OwnerKind,
     RequestCompilationStatus,
+    is_bounded_baseline_split,
     is_bounded_sparse_revision,
+    verify_standalone_baseline_split,
 )
+from .code_mode.worker_contracts import _baseline_fill_target
 from .composition import create_canonical_compile_facade, create_provider_backend
 from .providers.base import ProviderRequestError, StructuredGenerationRequest
 from .response_agent import ResponseAgentObservation
@@ -425,6 +428,9 @@ def _saved_document_response_view(
         source_path = section.data_source.source_path if section.data_source else None
         tracks: list[dict[str, object]] = []
         for track in section.tracks:
+            channels = {
+                binding.binding_id: binding.channel for binding in getattr(track, "bindings", ())
+            }
             bindings: list[dict[str, object]] = []
             for binding in getattr(track, "bindings", ()):
                 bindings.append(
@@ -445,6 +451,19 @@ def _saved_document_response_view(
                     "kind": track.kind,
                     "width_mm": track.width_mm,
                     "bindings": bindings,
+                    "fills": [
+                        {
+                            "kind": fill.kind.value,
+                            "channel": channels.get(fill.binding_id),
+                            "other_channel": (
+                                channels.get(fill.other_binding_id)
+                                if fill.other_binding_id
+                                else None
+                            ),
+                            "baseline": fill.baseline.value if fill.baseline is not None else None,
+                        }
+                        for fill in getattr(track, "fills", ())
+                    ],
                 }
             )
         sections.append(
@@ -593,8 +612,7 @@ def _saved_sparse_revision_acknowledgement(
     compilation = compile_result.requirement_compilation
     inspected = compile_result.inspection_context
     if (
-        not is_bounded_sparse_revision(request)
-        or compilation is None
+        compilation is None
         or compilation.requirements.dependencies
         or compilation.requirements.shared_scope_rules
         or inspected is None
@@ -602,11 +620,55 @@ def _saved_sparse_revision_acknowledgement(
         or not execution.success
     ):
         return None
+    if is_bounded_baseline_split(request):
+        try:
+            verify_standalone_baseline_split(request, compilation)
+            (context,) = inspected.sections
+            _, curve = _baseline_fill_target(compilation.requirements.requirements, context)
+        except ValueError:
+            return None
+        if len(execution.outcomes) != 1:
+            return None
+        (outcome,) = execution.outcomes
+        if not _verified_outcomes_match(execution, {("fill", outcome.object_id, "create")}):
+            return None
+        matches = [
+            (section, fill)
+            for section in document.sections
+            if section.id == context.section_id
+            for track in section.tracks
+            if track.id == curve.track_id
+            and any(
+                binding.binding_id == curve.binding_id and binding.channel == curve.channel
+                for binding in getattr(track, "bindings", ())
+            )
+            for fill in getattr(track, "fills", ())
+            if fill.fill_id == outcome.object_id and fill.binding_id == curve.binding_id
+        ]
+        if len(matches) != 1:
+            return None
+        section, fill = matches[0]
+        baseline = next(
+            item.value for item in compilation.requirements.requirements if item.field == "baseline"
+        )
+        if (
+            fill.kind.value != "baseline_split"
+            or fill.other_binding_id is not None
+            or fill.baseline is None
+            or fill.baseline.value != baseline
+        ):
+            return None
+        return (
+            f"Saved and verified: {curve.channel} in {section.title}: "
+            f"baseline split at {fill.baseline.value}."
+        )
+    if not is_bounded_sparse_revision(request):
+        return None
     facts = compilation.requirements.requirements
     fields = {(fact.owner_kind, fact.field): fact for fact in facts}
     if len(fields) != len(facts) or any(fact.state is not ObligationState.SET for fact in facts):
         return None
-    expected: set[tuple[str, str]] = set()
+    expected: set[tuple[str, str, str]] = set()
     changes: list[str] = []
     report = fields.pop((OwnerKind.REPORT, "metadata"), None)
     if report is not None:
@@ -628,7 +690,7 @@ def _saved_sparse_revision_acknowledgement(
             return None
         (slot,) = slots
         changes.append(f"{slot.label}: {slot.value.value}")
-        expected.add(("header_slot", slot.slot_id))
+        expected.add(("header_slot", slot.slot_id, "update"))
     if fields:
         if (
             set(fields)
@@ -674,21 +736,28 @@ def _saved_sparse_revision_acknowledgement(
             f"{curve.channel} in {section.title}: {scale.kind.value} scale "
             f"{scale.minimum} to {scale.maximum}"
         )
-        expected.add(("curve_binding", curve.binding_id))
-    if (
-        not expected
-        or len(execution.outcomes) != len(expected)
-        or {(outcome.object_kind.value, outcome.object_id) for outcome in execution.outcomes}
-        != expected
-        or not all(
-            outcome.action.value == "update"
-            and outcome.status.value == "completed"
-            and outcome.postcondition_verified
-            for outcome in execution.outcomes
-        )
-    ):
+        expected.add(("curve_binding", curve.binding_id, "update"))
+    if not _verified_outcomes_match(execution, expected):
         return None
     return "Saved and verified: " + "; ".join(changes) + "."
+
+
+def _verified_outcomes_match(
+    execution: AuthoringExecutionResult, expected: set[tuple[str, str, str]]
+) -> bool:
+    return (
+        bool(expected)
+        and len(execution.outcomes) == len(expected)
+        and {
+            (outcome.object_kind.value, outcome.object_id, outcome.action.value)
+            for outcome in execution.outcomes
+        }
+        == expected
+        and all(
+            outcome.status.value == "completed" and outcome.postcondition_verified
+            for outcome in execution.outcomes
+        )
+    )
 
 
 @dataclass(frozen=True, slots=True)

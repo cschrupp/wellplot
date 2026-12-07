@@ -48,8 +48,10 @@ from .obligations import (
     ScopeBindingStatus,
     ScopeDeclaration,
     compile_request_contract,
+    is_bounded_baseline_split,
     is_dependency_bearing_request,
     verify_anchor_coverage,
+    verify_standalone_baseline_split,
 )
 
 CompilationMode = Literal["reconstruct", "revise"]
@@ -1359,6 +1361,43 @@ def _project_sparse_revision(request: str, compilation: RequestCompilationResult
     )
 
 
+def _project_standalone_baseline_split(
+    request: str, compilation: RequestCompilationResult
+) -> SemanticPlan:
+    """Construct the existing sparse fill operation without model bookkeeping."""
+    try:
+        verify_standalone_baseline_split(request, compilation)
+    except ValueError as error:
+        raise PlannerHostRejection(
+            "baseline_split_projection_incomplete",
+            "Standalone baseline split lacks complete compiled authority.",
+        ) from error
+    target = next(fact for fact in compilation.requirements.requirements if fact.field == "target")
+    scope_ref = "host-section-1"
+    return SemanticPlan(
+        version="wellplot.semantic-plan.v2",
+        summary=request,
+        section_tasks=(
+            SectionTask(
+                goal="Split the existing curve fill at the requested baseline.",
+                existing_section_hint=None,
+                capability_ids=("fill.curve",),
+                scope_ref=scope_ref,
+                operations=(
+                    SemanticOperation(
+                        local_ref="create-baseline-split",
+                        scope_ref=scope_ref,
+                        verb="CREATE",
+                        object_kind="fill",
+                        semantic_ref="baseline-split",
+                        target_clue=str(target.value),
+                    ),
+                ),
+            ),
+        ),
+    )
+
+
 def _missing_section_hint_error(input_value: object) -> ValidationError:
     """Build the standard Pydantic missing-field error for provider mappings."""
     return ValidationError.from_exception_data(
@@ -1679,11 +1718,15 @@ class SemanticPlanner:
             _h1_case is None
             and mode == "revise"
             and not self.independent_scalar_section_decision
-            and compilation.sparse_revision_production
+            and (compilation.sparse_revision_production or is_bounded_baseline_split(request))
         ):
             self._trace("HOST_SPARSE_REVISION_PROJECTION_ENTER")
             try:
-                plan = _project_sparse_revision(request, compilation)
+                plan = (
+                    _project_standalone_baseline_split(request, compilation)
+                    if is_bounded_baseline_split(request)
+                    else _project_sparse_revision(request, compilation)
+                )
                 validated = validate_plan(attach(plan, attempt=None), attempt=None)
             except (PlannerSemanticError, ValidationError) as error:
                 self._trace("HOST_SPARSE_REVISION_PROJECTION_FAIL", **_safe_trace_failure(error))

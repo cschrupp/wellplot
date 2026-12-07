@@ -1267,3 +1267,57 @@ Scoped provider-free regression: 368 passed (notebook/MCP, planner,
 obligations, direct notebook transactions, scalar vertical slice and
 single-engine convergence). Ruff, format, compilation, manifest attestation,
 98-component reachability and diff checks passed.
+
+### Independent scientific campaign 001 adjudication and bounded fill corrective
+
+SOL verified `wellplot-s4-las-revise-qwen4-scientific-live-001` at
+`7556d53b97d7a7649536111864f4c081d9a55de6`, archive SHA-256
+`76a69ede42e323ba6e0d3ed92d8142a37699eafd7a7b7c2b99ed0a28a626a233`.
+Preserve FAILED and consumed `HA-S4-LAS-REVISE-QWEN4-SCIENTIFIC-001`.
+T1 and T2 independently PASS, including deterministic acknowledgements.
+T3 failed local planner validation; T4 was not run. Four logical and
+physical attempts, one native correction, zero SDK retries, two verified
+publications. Both T3 replies passed advertised JSON Schema. The first
+used scale terminology for fill geometry and omitted the SET target
+clue; the correction omitted task scope. The model never reached fill
+admission, execution, response generation or publication.
+
+The archived T2 saved document is the candidate input for a separately
+authorized T3 engineering smoke. T3's saved bytes are identical. Both
+have SHA-256
+`d65c62ccdedfbc858666b129694e3bd9940e331e652894b3a1049a9077a624c0`.
+Do not modify those artifacts or replay accepted T1/T2. The original
+terminal's top-level publication counter is last-turn-only (T3: zero);
+the individual records show the two actual campaign publications.
+In any successor execution, distinguish the last-turn counter from
+monotonic campaign attempt/completion totals captured at publication,
+including when final result projection fails. Do not edit the old seal.
+
+**ADAPT.** The existing standalone split recognizer and compiler establish
+one mnemonic, split geometry, exact numeric baseline and one implicit
+existing-section scope. Before inference, check exact compiled ownership
+and original spans, then project one canonical CREATE fill operation.
+Do not infer source, section, or binding from prior model text. The
+existing scope attachment, capability closure, inspected physical
+binding resolution, AddFillAction admission and canonical postconditions
+still apply. Ambiguous, missing, stale or unsupported targets fail closed;
+projection failure cannot fall back to inference. C2 remains denied.
+
+The response view adds saved fill geometry, channel labels and baseline.
+For a successful standalone split, deterministic acknowledgement requires
+one completed, postcondition-verified fill creation whose ID maps to the
+exact saved fill and its inspected binding. Saved geometry and baseline
+must agree with the compiled facts, and publication identity, source and
+document freshness must still pass. No-op and eligible model response
+behavior remain intact. The recorded replies remain negative evidence.
+Both provider-free T1-T4 variants completed with five specialist calls
+total and no planner or response calls, including T4 preserving the T3
+fill. The scoped regression run reported 405 passes and one failure:
+`test_canonical_worker_accepts_two_operation_bound_sparse_additions`
+failed with `worker_correction_scope_violation`, independently reproduced
+using the exact accepted parent source at `7556d53b97d7`.
+
+Derived first-pass / deterministic-path maximum / absolute maximum:
+T1 1/2/3, T2 1/2/3, T3 1/2/3, T4 2/4/5; total 5/10/14 at zero SDK
+retries. These are candidate budgets, not changed historical criteria
+or executable authority. No live calls or scientific replay. DRIFT_CHECK: PASS.

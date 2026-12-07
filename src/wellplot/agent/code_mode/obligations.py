@@ -2223,6 +2223,55 @@ def is_bounded_sparse_revision(request: str) -> bool:
     )
 
 
+def is_bounded_baseline_split(request: str) -> bool:
+    """Recognize the existing standalone, full-input baseline split."""
+    return _EXPLICIT_BASELINE_SPLIT_RE.fullmatch(request) is not None
+
+
+def verify_standalone_baseline_split(request: str, compilation: RequestCompilationResult) -> None:
+    """Check the existing compiler's exact standalone fill facts and scope."""
+    match = _EXPLICIT_BASELINE_SPLIT_RE.fullmatch(request)
+    requirements = compilation.requirements
+    facts = requirements.requirements
+    scopes = requirements.scopes.scopes
+    if (
+        match is None
+        or compilation.status is not RequestCompilationStatus.EXTRACTION_COMPLETE
+        or compilation.diagnostic_codes
+        or requirements.dependencies
+        or requirements.shared_scope_rules
+        or len(scopes) != 1
+        or scopes[0].kind != "EXISTING_SECTION"
+        or scopes[0].origin != "HOST_CONTEXT"
+        or scopes[0].selector_text is not None
+        or scopes[0].provenance
+        or len(facts) != 3
+        or any(
+            fact.owner_kind is not OwnerKind.FILL
+            or fact.owner_ref != match["channel"]
+            or fact.state is not ObligationState.SET
+            or fact.kind
+            is not (
+                ObligationKind.TARGET_REFERENCE
+                if fact.field == "target"
+                else ObligationKind.EXPLICIT_FIELD
+            )
+            or fact.scope != "task"
+            or fact.scope_key is not None
+            for fact in facts
+        )
+        or {fact.field: fact.value for fact in facts}
+        != {
+            "target": match["channel"],
+            "kind": "baseline_split",
+            "baseline": float(match["baseline"]),
+        }
+    ):
+        raise ValueError("Standalone baseline split lacks complete compiled authority.")
+    verify_obligation_spans(request, facts)
+    verify_anchor_coverage(request, requirements)
+
+
 def compile_request_contract(request: str) -> RequestCompilationResult:
     """Compile request facts once and independently verify supported coverage."""
     if not isinstance(request, str) or not request.strip():
