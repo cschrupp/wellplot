@@ -169,6 +169,16 @@ _SECTION_ACTION_EXAMPLES: dict[str, dict[str, object]] = {
             "alpha": 0.25,
         },
     },
+    "baseline_split": {
+        "action": "add_fill",
+        "target": {"handle": "curve-1"},
+        "fill": {
+            "kind": "baseline_split",
+            "semantic_id": "example_fill",
+            "target_binding": "curve-1",
+            "baseline": 0,
+        },
+    },
 }
 
 
@@ -539,8 +549,15 @@ class CanonicalSectionWorker:
                     "section_task": "supporting scoped decomposition only",
                 },
             }
-            if work_contract.required_action != "add_binding":
-                payload["action_example"] = _section_action_example(work_contract.required_action)
+            action = work_contract.required_action
+            baseline_split = (
+                action == "add_fill"
+                and (work_contract.required_fill or {}).get("kind") == "baseline_split"
+            )
+            if action != "add_binding":
+                payload["action_example"] = _section_action_example(
+                    "baseline_split" if baseline_split else action
+                )
             system_prompt = (
                 "You are the WellPlot section semantic serialization worker. The host has "
                 "already interpreted the request and resolved authoritative requirements. "
@@ -554,6 +571,11 @@ class CanonicalSectionWorker:
                 "values are not authoritative. Never emit canonical host IDs, filesystem paths, "
                 "programs, SDK calls, renderer state, or unrelated document state."
             )
+            if baseline_split:
+                system_prompt += (
+                    " Omit optional presentation fields, including color and alpha, "
+                    "unless explicitly authorized by the work contract."
+                )
         request = StructuredGenerationRequest(
             system_prompt=system_prompt,
             user_prompt=_json_payload(payload),

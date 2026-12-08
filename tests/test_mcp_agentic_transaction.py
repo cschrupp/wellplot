@@ -426,18 +426,26 @@ def test_notebook_successive_las_sparse_revisions(engineering_replay: bool) -> N
                     "general_fields": [{"slot_id": "general.well", "value": report_values[turn]}]
                 }
             elif response_model is AddFillAction:
-                contract = json.loads(request.user_prompt)["section_work_contract"]
+                prompt = json.loads(request.user_prompt)
+                contract = prompt["section_work_contract"]
                 handle = contract["target_handle"]
-                payload = {
-                    "action": "add_fill",
-                    "target": {"handle": handle},
-                    "fill": {
-                        "kind": "baseline_split",
-                        "semantic_id": "split_fill",
-                        "target_binding": handle,
-                        "baseline": 0,
-                    },
-                }
+                example = prompt["action_example"]["payload"]
+                assert example["target"]["handle"] == example["fill"]["target_binding"]
+                assert example["fill"]["kind"] == contract["required_fill"]["kind"]
+                assert example["fill"]["baseline"] == contract["required_fill"]["baseline"]
+                assert set(example["fill"]) == {"kind", "semantic_id", "target_binding", "baseline"}
+                assert "Omit optional presentation fields" in request.system_prompt
+                payload = json.loads(
+                    (
+                        Path(__file__).parent
+                        / "fixtures/slice4_qwen4_fill_engineering_002_response.json"
+                    ).read_text()
+                )
+                assert payload["target"]["handle"] == handle
+                if self.fill_fault != "alpha":
+                    del payload["fill"]["alpha"]
+                if self.fill_fault == "color":
+                    payload["fill"]["color"] = "#777777"
                 if self.fill_fault == "baseline":
                     payload["fill"]["baseline"] = 1
                 elif self.fill_fault == "geometry":
@@ -555,7 +563,7 @@ def test_notebook_successive_las_sparse_revisions(engineering_replay: bool) -> N
                 persist.reset_mock()
                 if turn == "fill" and engineering_replay:
                     starting_bytes = path.read_bytes()
-                    for fault in ("baseline", "geometry", "binding"):
+                    for fault in ("alpha", "color", "baseline", "geometry", "binding"):
                         backend.fill_fault = fault
                         denied = asyncio.run(
                             notebook.revise(
@@ -563,6 +571,15 @@ def test_notebook_successive_las_sparse_revisions(engineering_replay: bool) -> N
                             )
                         )
                         assert denied.report_facts["success"] is False, fault
+                        expected_code = (
+                            "worker_contract_target_mismatch"
+                            if fault == "binding"
+                            else "worker_contract_fill_mismatch"
+                        )
+                        assert any(
+                            diagnostic["code"] == expected_code
+                            for diagnostic in denied.report_facts["compilation"]["diagnostics"]
+                        ), fault
                         assert denied.response_agent_status == "not_run"
                         assert path.read_bytes() == starting_bytes
                         assert backend.calls == [AddFillAction]
