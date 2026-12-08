@@ -21,7 +21,9 @@ from importlib.resources import files
 from pathlib import Path
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, field_validator, model_validator
+
+from .model.channels import DLISChannelAddress, LASChannelAddress, PhysicalChannelRef
 
 
 class _CatalogModel(BaseModel):
@@ -307,6 +309,9 @@ class SemanticSourceChannel(_CatalogModel):
     unit: str | None = Field(default=None, min_length=1)
     physical_identity_json: str = Field(min_length=2)
     addressability: Literal["ADDRESSABLE", "UNADDRESSABLE", "UNKNOWN"]
+    sample_addresses: tuple[LASChannelAddress | DLISChannelAddress, ...] = Field(
+        default=(), exclude_if=lambda value: not value
+    )
 
     @field_validator("physical_identity_json")
     @classmethod
@@ -466,6 +471,8 @@ def verify_semantic_publication(
             track_id=expectation.track_id,
             binding_id=expectation.binding_id,
             channel=evidence.physical_mnemonic or "",
+            source=source,
+            inspected_channel=channels[0],
         ):
             raise ValueError("semantic_binding_document_mismatch")
         if routes is None:
@@ -688,6 +695,8 @@ def _document_has_semantic_binding(
     track_id: str,
     binding_id: str,
     channel: str,
+    source: SemanticSourceBinding,
+    inspected_channel: SemanticSourceChannel,
 ) -> bool:
     """Find exactly one final canonical binding at its host-compiled scope."""
     value = document.model_dump(mode="json") if isinstance(document, BaseModel) else document
@@ -705,7 +714,16 @@ def _document_has_semantic_binding(
     section = unique(value.get("sections"), "id", section_id)
     track = unique(section.get("tracks"), "id", track_id)
     binding = unique(track.get("bindings"), "binding_id", binding_id)
-    return binding.get("channel") == channel and bool(channel)
+    if not channel or binding.get("channel") != channel:
+        return False
+    if "physical_ref" not in binding:
+        return True
+    ref = TypeAdapter(PhysicalChannelRef).validate_python(binding["physical_ref"])
+    return (
+        ref.source_id == source.source_path
+        and ref.source_sha256 == source.source_content_sha256
+        and ref.address in inspected_channel.sample_addresses
+    )
 
 
 def canonical_physical_identity(identity: Mapping[str, object]) -> str:

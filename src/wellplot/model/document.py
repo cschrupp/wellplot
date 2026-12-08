@@ -29,6 +29,7 @@ import numpy as np
 
 from ..errors import TemplateValidationError
 from ..units import DEFAULT_UNITS, SimpleUnitRegistry
+from .channels import PhysicalChannelRef
 from .dataset import WellDataset
 
 
@@ -1032,6 +1033,7 @@ class CurveElement:
     header_display: CurveHeaderDisplaySpec = field(default_factory=CurveHeaderDisplaySpec)
     callouts: tuple[CurveCalloutSpec, ...] = ()
     fill: CurveFillSpec | None = None
+    physical_ref: PhysicalChannelRef | None = None
 
     def __post_init__(self) -> None:
         """Validate curve element identifiers, wrapping, and render mode."""
@@ -1107,6 +1109,7 @@ class RasterElement:
     sample_axis_max: float | None = None
     sample_axis_tick_count: int = 5
     waveform: RasterWaveformSpec = field(default_factory=RasterWaveformSpec)
+    physical_ref: PhysicalChannelRef | None = None
 
     def __post_init__(self) -> None:
         """Validate raster display controls and optional sample-axis overrides."""
@@ -1344,9 +1347,7 @@ class ReportDetailSpec:
                     "All report detail rows must have the same number of value columns."
                 )
         slot_keys = [
-            key
-            for row in self.rows
-            for key in ([row.key] if row.key is not None else row.keys)
+            key for row in self.rows for key in ([row.key] if row.key is not None else row.keys)
         ]
         normalized_keys = [str(key).strip().casefold() for key in slot_keys]
         if len(normalized_keys) != len(set(normalized_keys)):
@@ -1587,5 +1588,24 @@ class LogDocument:
         if self.depth_range is not None:
             top, base = self.depth_range
         else:
-            top, base = dataset.depth_range(self.depth_axis.unit, registry)
+            refs = {
+                item.physical_ref
+                for track in self.tracks
+                for item in track.elements
+                if isinstance(item, (CurveElement, RasterElement))
+            }
+            ranges = []
+            if not refs or None in refs:
+                ranges.append(dataset.depth_range(self.depth_axis.unit, registry))
+            for ref in refs:
+                if ref is None:
+                    continue
+                depths = dataset.get_channel(ref).depth_in(self.depth_axis.unit, registry)
+                finite = depths[np.isfinite(depths)]
+                if finite.size:
+                    ranges.append((float(finite.min()), float(finite.max())))
+            if not ranges:
+                raise TemplateValidationError("Exact bindings have no finite depth samples.")
+            top = min(item[0] for item in ranges)
+            base = max(item[1] for item in ranges)
         return min(top, base), max(top, base)

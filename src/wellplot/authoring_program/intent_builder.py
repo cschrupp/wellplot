@@ -41,6 +41,7 @@ from ..model.authoring import (
     AuthoringRasterSampleAxisSpec,
     AuthoringScale,
 )
+from ..model.channels import PhysicalChannelRef
 from ..model.intent import (
     AuthoringAnnotationIntent,
     AuthoringCurveBindingIntent,
@@ -542,6 +543,7 @@ class IntentBuilder:
         track: TrackHandle,
         *,
         channel: str,
+        physical_ref: PhysicalChannelRef | None = None,
         id_hint: str | None = None,
         label: str | None = None,
         scale_minimum: float | None = None,
@@ -565,6 +567,7 @@ class IntentBuilder:
                 section_id=owned_track.section_id,
                 track_id=owned_track.track_id,
                 channel=channel,
+                physical_ref=physical_ref,
                 label=label,
                 scale=_optional_scale(
                     scale_minimum,
@@ -591,6 +594,7 @@ class IntentBuilder:
         track: TrackHandle,
         *,
         channel: str,
+        physical_ref: PhysicalChannelRef | None = None,
         id_hint: str | None = None,
         label: str | None = None,
         profile: str | None = None,
@@ -629,6 +633,7 @@ class IntentBuilder:
                 section_id=owned_track.section_id,
                 track_id=owned_track.track_id,
                 channel=channel,
+                physical_ref=physical_ref,
                 label=label,
                 profile=profile,
                 normalization=normalization,

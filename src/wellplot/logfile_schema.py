@@ -35,7 +35,7 @@ LOGFILE_JSON_SCHEMA: dict[str, Any] = {
     "required": ["version", "name", "render", "document"],
     "additionalProperties": False,
     "properties": {
-        "version": {"type": "integer", "const": 1},
+        "version": {"type": "integer", "enum": [1, 2]},
         "name": {"type": "string", "minLength": 1},
         "data": {"$ref": "#/$defs/dataSource"},
         "render": {
@@ -464,6 +464,8 @@ LOGFILE_JSON_SCHEMA: dict[str, Any] = {
             "properties": {
                 "section": {"type": "string", "minLength": 1},
                 "channel": {"type": "string", "minLength": 1},
+                "physical_ref": {"type": "object"},
+                "legacy_mnemonic": {"const": True},
                 "track_id": {"type": "string", "minLength": 1},
                 "required": {"type": "boolean"},
                 "kind": {"type": "string", "enum": ["curve", "raster"]},

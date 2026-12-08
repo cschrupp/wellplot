@@ -1022,6 +1022,35 @@ def test_catalog_release_revalidation_rejects_a_replaced_transaction_pin(
         semantic_catalog_module.revalidate_deployed_catalog_release(release)
 
 
+def test_shared_verifier_rejects_changed_physical_address(tmp_path: Path) -> None:
+    """Mnemonic and binding ID parity do not establish the saved physical address."""
+    from wellplot.model.channels import DLISChannelAddress, PhysicalChannelRef
+
+    document, contract, evidence, release = _publication_case(
+        tmp_path,
+        source_content_sha256=hashlib.sha256(b"fixture source identity").hexdigest(),
+    )
+    (source,) = contract.source_bindings
+    (channel,) = source.channels
+    approved = DLISChannelAddress(0, "T.CHANNEL-I.GR-O.0-C.0", "T.FRAME-I.A-O.0-C.0")
+    substituted = DLISChannelAddress(0, approved.channel_fingerprint, "T.FRAME-I.B-O.0-C.0")
+    channel = channel.model_copy(update={"sample_addresses": (approved,)})
+    contract = contract.model_copy(
+        update={"source_bindings": (source.model_copy(update={"channels": (channel,)}),)}
+    )
+    assert source.source_path is not None and source.source_content_sha256 is not None
+    (binding,) = document.sections[0].tracks[0].bindings
+    binding.physical_ref = PhysicalChannelRef(
+        source.source_path, approved, source.source_content_sha256
+    )
+    _verify_publication_case(document, contract, (evidence,), release)
+    binding.physical_ref = PhysicalChannelRef(
+        source.source_path, substituted, source.source_content_sha256
+    )
+    with pytest.raises(ValueError, match="semantic_binding_document_mismatch"):
+        _verify_publication_case(document, contract, (evidence,), release)
+
+
 def test_shared_semantic_publication_verifier_checks_exact_binding_scope(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,

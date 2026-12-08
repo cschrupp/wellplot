@@ -2661,7 +2661,7 @@ class MatplotlibRenderer(Renderer):
             rasters = self._raster_elements(track)
             if rasters:
                 target = rasters[0]
-                channel = dataset.get_channel(target.channel)
+                channel = dataset.get_channel(target.physical_ref or target.channel)
                 if isinstance(channel, RasterChannel):
                     left_value, unit_text, right_value = self._raster_scale_text_triplet(
                         track,
@@ -3190,7 +3190,7 @@ class MatplotlibRenderer(Renderer):
         show_limits = element.header_display.show_limits
         show_unit = element.header_display.show_unit
 
-        channel = dataset.get_channel(element.channel)
+        channel = dataset.get_channel(element.physical_ref or element.channel)
         unit_text = ""
         if show_unit and isinstance(channel, ScalarChannel):
             unit_text = channel.value_unit or ""
@@ -3462,7 +3462,7 @@ class MatplotlibRenderer(Renderer):
                 right = element.scale.minimum if element.scale.reverse else element.scale.maximum
                 return left, right, element.scale.kind
 
-            channel = dataset.get_channel(element.channel)
+            channel = dataset.get_channel(element.physical_ref or element.channel)
             if isinstance(channel, ScalarChannel):
                 values = channel.masked_values()
                 finite = values[np.isfinite(values)]
@@ -3482,7 +3482,7 @@ class MatplotlibRenderer(Renderer):
                 continue
             if not element.show_raster:
                 continue
-            channel = dataset.get_channel(element.channel)
+            channel = dataset.get_channel(element.physical_ref or element.channel)
             if isinstance(channel, RasterChannel):
                 return element, channel
         return None
@@ -3793,7 +3793,7 @@ class MatplotlibRenderer(Renderer):
             rasters = self._raster_elements(track)
             if rasters:
                 target = rasters[0]
-                channel = dataset.get_channel(target.channel)
+                channel = dataset.get_channel(target.physical_ref or target.channel)
                 if isinstance(channel, RasterChannel):
                     fontsize = self._slot_font_size(
                         ax,
@@ -4642,7 +4642,7 @@ class MatplotlibRenderer(Renderer):
         if target is None:
             return False
 
-        channel = dataset.get_channel(target.channel)
+        channel = dataset.get_channel(target.physical_ref or target.channel)
         if not isinstance(channel, RasterChannel):
             return False
 
@@ -4792,7 +4792,7 @@ class MatplotlibRenderer(Renderer):
         *,
         independent_curve_scales: bool,
     ) -> _CurvePlotData:
-        channel = dataset.get_channel(element.channel)
+        channel = dataset.get_channel(element.physical_ref or element.channel)
         if not isinstance(channel, ScalarChannel):
             raise TypeError(f"Curve element {element.channel} requires a scalar channel.")
 
@@ -5024,7 +5024,7 @@ class MatplotlibRenderer(Renderer):
         scale = element.scale or track.x_scale
         if scale is not None:
             return float(scale.minimum), float(scale.maximum)
-        channel = dataset.get_channel(element.channel)
+        channel = dataset.get_channel(element.physical_ref or element.channel)
         if isinstance(channel, ScalarChannel):
             finite = channel.masked_values()
             finite = finite[np.isfinite(finite)]
@@ -5070,6 +5070,10 @@ class MatplotlibRenderer(Renderer):
                 raise TemplateValidationError(
                     f"Curve fill for {element.channel!r} references missing channel "
                     f"{element.fill.other_channel!r} in track {track.id!r}."
+                )
+            if len(candidates) > 1 and any(item.physical_ref is not None for item in candidates):
+                raise TemplateValidationError(
+                    "A fill with multiple exact bindings for one mnemonic requires a binding ID."
                 )
             compatible = [
                 candidate
@@ -7392,7 +7396,7 @@ class MatplotlibRenderer(Renderer):
         document: LogDocument,
         dataset: WellDataset,
     ) -> None:
-        channel = dataset.get_channel(element.channel)
+        channel = dataset.get_channel(element.physical_ref or element.channel)
         if not isinstance(channel, RasterChannel):
             raise TypeError(f"Raster element {element.channel} requires a raster channel.")
         axis_min, axis_max, _ = self._raster_axis_limits(track, element, channel)

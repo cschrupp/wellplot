@@ -106,6 +106,7 @@ from ..logfile import (
     load_logfile,
     load_logfile_text,
     logfile_from_mapping,
+    resolve_exact_logfile_binding,
     resolve_section_data_sources_for_logfile,
 )
 from ..logfile_schema import get_logfile_json_schema
@@ -1276,7 +1277,7 @@ def _report_mapping_from_spec(
         render_mapping["matplotlib"] = deepcopy(spec.render_matplotlib)
 
     mapping: dict[str, object] = {
-        "version": 1,
+        "version": spec.version,
         "name": spec.name,
         "render": render_mapping,
         "document": deepcopy(spec.document),
@@ -2196,6 +2197,7 @@ def _validate_logfile_spec_data(
     *,
     base_dir: Path,
     allowed_root: Path,
+    exact_only: bool = False,
 ) -> tuple[dict[str, WellDataset], dict[str, Path]]:
     """Validate all configured sources and bindings without constructing render documents."""
     datasets_by_section, source_paths_by_section = load_datasets_for_logfile(
@@ -2210,6 +2212,8 @@ def _validate_logfile_spec_data(
     for binding in _logfile_mapping_bindings(report_to_dict(spec)):
         if not isinstance(binding, dict):
             continue
+        if exact_only and "physical_ref" not in binding:
+            continue
         section_id = _binding_target_section_id(spec, binding)
         if section_id is None:
             raise TemplateValidationError(
@@ -2219,14 +2223,17 @@ def _validate_logfile_spec_data(
         if dataset is None:
             raise TemplateValidationError(f"Missing dataset for section {section_id!r}.")
         channel_name = str(binding.get("channel", "")).strip()
-        channel = next(
-            (
-                candidate
-                for mnemonic, candidate in dataset.channels.items()
-                if mnemonic.upper() == channel_name.upper()
-            ),
-            None,
-        )
+        if "physical_ref" in binding:
+            channel = resolve_exact_logfile_binding(dataset, binding)
+        else:
+            channel = next(
+                (
+                    candidate
+                    for mnemonic, candidate in dataset.channels.items()
+                    if mnemonic.upper() == channel_name.upper()
+                ),
+                None,
+            )
         if channel is None:
             raise TemplateValidationError(
                 f"Configured channel {channel_name!r} was not found in section {section_id!r}."
@@ -2273,15 +2280,16 @@ def _validate_logfile_spec(
     """Validate a logfile at the requested structural, data, or render tier."""
     normalized_level = _normalize_validation_level(validation_level)
     _validate_logfile_spec_structural(spec)
-    if normalized_level == "structural":
+    if normalized_level == "structural" and spec.version < 2:
         return
 
     datasets_by_section, source_paths_by_section = _validate_logfile_spec_data(
         spec,
         base_dir=base_dir,
         allowed_root=allowed_root,
+        exact_only=normalized_level == "structural",
     )
-    if normalized_level == "data":
+    if normalized_level != "render":
         return
 
     _ = build_documents_for_logfile(

@@ -23,6 +23,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from copy import deepcopy
+from dataclasses import asdict
 from pathlib import Path
 from typing import TextIO
 
@@ -284,6 +285,8 @@ def _serialize_curve_element(element: CurveElement) -> dict[str, object]:
         "header_display": _serialize_curve_header_display(element.header_display),
     }
     _set_if_not_none(curve, "id", element.id)
+    if element.physical_ref is not None:
+        curve["physical_ref"] = asdict(element.physical_ref)
     _set_if_not_none(curve, "label", element.label)
     if element.scale is not None:
         curve["scale"] = _serialize_scale(element.scale)
@@ -345,6 +348,8 @@ def _serialize_raster_element(element: RasterElement) -> dict[str, object]:
         "waveform": _serialize_raster_waveform(element.waveform),
     }
     _set_if_not_none(raster, "label", element.label)
+    if element.physical_ref is not None:
+        raster["physical_ref"] = asdict(element.physical_ref)
     if element.clip_percentiles is not None:
         raster["clip_percentiles"] = list(element.clip_percentiles)
     if element.color_limits is not None:
@@ -781,7 +786,7 @@ def load_document_yaml(source: str | Path | TextIO) -> LogDocument:
 
 def _logfile_spec_to_mapping(spec: LogFileSpec) -> dict[str, object]:
     payload = {
-        "version": 1,
+        "version": spec.version,
         "name": spec.name,
         "render": {
             "backend": spec.render_backend,

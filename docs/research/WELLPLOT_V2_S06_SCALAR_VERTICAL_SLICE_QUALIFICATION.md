@@ -1399,3 +1399,38 @@ legacy reader must not silently ignore an exact reference. Both renderer
 paths, new-binding strict admission, clarification/resume, preferences,
 full CBL and rendered-report metadata remain to be qualified. Slice 4
 stays closed. No live inference or C2 execution. DRIFT_CHECK: PASS.
+
+### PCA binding custody checkpoint
+
+`ea94e6d90b3bcb474d5229f57ad5251dc7b00746` is the provider-free
+PCA-01/02 implementation checkpoint, pushed unchanged for source custody.
+This is not independent acceptance.
+
+Exact binding envelopes use version 2. Each binding declares either its
+physical reference with source digest or an explicit legacy mnemonic mode.
+Reference-free legacy files retain version 1. The canonical capability,
+context resolver, reconciler, executor, logfile adapter and renderers carry
+the same reference. Publication verifies the pinned source, and exact
+bindings do not fall back to the legacy winner. A scoped migration can add
+a pinned identity to a legacy binding without rewriting the other bindings.
+
+| Qualification | Evidence at this checkpoint |
+| --- | --- |
+| Q-01 | PCA-01 checkpoint: bounded logical-file and frame inventory, verified against dlisio. |
+| Q-02 | Exact logical-file, CHANNEL and FRAME access; LAS 1.2/2.0 use original column and shared native index. |
+| Q-03 | All four Main/Repeat TENS value and depth arrays matched direct source extraction. |
+| Q-04 | Strict resolver rejected ambiguity and invalid selectors. Public grouped selection is outstanding. |
+| Q-05 | Two TENS bindings in one track, retained across YAML and canonical publication readback. |
+| Q-06 | Native arrays checked in Matplotlib and Plotly; repeated CBL presentations, a binding-ID fill and pinned VDL checked on Repeat. |
+| Q-07 | Stale LAS pin blocks publication; scoped verifier rejects a different physical address with unchanged mnemonic and binding ID. |
+| Q-08 | Notebook clarification and confirmed resume not qualified. |
+| Q-09 | Stale/duplicate clarification token and cancellation not qualified. |
+| Q-10 | Legacy winner retained; explicit migration, sparse presentation edit and missing-version/marker rejection exercised. |
+| Q-11 | PCA-01/02 bounded metadata-only inspection and revision-keyed frame cache. |
+| Q-12 | Complete CBL transaction and rendered report metadata fidelity not qualified. |
+
+Provider-free results: 164 persistence, context, reconciliation and render
+tests passed; 96 semantic catalog tests passed; two targeted scalar notebook
+regressions passed, including the four-turn ordinal sequence. Scoped Ruff,
+compilation, production attestation and single-engine reachability passed.
+No live inference, C2 activation or dependency change. DRIFT_CHECK: PASS.

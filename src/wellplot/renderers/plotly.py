@@ -88,7 +88,7 @@ class PlotlyRenderer(Renderer):
                 continue
             for element in track.elements:
                 if isinstance(element, CurveElement):
-                    channel = dataset.get_channel(element.channel)
+                    channel = dataset.get_channel(element.physical_ref or element.channel)
                     if not isinstance(channel, ScalarChannel):
                         raise TypeError(
                             f"Curve element {element.channel} requires a scalar channel."
@@ -138,7 +138,7 @@ class PlotlyRenderer(Renderer):
                     if element.scale is not None:
                         self._update_xaxis(figure, element.scale, row=1, col=column)
                 elif isinstance(element, RasterElement):
-                    channel = dataset.get_channel(element.channel)
+                    channel = dataset.get_channel(element.physical_ref or element.channel)
                     if not isinstance(channel, RasterChannel):
                         raise TypeError(
                             f"Raster element {element.channel} requires a raster channel."

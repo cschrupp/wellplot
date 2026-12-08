@@ -1184,6 +1184,9 @@ def semantic_source_bindings(
                             channel.physical_identity
                         ),
                         addressability=channel.addressability,
+                        sample_addresses=_channel_candidate(
+                            channel, source=source, inspection_snapshot_id=section.snapshot_id
+                        ).sample_addresses,
                     )
                 )
             source_binding = SemanticSourceBinding(

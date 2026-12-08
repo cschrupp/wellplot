@@ -21,6 +21,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from copy import deepcopy
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -28,11 +29,13 @@ from typing import Any
 
 import numpy as np
 import yaml
+from pydantic import TypeAdapter
 
 from .errors import PathAccessError, TemplateValidationError
 from .io import load_dlis, load_las
 from .logfile_schema import validate_logfile_mapping
 from .model import LogDocument, RasterChannel, ScalarChannel, WellDataset
+from .model.channels import BaseChannel, PhysicalChannelRef
 from .templates import document_from_mapping
 
 
@@ -49,6 +52,7 @@ class LogFileSpec:
     document: dict[str, Any]
     render_continuous_strip_page_height_mm: float | None = None
     render_matplotlib: dict[str, Any] = field(default_factory=dict)
+    version: int = 1
 
 
 def _ensure_mapping(value: object, *, context: str) -> dict[str, Any]:
@@ -1054,7 +1058,7 @@ def logfile_from_mapping(data: dict[str, Any]) -> LogFileSpec:
     validate_logfile_mapping(data)
     root = _ensure_mapping(data, context="logfile")
     try:
-        _ = int(root["version"])
+        version = int(root["version"])
         name = str(root["name"])
 
         data_source_path: str | None = None
@@ -1113,11 +1117,21 @@ def logfile_from_mapping(data: dict[str, Any]) -> LogFileSpec:
             context="document.bindings",
             available_sections=section_ids,
         )
+        for binding in bindings["channels"]:
+            exact = "physical_ref" in binding
+            legacy = binding.get("legacy_mnemonic") is True
+            if version == 1 and (exact or legacy):
+                raise TemplateValidationError("Physical binding markers require logfile version 2.")
+            if version == 2 and exact == legacy:
+                raise TemplateValidationError("Version 2 requires one channel address per binding.")
+            if exact:
+                TypeAdapter(PhysicalChannelRef).validate_python(binding["physical_ref"])
     except (KeyError, TypeError, ValueError) as exc:
         raise TemplateValidationError("Invalid logfile configuration.") from exc
 
     return LogFileSpec(
         name=name,
+        version=version,
         data_source_path=data_source_path,
         data_source_format=data_source_format,
         render_backend=render_backend,
@@ -1721,6 +1735,15 @@ def _binding_target_section(
     return candidate_sections[0]
 
 
+def resolve_exact_logfile_binding(dataset: WellDataset, binding: Mapping[str, Any]) -> BaseChannel:
+    """Read a pinned binding without consulting the legacy mnemonic index."""
+    ref = TypeAdapter(PhysicalChannelRef).validate_python(binding["physical_ref"])
+    channel = dataset.get_channel(ref)
+    if channel.mnemonic.casefold() != str(binding["channel"]).casefold():
+        raise TemplateValidationError("Physical reference and binding mnemonic differ.")
+    return channel
+
+
 def _build_tracks_from_layout_bindings(
     datasets_by_section: dict[str, WellDataset],
     document: dict[str, Any],
@@ -1768,7 +1791,12 @@ def _build_tracks_from_layout_bindings(
             raise TemplateValidationError(f"Missing dataset for section {section_id!r}.")
 
         channel_name = str(binding["channel"])
-        channel = by_upper.get(channel_name.upper())
+        physical_ref = binding.get("physical_ref")
+        channel = (
+            resolve_exact_logfile_binding(datasets_by_section[section_id], binding)
+            if physical_ref is not None
+            else by_upper.get(channel_name.upper())
+        )
         required = bool(binding.get("required", False))
         if channel is None:
             if required or on_missing == "error":
@@ -1846,6 +1874,8 @@ def _build_tracks_from_layout_bindings(
                 element["fill"] = deepcopy(
                     _parse_binding_curve_fill(binding["fill"], context=f"{binding_context}.fill")
                 )
+            if physical_ref is not None:
+                element["physical_ref"] = physical_ref
             track["elements"].append(element)
             continue
 
@@ -1953,6 +1983,8 @@ def _build_tracks_from_layout_bindings(
                         f"{binding_context}.clip_percentiles must contain two values."
                     )
                 element["clip_percentiles"] = [float(percentiles[0]), float(percentiles[1])]
+            if physical_ref is not None:
+                element["physical_ref"] = physical_ref
             track["elements"].append(element)
             continue
 

@@ -37,7 +37,12 @@ from typing import Any, Literal, TypeAlias
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from .model.authoring import AuthoringDocumentSpec, AuthoringHeaderSpec
+from .model.authoring import (
+    AuthoringDocumentSpec,
+    AuthoringHeaderSpec,
+    CurveBindingSpec,
+    RasterBindingSpec,
+)
 from .model.channels import (
     DLISChannelAddress,
     LASChannelAddress,
@@ -1344,13 +1349,13 @@ def _coalesce_alternate_binding_references(
         setattr(intent, collection_name, retained)
 
 
-def _existing_binding_channel(
+def _existing_binding(
     document: AuthoringDocumentSpec | None,
     *,
     section_id: str | None,
     track_id: str | None,
     binding_id: str,
-) -> str | None:
+) -> CurveBindingSpec | RasterBindingSpec | None:
     """Find one existing binding channel by stable scoped identity."""
     if document is None or section_id is None or track_id is None:
         return None
@@ -1362,7 +1367,7 @@ def _existing_binding_channel(
                 continue
             for binding in getattr(track, "bindings", ()):
                 if binding.binding_id == binding_id:
-                    return binding.channel
+                    return binding
     return None
 
 
@@ -1436,13 +1441,31 @@ def _resolve_channels(
                 )
             )
             continue
-        if requested is None:
-            requested = _existing_binding_channel(
-                existing,
-                section_id=section_id,
-                track_id=track_id,
-                binding_id=binding_id,
+        previous_binding = _existing_binding(
+            existing, section_id=section_id, track_id=track_id, binding_id=binding_id
+        )
+        if (
+            previous_binding is not None
+            and previous_binding.physical_ref is not None
+            and binding.physical_ref is not None
+            and binding.physical_ref != previous_binding.physical_ref
+        ):
+            issues.append(
+                AuthoringContextIssue(
+                    path=f"{path}.physical_ref",
+                    code="binding_physical_reference_change_unsupported",
+                    message="An existing exact binding cannot be redirected to another address.",
+                )
             )
+            continue
+        if (
+            previous_binding is not None
+            and previous_binding.physical_ref is not None
+            and binding.physical_ref is None
+        ):
+            binding.physical_ref = previous_binding.physical_ref
+        if requested is None:
+            requested = previous_binding.channel if previous_binding is not None else None
             if requested is None:
                 issues.append(
                     AuthoringContextIssue(
@@ -1477,7 +1500,27 @@ def _resolve_channels(
             continue
         candidates, inventory_complete, source_revision = _channel_inventory(raw_candidates)
         raw_selector = explicit_physical_selectors.get(binding_id)
-        if raw_selector is not None:
+        resolved_ref = None
+        if binding.physical_ref is not None:
+            physical = resolve_physical_channel(
+                str(requested),
+                candidates,
+                inventory_complete=inventory_complete,
+                exact_ref=binding.physical_ref,
+            )
+            if physical.resolved_ref is None or raw_selector is not None:
+                issues.append(
+                    AuthoringContextIssue(
+                        path=f"{path}.physical_ref",
+                        code="physical_reference_unverified",
+                        message="The exact reference does not match the inspected source.",
+                    )
+                )
+                continue
+            resolved_ref = physical.resolved_ref
+            matches = list(physical.candidates)
+            matched_alias = None
+        elif raw_selector is not None:
             selector = (
                 raw_selector
                 if isinstance(raw_selector, ExplicitPhysicalChannelSelector)
@@ -1770,7 +1813,24 @@ def _resolve_channels(
             )
             continue
         candidate = matches[0]
-        if candidate.addressability == "UNADDRESSABLE":
+        if resolved_ref is None and previous_binding is None and candidate.sample_addresses:
+            physical = _resolve_sample_representation(
+                (candidate,),
+                logical_file_index=None,
+                frame_fingerprint=None,
+                exact_ref=None,
+            )
+            if not inventory_complete or physical.resolved_ref is None:
+                issues.append(
+                    AuthoringContextIssue(
+                        path=f"{path}.channel",
+                        code="physical_representation_unverified",
+                        message="A new binding requires one inspected sample representation.",
+                    )
+                )
+                continue
+            resolved_ref = physical.resolved_ref
+        if resolved_ref is None and candidate.addressability == "UNADDRESSABLE":
             issues.append(
                 AuthoringContextIssue(
                     path=f"{path}.channel",
@@ -1783,7 +1843,7 @@ def _resolve_channels(
                 )
             )
             continue
-        if candidate.addressability == "UNKNOWN":
+        if resolved_ref is None and candidate.addressability == "UNKNOWN":
             issues.append(
                 AuthoringContextIssue(
                     path=f"{path}.channel",
@@ -1817,7 +1877,11 @@ def _resolve_channels(
                 )
             )
             continue
-        binding.channel = candidate.mnemonic
+        if resolved_ref is not None:
+            binding.physical_ref = resolved_ref
+            binding.channel = candidate.original_mnemonic or candidate.mnemonic
+        else:
+            binding.channel = candidate.mnemonic
         decisions.append(
             AuthoringResolutionDecision(
                 path=f"{path}.channel",

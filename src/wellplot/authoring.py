@@ -27,7 +27,7 @@ render property has a first-class authoring field.
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from copy import deepcopy
 from pathlib import Path
 from typing import Any, TextIO
@@ -1372,6 +1372,7 @@ def _legacy_to_authoring(
                         CurveBindingSpec(
                             binding_id=binding_id,
                             channel=channel,
+                            physical_ref=binding.get("physical_ref"),
                             label=_as_text(binding.get("label"), context="binding.label"),
                             scale=_scale_from_mapping(
                                 binding.get("scale"), context="binding.scale"
@@ -1410,6 +1411,7 @@ def _legacy_to_authoring(
                             RasterBindingSpec(
                                 binding_id=binding_id,
                                 channel=channel,
+                                physical_ref=binding.get("physical_ref"),
                                 label=_as_text(binding.get("label"), context="binding.label"),
                                 style=_style_from_mapping(
                                     binding.get("style"), context="binding.style"
@@ -1686,6 +1688,20 @@ def authoring_document_from_mapping(data: Mapping[str, object]) -> AuthoringDocu
         document = _mapping(document_value, context="document")
         if "sections" in document:
             canonical = deepcopy(document)
+            version = root.get("version", 1)
+            if type(version) is not int or version not in (1, 2):
+                raise TemplateValidationError("Unsupported canonical document version.")
+            for binding in _canonical_binding_payloads(canonical):
+                exact = "physical_ref" in binding
+                legacy = "legacy_mnemonic" in binding
+                legacy_value = binding.pop("legacy_mnemonic", None)
+                if version == 1 and (exact or legacy):
+                    raise TemplateValidationError("Physical address markers require version 2.")
+                if version == 2 and not (
+                    (exact and binding["physical_ref"] is not None and not legacy)
+                    or (not exact and legacy_value is True)
+                ):
+                    raise TemplateValidationError("Version 2 bindings require one address mode.")
             canonical.setdefault("name", root.get("name", "well-log"))
             if "output" not in canonical and root.get("render") is not None:
                 canonical["output"] = _output_from_legacy(root.get("render", {})).model_dump(
@@ -1699,6 +1715,11 @@ def authoring_document_from_mapping(data: Mapping[str, object]) -> AuthoringDocu
         if "layout" in document:
             return _legacy_to_authoring(root, document)
     if "sections" in root:
+        if any(
+            "physical_ref" in binding or "legacy_mnemonic" in binding
+            for binding in _canonical_binding_payloads(root)
+        ):
+            raise TemplateValidationError("Physical address markers require a version 2 envelope.")
         try:
             return AuthoringDocumentSpec.model_validate(root)
         except ValidationError as exc:
@@ -1714,8 +1735,20 @@ def _is_canonical_mapping(data: Mapping[str, Any]) -> bool:
     return "sections" in data or (isinstance(document, Mapping) and "sections" in document)
 
 
+def _canonical_binding_payloads(document: Mapping[str, Any]) -> Iterator[dict[str, Any]]:
+    for section in document.get("sections") or ():
+        if not isinstance(section, Mapping):
+            continue
+        for track in section.get("tracks") or ():
+            if not isinstance(track, Mapping):
+                continue
+            for binding in track.get("bindings") or ():
+                if isinstance(binding, dict):
+                    yield binding
+
+
 def authoring_document_to_mapping(document: AuthoringDocumentSpec) -> dict[str, object]:
-    """Serialize an authoring model to normalized version-1 YAML data."""
+    """Serialize an authoring model with its address-mode compatibility version."""
     document_payload = document.model_dump(mode="json", exclude_none=True)
     name = str(document_payload.pop("name"))
     output_payload = document_payload.pop("output", None)
@@ -1723,7 +1756,13 @@ def authoring_document_to_mapping(document: AuthoringDocumentSpec) -> dict[str, 
         output_payload = {}
     output_payload = dict(output_payload)
     output_payload.pop("extensions", None)
-    payload: dict[str, object] = {"version": 1, "name": name, "document": document_payload}
+    bindings = list(_canonical_binding_payloads(document_payload))
+    version = 2 if any("physical_ref" in binding for binding in bindings) else 1
+    if version == 2:
+        for binding in bindings:
+            if "physical_ref" not in binding:
+                binding["legacy_mnemonic"] = True
+    payload: dict[str, object] = {"version": version, "name": name, "document": document_payload}
     compatibility = document.extensions.get("compatibility")
     render_payload: dict[str, Any] = {}
     if isinstance(compatibility, Mapping):
@@ -1794,6 +1833,9 @@ def authoring_document_to_logfile_mapping(
                 fills_by_binding_id[fill.binding_id] = fill
             for binding in getattr(track, "bindings", ()):
                 binding_payload = _binding_element(binding)
+                binding_payload.pop("legacy_mnemonic", None)
+                if canonical["version"] == 2 and binding.physical_ref is None:
+                    binding_payload["legacy_mnemonic"] = True
                 fill = fills_by_binding_id.get(binding.binding_id)
                 if fill is not None:
                     binding_payload["fill"] = _fill_element(fill)
@@ -1905,6 +1947,9 @@ def _binding_element(binding: CurveBindingSpec | RasterBindingSpec) -> dict[str,
             "style": binding.style.model_dump(mode="json", exclude_none=True),
         }
     )
+    element.pop("physical_ref", None)
+    if binding.physical_ref is not None:
+        element["physical_ref"] = binding.model_dump(mode="json")["physical_ref"]
     if isinstance(binding, CurveBindingSpec):
         if binding.scale is not None:
             element["scale"] = _scale_to_legacy(binding.scale)
@@ -2146,7 +2191,7 @@ def load_authoring_document(
         return authoring_document_from_mapping(raw)
     logfile = load_logfile(path, allowed_root=allowed_root)
     root: dict[str, Any] = {
-        "version": 1,
+        "version": logfile.version,
         "name": logfile.name,
         "render": {
             "backend": logfile.render_backend,
@@ -2175,7 +2220,7 @@ def load_authoring_document_text(
     logfile = load_logfile_text(yaml_text, base_dir=base_dir, allowed_root=allowed_root)
     return authoring_document_from_mapping(
         {
-            "version": 1,
+            "version": logfile.version,
             "name": logfile.name,
             "render": {
                 "backend": logfile.render_backend,

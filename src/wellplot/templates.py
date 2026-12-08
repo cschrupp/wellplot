@@ -26,6 +26,7 @@ from pathlib import Path
 
 import numpy as np
 import yaml
+from pydantic import TypeAdapter
 
 from .errors import TemplateValidationError
 from .model import (
@@ -85,6 +86,7 @@ from .model import (
     TrackSpec,
     ZoneSpec,
 )
+from .model.channels import PhysicalChannelRef
 
 
 def _ensure_mapping(value: object, *, context: str) -> Mapping[str, object]:
@@ -1093,11 +1095,7 @@ def _build_report_block(data: object) -> ReportBlockSpec | None:
                     ReportDetailRowSpec(
                         label_cells=label_cells,
                         columns=column_specs,
-                        key=(
-                            str(row_data["key"])
-                            if row_data.get("key") is not None
-                            else None
-                        ),
+                        key=(str(row_data["key"]) if row_data.get("key") is not None else None),
                         keys=tuple(
                             str(value)
                             for value in _ensure_sequence(
@@ -1542,6 +1540,11 @@ def _build_track(track_data: Mapping[str, object]) -> TrackSpec:
                         else None
                     ),
                     channel=str(element_data["channel"]),
+                    physical_ref=TypeAdapter(PhysicalChannelRef).validate_python(
+                        element_data["physical_ref"]
+                    )
+                    if "physical_ref" in element_data
+                    else None,
                     label=element_data.get("label"),
                     style=_build_style(element_data.get("style")),
                     scale=_build_scale(element_data.get("scale")),
@@ -1611,6 +1614,11 @@ def _build_track(track_data: Mapping[str, object]) -> TrackSpec:
             elements.append(
                 RasterElement(
                     channel=str(element_data["channel"]),
+                    physical_ref=TypeAdapter(PhysicalChannelRef).validate_python(
+                        element_data["physical_ref"]
+                    )
+                    if "physical_ref" in element_data
+                    else None,
                     label=element_data.get("label"),
                     style=_build_style(element_data.get("style")),
                     profile=profile,

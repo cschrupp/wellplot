@@ -26,6 +26,7 @@ from re import fullmatch
 
 import numpy as np
 from numpy.typing import ArrayLike
+from pydantic import ConfigDict, StrictInt
 
 from ..errors import DatasetValidationError
 from ..units import DEFAULT_UNITS, SimpleUnitRegistry
@@ -42,7 +43,9 @@ def is_dlis_frame_fingerprint(value: str) -> bool:
 class LASChannelAddress:
     """Original zero-based LAS column; column zero is the shared index."""
 
-    curve_index: int
+    __pydantic_config__ = ConfigDict(extra="forbid")
+
+    curve_index: StrictInt
 
     def __post_init__(self) -> None:
         """Reject index columns and noninteger addresses."""
@@ -54,7 +57,9 @@ class LASChannelAddress:
 class DLISChannelAddress:
     """A CHANNEL sampled in one exact FRAME, scoped to its logical file."""
 
-    logical_file_index: int
+    __pydantic_config__ = ConfigDict(extra="forbid")
+
+    logical_file_index: StrictInt
     channel_fingerprint: str
     frame_fingerprint: str
 
@@ -71,6 +76,8 @@ class DLISChannelAddress:
 @dataclass(frozen=True, slots=True)
 class PhysicalChannelRef:
     """Exact address and a separate content pin in one declared source."""
+
+    __pydantic_config__ = ConfigDict(extra="forbid")
 
     source_id: str
     address: LASChannelAddress | DLISChannelAddress

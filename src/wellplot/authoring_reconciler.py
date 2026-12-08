@@ -28,6 +28,7 @@ requests and verifies each postcondition.
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
+from dataclasses import asdict
 from enum import StrEnum
 from pathlib import Path
 from typing import Any
@@ -47,6 +48,7 @@ from .authoring_context import (
 from .authoring_defaults import generic_authoring_defaults
 from .file_revision import file_revision_token
 from .model.authoring import AuthoringDocumentSpec
+from .model.channels import PhysicalChannelRef
 from .model.intent import (
     AuthoringAnnotationIntent,
     AuthoringClearIntent,
@@ -180,6 +182,8 @@ _SINGLETON_FIELDS = {
 
 def _plain(value: object) -> object:
     """Convert models and tuples to ordinary comparison/plan values."""
+    if isinstance(value, PhysicalChannelRef):
+        return asdict(value)
     if isinstance(value, BaseModel):
         return {
             key: _plain(item)

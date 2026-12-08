@@ -1,23 +1,42 @@
 """Source-level qualification of exact sample and native index access."""
 
+from dataclasses import asdict, replace
 from hashlib import sha256
 from pathlib import Path
 
 import numpy as np
 import pytest
+import yaml
 
 from wellplot.agent.code_mode.enrichment import SourceContext, _channel_candidate
 from wellplot.agent.code_mode.source_loader import LogfileSourceLoader
+from wellplot.authoring import (
+    authoring_document_from_mapping,
+    authoring_document_to_logfile_mapping,
+    authoring_document_to_mapping,
+    load_authoring_document,
+)
 from wellplot.authoring_context import (
+    AuthoringChannelInventory,
     ExplicitPhysicalChannelSelector,
     PhysicalChannelResolutionState,
     resolve_physical_channel,
 )
-from wellplot.errors import DatasetValidationError
+from wellplot.authoring_executor import execute_authoring_plan
+from wellplot.authoring_reconciler import reconcile_authoring
+from wellplot.authoring_service import AuthoringService
+from wellplot.capabilities.bindings import CurveBindingArgs, compile_binding_curve
+from wellplot.errors import DatasetValidationError, TemplateValidationError
 from wellplot.io.dlis import load_dlis
 from wellplot.io.las import load_las
+from wellplot.logfile import build_documents_for_logfile, logfile_from_mapping
+from wellplot.mcp.service import persist_authoring_document
 from wellplot.model import WellDataset
+from wellplot.model.authoring import AuthoringDocumentSpec
 from wellplot.model.channels import DLISChannelAddress, LASChannelAddress, PhysicalChannelRef
+from wellplot.model.intent import AuthoringDocumentIntent
+from wellplot.renderers.matplotlib import MatplotlibRenderer
+from wellplot.renderers.plotly import PlotlyRenderer
 
 
 def test_exact_dlis_keeps_identical_fingerprints_in_distinct_logical_files(tmp_path: Path) -> None:
@@ -145,9 +164,43 @@ def test_exact_las_columns_share_native_index(tmp_path: Path, version: str) -> N
         ).state
         == PhysicalChannelResolutionState.INVALID_SELECTOR
     )
+    document = AuthoringDocumentSpec.model_validate(
+        {
+            "name": "LAS pin",
+            "sections": [
+                {
+                    "id": "main",
+                    "title": "Main",
+                    "data_source": {"source_path": str(source), "source_format": "las"},
+                    "tracks": [
+                        {
+                            "id": "main",
+                            "kind": "normal",
+                            "title": "Main",
+                            "width_mm": 30,
+                            "bindings": [
+                                {
+                                    "kind": "curve",
+                                    "binding_id": "actual-gr",
+                                    "channel": "GR",
+                                    "physical_ref": refs[1],
+                                }
+                            ],
+                        }
+                    ],
+                }
+            ],
+        }
+    )
+    saved = tmp_path / "las.log.yaml"
+    persist_authoring_document(document, logfile_path=saved, root=tmp_path)
+    original = saved.read_bytes()
     source.write_text(source.read_text().replace("1000 40 70", "1000 40 71"))
     with pytest.raises(DatasetValidationError, match="stale"):
         dataset.get_channel(refs[1])
+    with pytest.raises(DatasetValidationError, match="stale"):
+        persist_authoring_document(document, logfile_path=saved, root=tmp_path)
+    assert saved.read_bytes() == original
 
 
 @pytest.mark.parametrize("pass_name", ["Main", "Repeat"])
@@ -216,3 +269,220 @@ def test_exact_dlis_tension_arrays(tmp_path: Path, pass_name: str) -> None:
     assert len(collision["candidates"]) == 2
     assert collision["selected"][1].startswith("T.FRAME-I.10B-")
     assert len(legacy.get_channel("TENS").depth) == (100815 if pass_name == "Main" else 2661)
+    bindings = [
+        {
+            "kind": "curve",
+            "binding_id": f"tens-{number}",
+            "label": f"TENS {number}",
+            "channel": "TENS",
+            "physical_ref": ref,
+        }
+        for number, ref in enumerate(ambiguous.candidate_refs)
+    ]
+    authoring = AuthoringDocumentSpec.model_validate(
+        {
+            "name": "tension",
+            "sections": [
+                {
+                    "id": "main",
+                    "title": "Tension",
+                    "data_source": {"source_path": str(source), "source_format": "dlis"},
+                    "tracks": [
+                        {
+                            "id": "curves",
+                            "kind": "normal",
+                            "title": "Tension",
+                            "width_mm": 60,
+                            "bindings": bindings,
+                        }
+                    ],
+                }
+            ],
+        }
+    )
+    raw = yaml.safe_load(yaml.safe_dump(authoring_document_to_mapping(authoring)))
+    assert raw["version"] == 2
+    reloaded = authoring_document_from_mapping(raw)
+    assert reloaded == authoring
+    with pytest.raises(TemplateValidationError, match="require a version 2 envelope"):
+        authoring_document_from_mapping(raw["document"])
+    seed = authoring.model_copy(deep=True)
+    seed.sections[0].tracks[0].bindings.clear()
+    without_selector = CurveBindingArgs(
+        section_id="main", track_id="curves", channel="TENS", id_hint="new-tension"
+    )
+    channels = {
+        "main": AuthoringChannelInventory(
+            channels=tuple(candidates), complete=True, source_revision=digest
+        )
+    }
+    blocked = reconcile_authoring(
+        compile_binding_curve(without_selector), existing=seed, available_channels=channels
+    )
+    assert any(issue.code == "channel_ambiguous" for issue in blocked.issues)
+    selected = without_selector.model_copy(update={"physical_ref": ambiguous.candidate_refs[1]})
+    admitted = reconcile_authoring(
+        compile_binding_curve(selected), existing=seed, available_channels=channels
+    )
+    assert not admitted.issues
+    (operation,) = admitted.operations
+    assert operation.payload["object"]["physical_ref"] == asdict(ambiguous.candidate_refs[1])
+    service = AuthoringService(seed)
+    execute_authoring_plan(service, admitted)
+    (created,) = service.document.sections[0].tracks[0].bindings
+    assert created.physical_ref == ambiguous.candidate_refs[1]
+    if pass_name == "Repeat":
+        output = tmp_path / "tension.log.yaml"
+        persist_authoring_document(
+            reloaded, logfile_path=output, root=Path("/"), validation_level="data"
+        )
+        persisted = load_authoring_document(output)
+        assert [
+            binding.physical_ref for binding in persisted.sections[0].tracks[0].bindings
+        ] == list(ambiguous.candidate_refs)
+        persisted_track = persisted.sections[0].tracks[0]
+        edit = CurveBindingArgs(
+            operation="update",
+            section_id="main",
+            track_id="curves",
+            binding_id=persisted_track.bindings[1].binding_id,
+            label="Revised tension presentation",
+        )
+        plan = reconcile_authoring(
+            compile_binding_curve(edit), existing=persisted, available_channels=channels
+        )
+        assert plan.ready
+        (presentation,) = plan.operations
+        assert presentation.payload == {"patch": {"label": edit.label}}
+        old = persisted.model_copy(deep=True)
+        old_track = old.sections[0].tracks[0]
+        for binding in old_track.bindings:
+            binding.physical_ref = None
+        assert authoring_document_to_mapping(old)["version"] == 1
+        migration = AuthoringDocumentIntent.model_validate(
+            {
+                "curve_bindings": [
+                    {
+                        "kind": "curve",
+                        "section_id": "main",
+                        "track_id": "curves",
+                        "binding_id": old_track.bindings[1].binding_id,
+                        "physical_ref": asdict(ambiguous.candidate_refs[1]),
+                    }
+                ]
+            }
+        )
+        migration_plan = reconcile_authoring(migration, existing=old, available_channels=channels)
+        assert migration_plan.ready
+        migration_service = AuthoringService(old)
+        execute_authoring_plan(migration_service, migration_plan)
+        migrated = migration_service.document
+        migrated_raw = authoring_document_to_mapping(migrated)
+        assert migrated_raw["version"] == 2
+        first, second = migrated_raw["document"]["sections"][0]["tracks"][0]["bindings"]
+        assert first["legacy_mnemonic"] is True
+        assert second["physical_ref"] == asdict(ambiguous.candidate_refs[1])
+        assert authoring_document_from_mapping(migrated_raw) == migrated
+        first.pop("legacy_mnemonic")
+        with pytest.raises(TemplateValidationError, match="require one address mode"):
+            authoring_document_from_mapping(migrated_raw)
+    raw["version"] = 1
+    with pytest.raises(TemplateValidationError, match="require version 2"):
+        authoring_document_from_mapping(raw)
+    spec = logfile_from_mapping(authoring_document_to_logfile_mapping(reloaded))
+    (document,) = build_documents_for_logfile(spec, legacy, source_path=source)
+    assert document.tracks[0].elements[0].physical_ref == ambiguous.candidate_refs[0]
+    assert document.tracks[0].elements[1].physical_ref == ambiguous.candidate_refs[1]
+    renderer = MatplotlibRenderer()
+    track = document.tracks[0]
+    for element, ref in zip(track.elements, ambiguous.candidate_refs, strict=True):
+        expected = dataset.get_channel(ref)
+        data = renderer._curve_plot_data(
+            track, element, document, legacy, independent_curve_scales=False
+        )
+        np.testing.assert_array_equal(data.plot_values, expected.masked_values())
+        np.testing.assert_array_equal(data.depth, expected.depth_in(document.depth_axis.unit))
+    output = tmp_path / "tension.pdf"
+    top = max(
+        float(dataset.get_channel(ref).depth_in(document.depth_axis.unit).min())
+        for ref in ambiguous.candidate_refs
+    )
+    bounded = replace(document, depth_range=(top, top + 5.0))
+    renderer.render(bounded, legacy, output_path=output)
+    assert output.read_bytes().startswith(b"%PDF")
+    pytest.importorskip("plotly")
+    figure = PlotlyRenderer().render(bounded, legacy).artifact
+    for trace, ref in zip(figure.data, ambiguous.candidate_refs, strict=True):
+        expected = dataset.get_channel(ref)
+        valid = np.isfinite(expected.masked_values())
+        np.testing.assert_array_equal(trace.x, expected.masked_values())
+        np.testing.assert_array_equal(
+            trace.y, np.where(valid, expected.depth_in(document.depth_axis.unit), np.nan)
+        )
+    if pass_name == "Repeat":
+        projections = {}
+        for mnemonic in ("CBL", "VDL"):
+            inspected = [
+                _channel_candidate(channel, source=context, inspection_snapshot_id="test")
+                for channel in inventory.channels
+                if channel.mnemonic == mnemonic
+            ]
+            selected = resolve_physical_channel(
+                mnemonic, inspected, inventory_complete=True, require_representation=True
+            )
+            assert selected.resolved_ref is not None
+            projections[mnemonic] = asdict(selected.resolved_ref)
+        secondary = authoring.model_dump(mode="json")
+        tracks = secondary["sections"][0]["tracks"]
+        tracks[0]["fills"] = [
+            {
+                "kind": "between_instances",
+                "fill_id": "tension-comparison",
+                "binding_id": "tens-0",
+                "other_binding_id": "tens-1",
+                "color": "blue",
+            }
+        ]
+        tracks[0]["bindings"].extend(
+            {
+                "kind": "curve",
+                "binding_id": f"cbl-{number}",
+                "channel": "CBL",
+                "physical_ref": projections["CBL"],
+                "scale": {"kind": "linear", "minimum": 0, "maximum": maximum},
+            }
+            for number, maximum in enumerate((100, 10))
+        )
+        tracks.append(
+            {
+                "kind": "array",
+                "id": "vdl",
+                "title": "VDL",
+                "width_mm": 35,
+                "bindings": [
+                    {
+                        "kind": "raster",
+                        "binding_id": "vdl",
+                        "channel": "VDL",
+                        "physical_ref": projections["VDL"],
+                        "normalization": "none",
+                    }
+                ],
+            }
+        )
+        with_secondary = AuthoringDocumentSpec.model_validate(secondary)
+        secondary_spec = logfile_from_mapping(authoring_document_to_logfile_mapping(with_secondary))
+        (renderable,) = build_documents_for_logfile(secondary_spec, legacy, source_path=source)
+        bounded_secondary = replace(renderable, depth_range=bounded.depth_range)
+        output = tmp_path / "secondary.pdf"
+        renderer.render(bounded_secondary, legacy, output_path=output)
+        assert output.read_bytes().startswith(b"%PDF")
+        curve_track, array_track = bounded_secondary.tracks
+        cbl_a, cbl_b = curve_track.elements[-2:]
+        assert cbl_a.physical_ref == cbl_b.physical_ref
+        assert cbl_a.id != cbl_b.id
+        assert cbl_a.scale != cbl_b.scale
+        (raster,) = array_track.elements
+        exact_vdl = dataset.get_channel(raster.physical_ref)
+        secondary_figure = PlotlyRenderer().render(bounded_secondary, legacy).artifact
+        np.testing.assert_array_equal(secondary_figure.data[-1].z, exact_vdl.values.T)

@@ -15,6 +15,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from ..authoring_program.intent_builder import IntentBuilder
 from ..model.authoring import AuthoringRasterColorbarSpec, AuthoringRasterSampleAxisSpec
+from ..model.channels import PhysicalChannelRef
 from ..model.intent import AuthoringDocumentIntent
 
 BindingOperation = Literal["create", "select", "update"]
@@ -71,6 +72,7 @@ class _BindingArgs(BaseModel):
     binding_id: str | None = Field(default=None, min_length=1)
     id_hint: str | None = Field(default=None, min_length=1)
     channel: str | None = Field(default=None, min_length=1)
+    physical_ref: PhysicalChannelRef | None = None
     label: str | None = Field(default=None, min_length=1)
 
 
@@ -136,6 +138,7 @@ def compile_binding_curve(arguments: BaseModel) -> AuthoringDocumentIntent:
         builder.add_curve(
             track,
             channel=typed.channel or "",
+            physical_ref=typed.physical_ref,
             id_hint=typed.id_hint,
             label=typed.label,
             scale_minimum=typed.scale.minimum if typed.scale else None,
@@ -178,6 +181,7 @@ def compile_binding_raster(arguments: BaseModel) -> AuthoringDocumentIntent:
         builder.add_raster(
             track,
             channel=typed.channel or "",
+            physical_ref=typed.physical_ref,
             id_hint=typed.id_hint,
             label=typed.label,
             profile=typed.profile,
@@ -216,6 +220,8 @@ def _validate_operation(
     label: str,
 ) -> None:
     """Apply common operation-specific identity rules to binding arguments."""
+    if arguments.physical_ref is not None and arguments.operation != "create":
+        raise ValueError(f"{label} physical_ref is only accepted on create.")
     if arguments.operation == "create":
         if arguments.binding_id is not None:
             raise ValueError(f"{label} create does not accept binding_id.")

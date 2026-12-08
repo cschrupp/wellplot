@@ -56,6 +56,7 @@ from .authoring import (
     AuthoringScale,
     AuthoringTrackHeaderSpec,
 )
+from .channels import PhysicalChannelRef
 
 
 def _omit_rejected_nulls_from_schema(value: object) -> object:
@@ -342,6 +343,9 @@ class AuthoringCurveBindingIntent(_IntentModel):
     section_id: str | None = Field(default=None, min_length=1)
     track_id: str | None = Field(default=None, min_length=1)
     channel: ClearableText = None
+    physical_ref: PhysicalChannelRef | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
     label: ClearableText = None
     scale: AuthoringScale | AuthoringClearIntent | None = None
     style: AuthoringStyleIntent | AuthoringClearIntent | None = None
@@ -362,6 +366,9 @@ class AuthoringRasterBindingIntent(_IntentModel):
     section_id: str | None = Field(default=None, min_length=1)
     track_id: str | None = Field(default=None, min_length=1)
     channel: ClearableText = None
+    physical_ref: PhysicalChannelRef | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
     label: ClearableText = None
     style: AuthoringStyleIntent | AuthoringClearIntent | None = None
     profile: AuthoringRasterProfileKind | AuthoringClearIntent | None = None

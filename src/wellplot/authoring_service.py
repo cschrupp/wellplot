@@ -73,6 +73,7 @@ from .model.authoring import (
     ReferenceTrackSpec,
     TrackSpec,
 )
+from .model.channels import PhysicalChannelRef
 
 
 class _OperationModel(BaseModel):
@@ -255,6 +256,7 @@ class CurveBindingPatch(_OperationModel):
     """Typed mutable fields for one scalar binding."""
 
     label: str | None = None
+    physical_ref: PhysicalChannelRef | None = None
     scale: AuthoringScale | None = None
     style: AuthoringStylePatch | None = None
     reference_overlay: AuthoringReferenceOverlaySpec | None = None
@@ -270,6 +272,7 @@ class RasterBindingPatch(_OperationModel):
     """Typed mutable fields for one raster binding."""
 
     label: str | None = None
+    physical_ref: PhysicalChannelRef | None = None
     style: AuthoringStylePatch | None = None
     profile: AuthoringRasterProfileKind | None = None
     normalization: AuthoringRasterNormalizationKind | None = None
@@ -758,6 +761,15 @@ _HIERARCHY_SCHEMA_CONSTRAINT_KEYS = (
     "maxItems",
     "pattern",
 )
+
+
+def _require_retained_physical_ref(
+    current: PhysicalChannelRef | None, patch: CurveBindingPatch | RasterBindingPatch
+) -> None:
+    if "physical_ref" in patch.model_fields_set and (
+        patch.physical_ref is None or (current is not None and patch.physical_ref != current)
+    ):
+        raise ValueError("An exact binding cannot have its physical reference removed or changed.")
 
 
 class AuthoringService:
@@ -1412,6 +1424,7 @@ class AuthoringService:
         )
         if not isinstance(binding, CurveBindingSpec):
             raise ValueError(f"Binding {binding_id!r} is not a curve binding.")
+        _require_retained_physical_ref(binding.physical_ref, patch)
         for field_name in patch.model_fields_set:
             value = getattr(patch, field_name)
             if field_name == "style":
@@ -1456,6 +1469,7 @@ class AuthoringService:
         )
         if not isinstance(binding, RasterBindingSpec):
             raise ValueError(f"Binding {binding_id!r} is not a raster binding.")
+        _require_retained_physical_ref(binding.physical_ref, patch)
         for field_name in patch.model_fields_set:
             value = getattr(patch, field_name)
             if field_name == "style":

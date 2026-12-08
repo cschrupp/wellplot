@@ -16,7 +16,6 @@
 # limitations under the License.
 #
 ###############################################################################
-
 """Canonical typed authoring models.
 
 These models define report intent at the public authoring boundary. They are
@@ -31,6 +30,8 @@ from enum import StrEnum
 from typing import Annotated, Any, Literal, TypeAlias
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+from .channels import PhysicalChannelRef
 
 
 class AuthoringScaleKind(StrEnum):
@@ -575,6 +576,9 @@ class CurveBindingSpec(_AuthoringModel):
     kind: Literal["curve"] = "curve"
     binding_id: str = Field(min_length=1)
     channel: str = Field(min_length=1)
+    physical_ref: PhysicalChannelRef | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
     label: str | None = Field(default=None, min_length=1)
     scale: AuthoringScale | None = None
     style: AuthoringStyle = Field(default_factory=AuthoringStyle)
@@ -597,6 +601,9 @@ class RasterBindingSpec(_AuthoringModel):
     kind: Literal["raster"] = "raster"
     binding_id: str = Field(min_length=1)
     channel: str = Field(min_length=1)
+    physical_ref: PhysicalChannelRef | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
     label: str | None = Field(default=None, min_length=1)
     style: AuthoringStyle = Field(default_factory=AuthoringStyle)
     profile: AuthoringRasterProfileKind = AuthoringRasterProfileKind.GENERIC
@@ -1115,9 +1122,7 @@ class AuthoringHeaderDetailSpec(_AuthoringModel):
         if any(len(row.columns) != expected for row in column_rows):
             raise ValueError("Header detail rows must use a consistent value-column count.")
         slot_keys = [
-            key
-            for row in self.rows
-            for key in ([row.key] if row.key is not None else row.keys)
+            key for row in self.rows for key in ([row.key] if row.key is not None else row.keys)
         ]
         normalized_keys = [key.strip().casefold() for key in slot_keys]
         if len(normalized_keys) != len(set(normalized_keys)):
