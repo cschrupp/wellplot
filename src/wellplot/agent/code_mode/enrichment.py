@@ -1344,9 +1344,19 @@ def _report_header_slots(
                 )
             continue
         for column_index, column in enumerate(row.columns):
-            row_key = row.keys[column_index] if column_index < len(row.keys) else row.key
+            row_key = (
+                row.keys[column_index]
+                if column_index < len(row.keys)
+                else row.key
+                if column_index == 0
+                else None
+            )
             row_label = (
-                row.label_cells[column_index] if column_index < len(row.label_cells) else row.label
+                row.label_cells[column_index]
+                if column_index < len(row.label_cells)
+                else row.label
+                if column_index == 0
+                else None
             )
             for cell_index, cell in enumerate(column.cells):
                 slots[cell.slot_id] = HeaderSlotInspectionSummary(

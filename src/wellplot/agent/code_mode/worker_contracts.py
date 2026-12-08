@@ -403,7 +403,7 @@ def _source_handle(
             "section_work_source_missing", "No inspected source is available for this task."
         )
     if requested_source is None:
-        return "source-1" if len(section_context.sources) == 1 else None
+        return section_context.sources[0].handle if len(section_context.sources) == 1 else None
     requested_name = re.split(r"[/\\]", str(requested_source))[-1]
     wanted = _work_handle(requested_name)
     matches: list[int] = []
@@ -1320,6 +1320,8 @@ def _scale_target_identity(
 def build_section_work_contract(
     task: SectionTask,
     section_context: ResolvedSectionContext,
+    *,
+    reconstruct_existing: bool = False,
 ) -> SectionWorkContract:
     """Project task obligations and host context into one deterministic contract."""
     obligations = tuple(task.obligations)
@@ -1362,7 +1364,7 @@ def build_section_work_contract(
     selected_source_handle = (
         _source_handle(source_obligation.value, section_context)
         if source_obligation is not None
-        else "source-1"
+        else section_context.sources[0].handle
         if len(section_context.sources) == 1
         else None
     )
@@ -1599,6 +1601,8 @@ def build_section_work_contract(
         required_action = "add_binding"
     elif scale_only and section_context.section_id is not None:
         required_action = "update_curve_scale"
+    elif reconstruct_existing and work_tracks:
+        required_action = "reconstruct"
     elif section_context.section_id is not None and len(work_tracks) == 1:
         required_action = "add_track"
     elif section_context.section_id is not None and len(work_tracks) > 1:

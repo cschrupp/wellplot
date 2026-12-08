@@ -1321,3 +1321,48 @@ Derived first-pass / deterministic-path maximum / absolute maximum:
 T1 1/2/3, T2 1/2/3, T3 1/2/3, T4 2/4/5; total 5/10/14 at zero SDK
 retries. These are candidate budgets, not changed historical criteria
 or executable authority. No live calls or scientific replay. DRIFT_CHECK: PASS.
+
+### Slice 5 CBL-CONSTRUCT provider-free candidate
+
+The frozen D4-C01:C01 request remains blocked. The qualified Main and Repeat
+DLIS files each contain two distinct `TENS` objects (copy numbers 0 and 1),
+both unaddressable by the canonical renderer's mnemonic path. Main origin 62
+has frames 0 and 1; Repeat origin 61 has frames 0 and 3. A mnemonic-only
+request cannot identify the intended physical instance. The older D3 result
+used the previous SDK worker path and did not independently establish this
+identity; A09 qualified the CBL/VDL pair, not TENS. Do not choose a copy,
+silently omit the requested curve, or claim the full packet passed.
+
+The current public notebook transaction can use the existing reconstruction
+action for a bare, scoped section declaration in construction mode. Sparse
+revision operation admission is unchanged. The sole inspected source keeps
+its actual handle (including Repeat's non-first handle), and unnamed report
+detail continuation cells no longer duplicate an owned slot. The test uses
+the existing scaffold with explicitly provisioned State, combined datum and
+Maximum Temperature slots; the older scaffold's ambiguous or missing slots
+do not receive a silent Country or Bottom Temperature substitution.
+
+The addressable-subset diagnostic removes only the TENS declaration and
+does not replace the frozen acceptance request. Both cases use the real
+notebook transaction with only provider outputs supplied by fixtures. A
+separate wrong-source Repeat reply must block publication of otherwise-valid
+report and Main work. The packet verifier checks exact report ownership,
+remark cardinality, depth ownership, DLIS content hashes and unique
+physical channel identities; aliases for styles and equivalent scale
+directions remain supported.
+
+Subset evidence is retained under
+`workspace/evaluations/cbl-construct-provider-free-001/`. The saved subset
+passed CBL-01 through CBL-04, CBL-06, CBL-07, and CBL-09; CBL-05 and
+CBL-08 failed only for the missing TENS binding on both passes. The verifier
+resolved nine physical bindings per pass, including two distinct CBL
+presentation bindings. Canonical persistence, reload and both notebook
+previews passed. The separately exported PDF used byte-identical saved YAML.
+The full request and the wrong-source Repeat response both leave the output
+at the original canonical scaffold without publishing the other workers' changes.
+
+This is not a Slice 5
+PASS or authority for live qualification. Full construction requires an
+explicitly approved TENS identity and a canonical addressable binding for it,
+or a separately authorized change to the scientific scope. Slice 4 stays
+closed; no provider, live smoke, campaign or C2 activation. DRIFT_CHECK: PASS.

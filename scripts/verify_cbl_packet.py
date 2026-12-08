@@ -14,6 +14,10 @@ import yaml
 from wellplot.authoring import load_authoring_document
 
 _EXPECTED_SECTIONS = ("main_pass", "repeat_pass")
+_EXPECTED_SOURCE_DIGESTS = {
+    "main_pass": "3ceb9100fd654d710155672a50a9e0f24ce9705db6ef8e424140f29bd02131f7",
+    "repeat_pass": "a4a2e91b495172079fc47bc2e9c936f0ab60c9845bbed8e65bf56555a5e82640",
+}
 _EXPECTED_TRACKS = (
     ("combo", "normal", 50.0),
     ("depth", "reference", 10.0),
@@ -42,7 +46,7 @@ _EXPECTED_HEADER_VALUES = {
     "well": "FORGE 16B (78)-32",
     "field": "Utah Forge",
     "county": "Beaver",
-    "state_or_country": "Utah",
+    "state": "Utah",
     "section": "NWSW 32",
     "township": "26",
     "range": "9",
@@ -51,7 +55,6 @@ _EXPECTED_HEADER_VALUES = {
     "longitude": "-112.882661",
     "logging_date": "08-May-2023",
     "measured_from": "Kelly Bushing",
-    "log_measured_from": "Kelly Bushing",
     "elevation_kb": "5445.50 ft",
     "elevation_gl": "5415.00 ft",
     "elevation_df": "5445.00 ft",
@@ -62,9 +65,18 @@ _EXPECTED_HEADER_VALUES = {
     "driller_depth": "4980.00 ft",
     "logged_depth": "TD Not Tag",
     "fluid_density": "8.4 lbm/gal",
-    "bottom_temperature": "177.2 degF",
+    "maximum_temperature": "177.2 degF",
     "logged_by": "D. May / D. Jones",
     "witnessed_by": "Leroy Swearingen",
+}
+_DETAIL_HEADER_KEYS = {
+    "run_number",
+    "driller_depth",
+    "logged_depth",
+    "fluid_density",
+    "maximum_temperature",
+    "logged_by",
+    "witnessed_by",
 }
 _EXPECTED_SERVICE_TITLES = (
     "Cement Bond Log",
@@ -104,22 +116,23 @@ def _line_style_matches(actual: object, expected: object) -> bool:
 
 def _values_for_header_key(header: Mapping[str, Any], key: str) -> list[str]:
     values: list[str] = []
-    general_keys = {key}
-    if key == "state_or_country":
-        general_keys = {"state", "country"}
-    for field in header.get("general_fields", []):
-        if isinstance(field, Mapping) and field.get("key") in general_keys:
-            value = field.get("value")
-            if isinstance(value, Mapping) and value.get("value") is not None:
-                values.append(str(value["value"]))
+    if key not in _DETAIL_HEADER_KEYS:
+        return [
+            str((field.get("value") or {}).get("value"))
+            for field in header.get("general_fields", [])
+            if isinstance(field, Mapping) and field.get("key") == key
+        ]
 
     for row in header.get("detail", {}).get("rows", []):
         if not isinstance(row, Mapping):
             continue
-        row_keys = {row.get("key"), *row.get("keys", [])}
-        if key not in row_keys:
-            continue
-        values.extend(_nested_slot_values(row))
+        if row.get("key") == key and row.get("values"):
+            values.extend(_nested_slot_values(row["values"][:1]) or [""])
+        for index, column in enumerate(row.get("columns", [])):
+            keys = row.get("keys", [])
+            owner = keys[index] if index < len(keys) else row.get("key") if index == 0 else None
+            if owner == key:
+                values.extend(_nested_slot_values(column.get("cells", [])[:1]) or [""])
     return values
 
 
@@ -150,10 +163,10 @@ def _check_header(payload: Mapping[str, Any], errors: list[str]) -> None:
         for item in header.get("service_titles", [])
         if isinstance(item, Mapping) and isinstance(item.get("value"), Mapping)
     ]
-    if tuple(service_titles[:3]) != _EXPECTED_SERVICE_TITLES:
-        errors.append(f"service titles mismatch: {service_titles[:3]!r}")
+    if tuple(service_titles) != _EXPECTED_SERVICE_TITLES:
+        errors.append(f"service titles mismatch: {service_titles!r}")
     for key, expected in _EXPECTED_HEADER_VALUES.items():
-        if not any(value == expected for value in _values_for_header_key(header, key)):
+        if _values_for_header_key(header, key) != [expected]:
             errors.append(f"header value {key!r} is not {expected!r}")
 
 
@@ -210,9 +223,19 @@ def _check_remarks(payload: Mapping[str, Any], errors: list[str]) -> None:
             ("boundary", "vendor", "disclaimer", "ip", "public"),
         ),
     )
+    owners: set[int] = set()
     for name, required, one_of in requirements:
-        if not _has_remark_semantics(texts, required=required, one_of=one_of):
-            errors.append(f"remarks do not establish semantic requirement {name!r}")
+        matches = [
+            index
+            for index, text in enumerate(texts)
+            if _has_remark_semantics([text], required=required, one_of=one_of)
+        ]
+        if len(matches) != 1 or matches[0] in owners:
+            errors.append(f"remarks do not establish semantic requirement {name!r} exactly once")
+        else:
+            owners.add(matches[0])
+    if len(owners) == len(requirements) and len(texts) != len(requirements):
+        errors.append("remarks must contain exactly three owned entries")
 
 
 def _check_scale(
@@ -510,6 +533,68 @@ def _check_reference_semantics(payload: Mapping[str, Any], errors: list[str]) ->
         )
         if not isinstance(depth, Mapping) or depth.get("kind") != "reference":
             errors.append(f"{section.get('id')}/depth: reference track is missing")
+            continue
+        if depth.get("axis") != "depth" or depth.get("define_layout") is not True:
+            errors.append(f"{section.get('id')}/depth: track does not own the depth layout")
+        expected = [item[0] for item in _EXPECTED_CURVES["depth"]]
+        actual = [item.get("channel") for item in depth.get("bindings", [])]
+        if actual != expected:
+            errors.append(f"{section.get('id')}/depth: reference overlay ownership mismatch")
+
+
+def _inspect_physical_bindings(
+    payload: Mapping[str, Any], path: Path, runtime_root: Path
+) -> tuple[dict[str, Any], list[str]]:
+    """Re-resolve saved physical bindings against the exact qualified DLIS bytes."""
+    from wellplot.agent.code_mode.source_loader import LogfileSourceLoader
+
+    evidence: dict[str, Any] = {}
+    errors: list[str] = []
+    loader = LogfileSourceLoader(runtime_root=runtime_root)
+    for section in payload.get("sections", []):
+        section_id = section["id"]
+        source = section.get("data_source") or {}
+        location = path.parent / source.get("source_path", "")
+        try:
+            with location.open("rb") as stream:
+                digest = hashlib.file_digest(stream, "sha256").hexdigest()
+            if source.get("source_format") != "dlis" or digest != _EXPECTED_SOURCE_DIGESTS.get(
+                section_id
+            ):
+                errors.append(f"{section_id}: qualified DLIS source digest or format mismatch")
+                continue
+            inventory = loader.load(location, "dlis")
+            with location.open("rb") as stream:
+                if hashlib.file_digest(stream, "sha256").hexdigest() != digest:
+                    errors.append(f"{section_id}: DLIS bytes changed during verification")
+                    continue
+        except (OSError, RuntimeError) as exc:
+            errors.append(f"{section_id}: DLIS verification failed ({type(exc).__name__})")
+            continue
+        bindings: dict[str, Any] = {}
+        evidence[section_id] = {"source_sha256": digest, "bindings": bindings}
+        for track in section.get("tracks", []):
+            for binding in track.get("bindings", []):
+                matches = [
+                    item for item in inventory.channels if item.mnemonic == binding["channel"]
+                ]
+                binding_id = binding["binding_id"]
+                kind = "array" if binding["kind"] == "raster" else "scalar"
+                if (
+                    len(matches) != 1
+                    or matches[0].addressability != "ADDRESSABLE"
+                    or matches[0].kind != kind
+                    or not matches[0].physical_identity
+                    or binding_id in bindings
+                ):
+                    errors.append(f"{section_id}/{binding_id}: no unique physical binding")
+                    continue
+                bindings[binding_id] = {
+                    "track_id": track["id"],
+                    "channel": binding["channel"],
+                    "identity": matches[0].physical_identity,
+                }
+    return evidence, errors
 
 
 def _check_presentation(payload: Mapping[str, Any], errors: list[str]) -> None:
@@ -532,16 +617,24 @@ def _check_presentation(payload: Mapping[str, Any], errors: list[str]) -> None:
             bindings = [item for item in track.get("bindings", []) if isinstance(item, Mapping)]
             if len(bindings) != len(expected_curves):
                 errors.append(f"{section_id}/{track_id}: presentation bindings are incomplete")
-                continue
-            for index, expected in enumerate(expected_curves):
+            cursor = 0
+            for index, binding in enumerate(bindings):
+                while cursor < len(expected_curves) and expected_curves[cursor][0] != binding.get(
+                    "channel"
+                ):
+                    cursor += 1
+                if cursor == len(expected_curves):
+                    errors.append(f"{section_id}/{track_id}[{index}]: unexpected binding order")
+                    break
                 _check_curve(
-                    bindings[index],
-                    expected,
+                    binding,
+                    expected_curves[cursor],
                     section_id=str(section_id),
                     track_id=track_id,
                     index=index,
                     errors=errors,
                 )
+                cursor += 1
         raster = next(
             (item for item in section.get("tracks", []) if item.get("id") == "vdl"),
             None,
@@ -677,6 +770,7 @@ def verify_cbl_packet(
     logfile_path: str | Path,
     *,
     execution_evidence: Mapping[str, Any] | None = None,
+    inspection_root: Path | None = None,
 ) -> dict[str, Any]:
     """Verify the final supported CBL packet without consulting the agent.
 
@@ -729,6 +823,23 @@ def verify_cbl_packet(
         canonical_valid=True,
         execution_evidence=execution_evidence,
     )
+    binding_check = next(row for row in result["requirements"] if row["id"] == "CBL-05")
+    if inspection_root is not None:
+        physical, physical_errors = _inspect_physical_bindings(payload, path, inspection_root)
+        result["physical_bindings"] = physical
+        if set(physical) != set(_EXPECTED_SECTIONS):
+            section_check = next(row for row in result["requirements"] if row["id"] == "CBL-03")
+            section_check["errors"].append("Main/Repeat source identities were not both verified")
+            section_check["status"] = _FAIL
+            result["ok"] = False
+        if physical_errors:
+            errors.extend(physical_errors)
+            binding_check["errors"].extend(physical_errors)
+            binding_check["status"] = _FAIL
+            result["ok"] = False
+    elif binding_check["status"] == _PASS:
+        binding_check["status"] = _NOT_CHECKABLE
+        binding_check["reason"] = "qualified physical DLIS inspection was not supplied"
     if errors and not any(item["status"] == _FAIL for item in result["requirements"]):
         # Keep the legacy compatibility surface and the D0 surface fail-closed
         # if a future legacy check is added without a requirement mapping.

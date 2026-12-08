@@ -309,9 +309,33 @@ def build_compile_graph(dependencies: CodeModeGraphDependencies) -> CompiledStat
                 )
                 raise error
             try:
+                # A section declaration in construction mode scopes the existing
+                # reconstruction action; it is not an executable sparse operation.
+                reconstruct_existing = (
+                    state.get("mode") == "reconstruct"
+                    and task.existing_section_hint is not None
+                    and task.scope_ref is not None
+                    and section_context.section_id is not None
+                    and section_context.snapshot_id is not None
+                    and len(task.operations) == 1
+                    and task.operations[0].verb == "ENSURE"
+                    and task.operations[0].object_kind == "section"
+                    and task.operations[0].scope_ref == task.scope_ref
+                    and not task.presentation_constraints
+                    and not any(
+                        (
+                            task.operations[0].parent_ref,
+                            task.operations[0].anchor_ref,
+                            task.operations[0].relation,
+                            task.operations[0].target_clue,
+                            task.operations[0].condition,
+                            task.operations[0].field_values,
+                        )
+                    )
+                )
                 operation_contract = (
                     build_section_operation_contract(task, section_context)
-                    if task.operations
+                    if task.operations and not reconstruct_existing
                     else None
                 )
                 if operation_contract is None:
@@ -351,7 +375,9 @@ def build_compile_graph(dependencies: CodeModeGraphDependencies) -> CompiledStat
                         )
                     )
                     continue
-                work_contract = build_section_work_contract(active_task, section_context)
+                work_contract = build_section_work_contract(
+                    active_task, section_context, reconstruct_existing=reconstruct_existing
+                )
             except SectionWorkContractError as error:
                 _trace(
                     dependencies,
