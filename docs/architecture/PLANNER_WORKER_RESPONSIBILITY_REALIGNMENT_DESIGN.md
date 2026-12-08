@@ -324,3 +324,238 @@ change if provider-free gates cannot hold; R1-R5 offer no reason to waive them.
 **DRIFT_CHECK: PASS.** Design only. No changes to production, tests, prompts,
 benchmark, baseline, catalogs, notebooks or family assets. No inference,
 source inspection runtime, document mutation or campaign execution.
+
+## PCA - Physical channel addressability and conflict resolution
+
+**Status: proposed for one consolidated design review; no implementation or
+inference authorized.** Objective: carry a scientist-selected physical sample
+representation from inventory to both renderers using one canonical dataset,
+binding and transaction. Keep Slice 4 accepted at `5958a49395b8`, retain
+Slice 5 candidate `798238dd8e79` and its addressable-subset evidence, and keep
+full CBL-CONSTRUCT unaccepted. C2 stays non-executing. Exit: Q-01 through Q-12
+below, plus the independently tracked rendered-report metadata discrepancy.
+
+### Evidence and current boundaries
+
+- **ESTABLISHED:** installed and locked dlisio 1.0.4 separates logical files
+  and can read a frame's structured array by CHANNEL fingerprint; names
+  decorated for array field uniqueness are not stable application IDs.
+  Use the pinned [frame implementation](https://github.com/equinor/dlisio/blob/v1.0.4/python/dlisio/dlis/frame.py#L1517)
+  and [logical-file implementation](https://github.com/equinor/dlisio/blob/v1.0.4/python/dlisio/dlis/file.py).
+  [xarray's indexing model](https://docs.xarray.dev/en/stable/user-guide/indexing.html)
+  is a useful analogy for label selection and coordinate-aware arrays, not
+  a reason to replace WellDataset or infer that labels identify DLIS objects.
+- **EMPIRICALLY_SUPPORTED:** Main has TENS at origin 62, copies 0/1 in
+  10B/60B (100815/16882 samples); Repeat has origin 61, copies 1/0 in
+  10B/60B (2661/523 samples). Depth increments are 1/6 in, decreasing in
+  Main and increasing in Repeat. Both frames are physically real. Smoothing
+  explains most aligned differences, not exact equivalence or processing
+  provenance. Neither frame is automatically preferred.
+- **KEEP:** `logfile.load_datasets_for_logfile` keeps resolved source paths
+  separate and assigns datasets by section. `io.dlis.load_dlis` reads logical
+  file 0 and collapses same-mnemonic samples across frames; longest wins.
+  The metadata child inspects all logical files and retains CHANNEL identity
+  and frame ordinals, but flags duplicates as unaddressable by the reader.
+  Its inventory is neither a frame graph nor proof that samples are available.
+- **KEEP:** `ChannelContext`, `SnapshotSource`, `SemanticSourceBinding` and
+  publication evidence already carry physical identity, digest/revision and
+  snapshot custody. `agent/identity.py` allocates presentation IDs, not
+  physical identities. Catalog recognition supplies suggestions, not authority.
+- **ADAPT:** `WellDataset.channels/get_channel` are mnemonic-keyed;
+  persisted curve/raster bindings have a channel string, and logfile
+  assembly and both renderers look it up. Binding IDs scope presentations
+  and fills/overlays; they cannot distinguish sample arrays. Stable MCP
+  availability, aliases and dataset summaries also consume these names.
+- **ADAPT:** the notebook projects clarification text and has a reusable
+  session, but the direct path has no pending-construction owner that can
+  restore request and source/document custody. Reuse result projection and
+  the same canonical compile/apply transaction; do not treat conversation
+  text or a retained prior plan as permission to publish.
+
+### Decision: ADAPT the existing identity, inventory and lookup
+
+Proposed schema (logical names, not a new endpoint or file format):
+
+```text
+PhysicalChannelRef = {source_id, address}
+address =
+  {format: las, curve_index}
+  | {format: dlis, logical_file: {ordinal, header_id?},
+     channel: {object_type, name, origin, copy_number},
+     frame: {object_type, name, origin, copy_number}}
+SourceRevision = {content_sha256, live_revision_token?}
+ChannelSelector = {mnemonic}
+                | {mnemonic, logical_file?, frame?}
+                | {physical_ref, expected_source_revision?}
+Resolution = {status, resolved_ref?, candidates[], reason?}
+```
+
+Use existing declared-source ownership to bind `source_id` to the section's
+source; retain path/format in the source declaration, not the fingerprint.
+An existing section-source link can carry the locator where there is no
+declared durable source ID; no new global ID registry. Strict tagged
+addresses reject incompatible qualifiers. A logical-file ordinal locates a
+partition within qualified source bytes; a unique available file-header ID
+corroborates it, not a substitute for source scope. Separate frame address
+from CHANNEL object address, even when only one frame currently refers to
+that CHANNEL. Treat index channel identity, direction, units and shape as
+validated representation metadata. Do not interpret a display label,
+sample count, or frame ordinal alone as physical identity.
+
+Persist content digest as a freshness pin alongside, not inside, the
+logical reference. Source-stat revision accelerates invalidation but does
+not replace a digest pin. Byte-identical relocation requires authorized
+source rebinding; changed bytes block exact materialization until explicit
+revalidation. Never rely on equivalent-looking fingerprints after a change.
+An LAS curve index is likewise meaningful only in its source and revision.
+
+Inventory projects physical source -> logical file -> FRAME, CHANNEL and
+membership edges. Key objects by physical object tuples within logical
+scope, not Python object addresses. CHANNELs may have zero or multiple
+memberships. Inventory remains bounded metadata only. Use declared frame
+metadata when available; derive coverage or count lazily if the scientist
+needs it, label provenance, and never present a declaration as sampled
+fact. Unsupported but inspectable objects remain visible. Exact retrieval
+opens the selected logical file and FRAME, validates its CHANNEL and
+index membership, reads the frame array in strict mode, and selects exact
+fingerprint fields. Use the same conversion, mask, index and raster
+functions as the current reader. Do not invent a depth coordinate for
+FRAMENO, unsupported time frames, malformed identities or absent samples.
+Decode one selected frame on demand; dlisio can still decode all columns
+of that frame, not every frame in the file.
+
+One `WellDataset` owns the physical inventory and canonical sample getter.
+Keep the existing mnemonic dictionary/view for compatible callers;
+it is not the identity authority. Extend `get_channel` to take a resolved
+reference and route both legacy and strict access through a shared
+resolution contract. Keep synthetic/computed channels on their unique
+dataset-local names. Cache normalized samples by qualified source,
+revision and physical representation (and transform identity if applicable);
+cache decoded frames per load/snapshot when useful and bounded. Reject
+collisions and invalidate on revision changes; do not hold unmanaged open
+DLIS handles. Matplotlib and Plotly consume the same resolved reference
+from the render element; neither has independent selection rules.
+
+### Resolution, persistence and compatibility
+
+Within an authorized source and required representation kind, precedence is
+exact reference -> explicit logical-file/frame qualifiers -> applicable
+scientist-approved scoped criterion -> unique eligible representation ->
+structured ambiguity. Exact/qualified selection never falls through to a
+mnemonic or preference. Invalid shape/contradictory constraints yields
+`INVALID_SELECTOR`, absent well-formed target `NOT_FOUND`, changed bytes
+or snapshot `STALE`, unsupported selected representation `UNSUPPORTED`,
+multiple eligible representations `AMBIGUOUS`, one selected `RESOLVED`.
+Expose excluded candidates and reasons. A less suitable resolution or
+coverage is not unavailability. Order candidates for display only; do not
+use ordering, sample count, copy number, aliases or inferred equivalence
+to select. Preference that leaves several eligible candidates does not
+break a tie; absent preferred candidates require fallback only if the
+scientist explicitly authorized fallback or independent uniqueness.
+
+Extend existing scalar/raster spec and intent with optional exact
+`physical_ref` and freshness pin. Keep `channel` mnemonic, binding ID,
+section/track ownership and presentation unchanged. Lowering accepts only
+inspected exact refs or host-resolved selectors; reconciliation and shared
+postconditions compare the retained ref as well as destination. Use the
+existing publication contract for source-byte recheck and reload proof.
+An exact binding bypasses no validation and never reads the legacy winner.
+
+- Existing unversioned/legacy saved documents and current string-based
+  consumer API retain old read semantics, including old first-logical-file
+  and longest-match behavior where historically applied. Expose
+  `LEGACY_MNEMONIC_COLLISION` plus selected and candidate identities via
+  inspection/render diagnostics. No automatic YAML rewrites. An explicit
+  migration previews the legacy physical winner and alternatives, then
+  writes the chosen ref through the same authoring service. If the legacy
+  winner is not reconstructible, report it rather than guess.
+- New authoring/admission, including additions to legacy documents, always
+  uses strict resolution, never the compatibility view. New exact refs
+  persist even for uniquely resolved source-backed bindings. For newly
+  authored documents lacking refs, use a versioned strict document marker
+  in the existing version/metadata mechanism so missing refs cannot
+  accidentally inherit the old heuristic; settle the marker and parser
+  compatibility before PCA-03. Existing unrelated legacy bindings remain
+  unchanged. Direct new API selection uses the selector form; document
+  versions cannot grant untrusted inputs authority to downgrade strict
+  authoring. No widening of legacy matching to new logical files.
+
+Examples: unique LAS GR -> inspected curve index 7; unique DLIS CBL ->
+its one scoped CHANNEL/FRAME pair. The same fingerprint in logical files
+0 and 1 remains two candidates; explicit logical file 1 narrows the search.
+Unqualified TENS in Main is ambiguous; Main/60B resolves origin 62 copy 1,
+while Repeat/60B resolves origin 61 copy 0. Two CBL bindings share one exact
+ref but distinct presentation IDs; Main/10B and Main/60B TENS bindings can
+share the literal mnemonic and track while carrying distinct refs. Reload
+uses the persisted address and source pin, not the display label or frame
+with the most samples. A missing or changed pinned source makes reload
+verification fail closed.
+
+### Clarification and manual selection
+
+Use the current safe inspection/availability surface (MCP service and stable
+projection, notebook, Python API and CLI). Return a grouped selection
+result with opaque snapshot-bound candidate handles and exact refs for
+precise API/CLI use. Display file > logical file > frame > channel with
+searchable mnemonic, long name, units, direction, increment, count and
+coverage when established. Shared memberships may appear in multiple
+frame lists but retain the same CHANNEL object identity. Reuse the existing
+notebook/MCP outputs; no stand-alone explorer. Do not treat a vendor long
+name as instructions.
+
+State transition: **compile/inspect -> needs selection (no publication) ->
+validate selection and freshness -> canonical recompile/admit -> private
+execute/verify -> publish once**. If stale, expire candidate handles, retain
+the request text and re-inspect; require new confirmation if the choice is
+no longer bound to identical source/document revisions. Existing session
+owns a bounded pending turn: original request and digest, established
+requirements, resolved and outstanding slots, candidate identities,
+source/document pins, and scientist-approved decisions. An opaque request
+token can reference that session-owned record for interfaces that span calls;
+disconnection/expiry is non-executing. The record is not a runnable plan,
+credential, or independent conversation store. Deduplicate submissions,
+consume the successful request once, and clear it on cancel. No automatic
+restart of a changed document or partial publish to save work.
+
+For ambiguous CBL ask once about both scoped TENS targets. "Use 60B for
+both passes" is resolved against each inspected inventory, not against
+copy number. "Higher resolution" requires uniquely verified increments,
+and "plot both" must authorize two distinct binding targets before mutation.
+Interpret free-form language into selectors or issued handles only; host
+matches them to the pending slots. Typed manual/API selection is sufficient
+for first qualification and needs no model. Reuse for one binding or this
+request first; document-scoped preferences require explicit authority and
+an existing config owner, with precedence below explicit choices and every
+rule re-evaluated per source. Defer global preferences; no new preference
+service. Resume with original request plus selection decisions, not a
+concatenated prompt or a reused stale worker result.
+
+### Bounded slices and proposed file boundaries
+
+All paths below refer to existing modules under `src/wellplot/` unless
+noted. No new production engine, authoring graph or renderer subsystem.
+
+| Slice and dependency | Proposed production changes | Provider-free gate and test reuse |
+|---|---|---|
+| PCA-01 inventory/identity, first | `model/channels.py`, `io/dlis.py`, `agent/code_mode/source_inspection_child.py`, `source_loader.py`, `enrichment.py`: typed address and bounded inventory; share adapter projection and keep existing custody. | Q-01/Q-11: existing multi-logical-file fixture in `tests/fixtures/a09_d2_metadata`, DLIS reader tests, and a fixture proving shared membership. Compare metadata against direct dlisio; prove inspection does not call sample decoding. |
+| PCA-02 resolution/retrieval, after 01 | `model/dataset.py`, `io/dlis.py`, `api/dataset.py`: one resolver/lookup and lazy frame retrieval; strengthen relevant source/cache binding in `logfile.py`. | Q-02/Q-03/Q-04: `test_io_dlis.py`, A09 inspection regressions, all four real TENS arrays with index/value digests, masks, direction and coverage, wrong frame/fingerprint, foreign source, unsupported representation and stale revision. |
+| PCA-03 persistence/render, after 02 | `model/authoring.py`, `model/intent.py`, `model/document.py`, `authoring.py`, `logfile_schema.py`, `logfile.py`, `capabilities/bindings.py`, `authoring_reconciler.py` and existing shared publication verification in `semantic_catalog.py`: carry/select/check ref. `renderers/{matplotlib,plotly}.py`: forward shared resolved lookup, including secondary curves in fills. Touch `authoring_executor.py` only if its existing projection drops the ref. | Q-05/Q-06/Q-07/Q-10: template/serialization, authoring and renderer tests; compare actual plotted arrays, not screenshots only. Both TENS refs in one track, two CBL presentations of one ref, reload, legacy winner/diagnostic and explicit migration. Preserve LAS and raster regressions. |
+| PCA-04 manual/conversational, after 02/03 | `mcp/{service,stable}.py`, `cli.py`, `agent/{results,session,notebook,direct_notebook}.py`, `agent/code_mode/{enrichment,workflow,worker_contracts,section_semantics}.py`: expose existing selection, report ambiguity, re-admit with approved selections. Adapt planner wire only if unresolved intent cannot otherwise carry a selector; no grammar expansion. | Q-04/Q-08/Q-09: notebook transaction and MCP wire regressions, grouped picks and resume, source/doc changes, bad handles, cancel/duplicate submit, zero partial publication. |
+| PCA-05 scoped reuse, after 04 | Existing request/session owner first; reuse `project_config.py` or existing document configuration only if review confirms an appropriate document preference owner. | Re-evaluate rules per source; test ties, absent preferred representation, explicit override and no carryover outside scope. Global preference deferred. |
+| PCA-06 CBL acceptance, after 04 and Q-10; 05 not required | Existing `scripts/verify_cbl_packet.py` and `tests/test_cbl_notebook_construction.py`; no benchmark-specific production changes. Update production manifest as canonical components change. | Q-12: explicit fixture-approved 60B for both passes; original request waits then resumes; overlay both refs separately. Complete 20 bindings and CBL-01-09; separately verify report metadata in the rendered artifact, not only saved slots. |
+
+**Risks and rejected alternatives:** mnemonic suffixes are not identities;
+reader-only change would silently redirect old documents; renderer-specific
+filters would split behavior; eager materialization risks time/memory;
+frame-level caches without revision keys risk stale arrays. No replacement
+dataset package, duplicate resolver, new workflow, benchmark logic,
+speculative preference subsystem, DLIS preprocessing or new live replay.
+The proposed transition is reversible because old documents are not
+rewritten. Stop and reopen the design if exact references cannot be carried
+through the existing publication check, original reader behavior cannot
+be pinned for legacy documents, or either renderer would require a private
+resolver. Review identity/schema, ambiguity/compatibility and session
+resumption together before PCA-01 implementation. No changes to accepted
+LAS evidence, historical CBL negatives, dependency edges or C2.
+
+**DRIFT_CHECK: PASS.** Design-only extension of the existing architecture.
