@@ -28,18 +28,22 @@ import numpy as np
 
 from ..errors import DependencyUnavailableError
 from ..model import BaseChannel, RasterChannel, ScalarChannel, WellDataset
+from ..model.channels import DLISChannelAddress
 from ..units import DEFAULT_UNITS
 
 _DEPTH_MNEMONICS = {"DEPT", "DEPTH", "MD", "TDEP"}
 _LENGTH_UNITS = {"mm", "cm", "m", "in", "ft"}
+_EXACT_FRAME_CACHE_MAX_BYTES = 32 * 1024 * 1024
 _SCALED_UNIT_PATTERN = re.compile(
     r"^\s*([+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?)\s*([A-Za-z]+)\s*$"
 )
 
 
-def _normalize_depth_unit(unit_raw: str | None) -> tuple[str, float]:
+def _normalize_depth_unit(unit_raw: str | None, *, strict: bool = False) -> tuple[str, float]:
     text = str(unit_raw or "").strip()
     if not text:
+        if strict:
+            raise ValueError("Exact DLIS access requires a declared depth unit.")
         return "m", 1.0
 
     match = _SCALED_UNIT_PATTERN.match(text)
@@ -52,6 +56,8 @@ def _normalize_depth_unit(unit_raw: str | None) -> tuple[str, float]:
     normalized = DEFAULT_UNITS.normalize(text)
     if normalized in _LENGTH_UNITS:
         return normalized, 1.0
+    if strict:
+        raise ValueError("Exact DLIS access requires a supported depth unit.")
     return "m", 1.0
 
 
@@ -281,8 +287,7 @@ def _should_replace_channel(existing: BaseChannel | None, candidate: BaseChannel
     return isinstance(existing, ScalarChannel) and isinstance(candidate, RasterChannel)
 
 
-def load_dlis(path: str | Path) -> WellDataset:
-    """Load a DLIS file and normalize its first logical file into a dataset."""
+def _open_dlis(path: Path) -> object:
     try:
         from dlisio import dlis
     except ImportError as exc:
@@ -290,8 +295,74 @@ def load_dlis(path: str | Path) -> WellDataset:
             "DLIS ingestion requires dlisio. Install wellplot[dlis]."
         ) from exc
 
+    return dlis.load(str(path))
+
+
+def read_dlis_channel(
+    path: Path,
+    address: DLISChannelAddress,
+    *,
+    frame_cache: dict[tuple[Path, str, int, str], np.ndarray] | None = None,
+    source_sha256: str | None = None,
+) -> BaseChannel:
+    """Decode only the chosen frame and select its exact channel and index."""
+    with _open_dlis(path) as logical_files:
+        if address.logical_file_index >= len(logical_files):
+            raise KeyError(address.logical_file_index)
+        logical = logical_files[address.logical_file_index]
+        frames = [
+            frame for frame in logical.frames if frame.fingerprint == address.frame_fingerprint
+        ]
+        if len(frames) != 1:
+            raise KeyError(address.frame_fingerprint)
+        (frame,) = frames
+        channels = [
+            item for item in frame.channels if item.fingerprint == address.channel_fingerprint
+        ]
+        if len(channels) != 1:
+            raise KeyError(address.channel_fingerprint)
+        (channel,) = channels
+        if frame.index_type != "BOREHOLE-DEPTH" or not frame.channels:
+            raise ValueError("Exact DLIS access requires a supported borehole depth index.")
+        index = frame.channels[0]
+        if channel.fingerprint == index.fingerprint:
+            raise ValueError("The native frame index is not a data curve.")
+        depth_unit, depth_factor = _normalize_depth_unit(index.units, strict=True)
+        frame_key = (
+            path.resolve(),
+            source_sha256 or "",
+            address.logical_file_index,
+            address.frame_fingerprint,
+        )
+        cache = frame_cache if source_sha256 is not None else None
+        data = cache.get(frame_key) if cache is not None else None
+        if data is None:
+            data = frame.curves(strict=True)
+            if cache is not None and data.nbytes <= _EXACT_FRAME_CACHE_MAX_BYTES:
+                cache.clear()
+                data.setflags(write=False)
+                cache[frame_key] = data
+        depth = np.asarray(data[index.fingerprint], dtype=float) * depth_factor
+        values = np.array(data[channel.fingerprint], dtype=float, copy=True)
+        kwargs = {
+            "channel_name": channel.name,
+            "channel_obj": channel,
+            "depth": depth,
+            "depth_unit": depth_unit,
+            "values": values,
+            "source": str(path),
+        }
+        if values.ndim == 1:
+            return _build_scalar_channel(**kwargs)
+        if values.ndim == 2:
+            return _build_raster_channel(logical_file=logical, **kwargs)
+        raise ValueError("Unsupported DLIS channel sample shape.")
+
+
+def load_dlis(path: str | Path) -> WellDataset:
+    """Load a DLIS file and normalize its first logical file into a dataset."""
     dlis_path = Path(path)
-    logical_files = dlis.load(str(dlis_path))
+    logical_files = _open_dlis(dlis_path)
     if not logical_files:
         raise ValueError(f"No logical files found in DLIS source: {dlis_path}")
 
@@ -309,6 +380,8 @@ def load_dlis(path: str | Path) -> WellDataset:
 
     frame_count = 0
     loaded_channels = 0
+    selected_addresses: dict[str, tuple[str, str]] = {}
+    collision_candidates: dict[str, list[tuple[str, str]]] = {}
     for frame in getattr(logical_file, "frames", []) or []:
         frame_count += 1
         curves = frame.curves()
@@ -363,12 +436,31 @@ def load_dlis(path: str | Path) -> WellDataset:
                 )
 
             existing = dataset.channels.get(channel_name)
+            address = (channel.fingerprint, frame.fingerprint)
+            if existing is not None:
+                candidates = collision_candidates.setdefault(
+                    channel_name, [selected_addresses[channel_name]]
+                )
+                if address not in candidates:
+                    candidates.append(address)
             if _should_replace_channel(existing, candidate):
                 dataset.add_channel(candidate)
+                selected_addresses[channel_name] = address
                 loaded_channels += 1
 
     dataset.provenance["frames_processed"] = frame_count
     dataset.provenance["channels_loaded"] = len(dataset.channels)
+    if collision_candidates:
+        dataset.provenance["legacy_channel_collisions"] = {
+            name: {
+                "code": "LEGACY_MNEMONIC_COLLISION",
+                "logical_file_index": 0,
+                "selected": selected_addresses[name],
+                "candidates": tuple(candidates),
+            }
+            for name, candidates in collision_candidates.items()
+            if len(candidates) > 1
+        }
     if not dataset.channels:
         raise ValueError(f"No channels could be normalized from DLIS source: {dlis_path}")
     return dataset

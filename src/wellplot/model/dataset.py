@@ -24,13 +24,23 @@ from __future__ import annotations
 from collections.abc import Iterable, Mapping
 from copy import deepcopy
 from dataclasses import dataclass, field
+from hashlib import file_digest
+from pathlib import Path
 
 import numpy as np
 from numpy.typing import ArrayLike
 
 from ..errors import DatasetValidationError
 from ..units import DEFAULT_UNITS, SimpleUnitRegistry
-from .channels import ArrayChannel, BaseChannel, RasterChannel, ScalarChannel
+from .channels import (
+    ArrayChannel,
+    BaseChannel,
+    DLISChannelAddress,
+    LASChannelAddress,
+    PhysicalChannelRef,
+    RasterChannel,
+    ScalarChannel,
+)
 
 
 def _require_pandas() -> object:
@@ -234,6 +244,9 @@ class WellDataset:
     channels: dict[str, BaseChannel] = field(default_factory=dict)
     well_metadata: dict[str, object] = field(default_factory=dict)
     provenance: dict[str, object] = field(default_factory=dict)
+    _exact_frame_cache: dict[tuple[Path, str, int, str], np.ndarray] = field(
+        default_factory=dict, init=False, repr=False, compare=False
+    )
 
     def __post_init__(self) -> None:
         """Validate the dataset immediately after dataclass construction."""
@@ -612,9 +625,39 @@ class WellDataset:
             )
         return self
 
-    def get_channel(self, mnemonic: str) -> BaseChannel:
-        """Return a channel by mnemonic."""
-        return self.channels[mnemonic]
+    def get_channel(self, mnemonic: str | PhysicalChannelRef) -> BaseChannel:
+        """Return a legacy mnemonic channel or an exact, freshness-pinned sample array."""
+        if isinstance(mnemonic, str):
+            return self.channels[mnemonic]
+        source = self.provenance.get("source_path")
+        if not source or Path(str(source)).resolve() != Path(mnemonic.source_id).resolve():
+            raise DatasetValidationError("Physical channel belongs to another source.")
+        path = Path(str(source))
+        with path.open("rb") as stream:
+            if file_digest(stream, "sha256").hexdigest() != mnemonic.source_sha256:
+                self._exact_frame_cache.clear()
+                raise DatasetValidationError("Physical channel source is stale.")
+        address = mnemonic.address
+        if isinstance(address, LASChannelAddress) and self.provenance.get("format") == "LAS":
+            from ..io.las import read_las_channel
+
+            channel = read_las_channel(path, address)
+        elif isinstance(address, DLISChannelAddress) and self.provenance.get("format") == "DLIS":
+            from ..io.dlis import read_dlis_channel
+
+            channel = read_dlis_channel(
+                path,
+                address,
+                frame_cache=self._exact_frame_cache,
+                source_sha256=mnemonic.source_sha256,
+            )
+        else:
+            raise DatasetValidationError("Physical address does not match the source format.")
+        with path.open("rb") as stream:
+            if file_digest(stream, "sha256").hexdigest() != mnemonic.source_sha256:
+                self._exact_frame_cache.clear()
+                raise DatasetValidationError("Physical channel source changed during retrieval.")
+        return channel
 
     def depth_range(
         self,

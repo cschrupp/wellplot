@@ -1366,3 +1366,36 @@ PASS or authority for live qualification. Full construction requires an
 explicitly approved TENS identity and a canonical addressable binding for it,
 or a separately authorized change to the scientific scope. Slice 4 stays
 closed; no provider, live smoke, campaign or C2 activation. DRIFT_CHECK: PASS.
+
+### PCA source inventory and exact retrieval checkpoint
+
+SOL accepted the design at `623eebb3c5883a3ea7915e17d07e0703a958c24c`.
+Conventional LAS 1.2/2.0 use one native index, with exact selectors only by
+original curve column within the source. No synthetic frame or logical file
+is emitted, and LAS 3.0 exact access is out of scope. The legacy LASIO
+dataset view and loader behavior remain unchanged.
+
+DLIS metadata now retains logical files, FRAME and index fingerprints, and
+membership edges without decoding samples. The existing physical resolver
+can distinguish strict sample addresses from mnemonic-only candidates.
+The dataset getter checks the source identity and digest before and after
+exact retrieval. Four TENS value and index arrays matched direct dlisio
+extraction, including their native ordering and units. A separate fixture
+proves identical fingerprints in two logical files do not alias. Repeated
+DLIS frame access can reuse one cached, revision-keyed decoded frame up to
+32 MiB; callers cannot mutate the cached values through returned arrays.
+The legacy reader continues selecting the previous TENS winner and exposes
+collisions and chosen identities in dataset provenance.
+
+One Main-file probe measured metadata inspection at 0.908 s. The 10B first
+and repeated reads took 1.367 and 1.064 s with about 2 MB cached; the larger
+60B frame exceeded the cache cap and was decoded for each read. These are
+local observations, not latency guarantees.
+
+Do not claim complete PCA or CBL qualification from this checkpoint.
+PCA-03 must carry exact references through authoring and persistence with
+a strict marker across both canonical and compatibility envelopes; a
+legacy reader must not silently ignore an exact reference. Both renderer
+paths, new-binding strict admission, clarification/resume, preferences,
+full CBL and rendered-report metadata remain to be qualified. Slice 4
+stays closed. No live inference or C2 execution. DRIFT_CHECK: PASS.

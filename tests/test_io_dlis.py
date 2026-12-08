@@ -43,6 +43,7 @@ class _FakeChannel:
         axis: list[object] | None = None,
     ) -> None:
         self.name = name
+        self.fingerprint = f"T.CHANNEL-I.{name}-O.0-C.0"
         self.units = units
         self.dimension = dimension or [1]
         self.long_name = long_name
@@ -55,6 +56,7 @@ class _FakeChannel:
 class _FakeFrame:
     def __init__(self, name: str, channels: list[_FakeChannel], curves: np.ndarray) -> None:
         self.name = name
+        self.fingerprint = f"T.FRAME-I.{name}-O.0-C.0"
         self.index = "TDEP"
         self.channels = channels
         self._curves = curves

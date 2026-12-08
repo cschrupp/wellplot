@@ -22,6 +22,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from re import fullmatch
 
 import numpy as np
 from numpy.typing import ArrayLike
@@ -30,6 +31,55 @@ from ..errors import DatasetValidationError
 from ..units import DEFAULT_UNITS, SimpleUnitRegistry
 
 ChannelMetadata = dict[str, object]
+
+
+def is_dlis_frame_fingerprint(value: str) -> bool:
+    """Recognize a complete DLIS FRAME object fingerprint."""
+    return fullmatch(r"T\.FRAME-I\..+-O\.-?\d+-C\.\d+", value) is not None
+
+
+@dataclass(frozen=True, slots=True)
+class LASChannelAddress:
+    """Original zero-based LAS column; column zero is the shared index."""
+
+    curve_index: int
+
+    def __post_init__(self) -> None:
+        """Reject index columns and noninteger addresses."""
+        if type(self.curve_index) is not int or self.curve_index < 1:
+            raise ValueError("LAS data curve index must be a positive integer.")
+
+
+@dataclass(frozen=True, slots=True)
+class DLISChannelAddress:
+    """A CHANNEL sampled in one exact FRAME, scoped to its logical file."""
+
+    logical_file_index: int
+    channel_fingerprint: str
+    frame_fingerprint: str
+
+    def __post_init__(self) -> None:
+        """Reject addresses that do not identify a CHANNEL and FRAME."""
+        if type(self.logical_file_index) is not int or self.logical_file_index < 0:
+            raise ValueError("DLIS logical file index must be a nonnegative integer.")
+        if not fullmatch(
+            r"T\.CHANNEL-I\..+-O\.-?\d+-C\.\d+", self.channel_fingerprint
+        ) or not is_dlis_frame_fingerprint(self.frame_fingerprint):
+            raise ValueError("DLIS address requires CHANNEL and FRAME fingerprints.")
+
+
+@dataclass(frozen=True, slots=True)
+class PhysicalChannelRef:
+    """Exact address and a separate content pin in one declared source."""
+
+    source_id: str
+    address: LASChannelAddress | DLISChannelAddress
+    source_sha256: str
+
+    def __post_init__(self) -> None:
+        """Require the declared source and a canonical content digest."""
+        if not self.source_id.strip() or not fullmatch(r"[0-9a-f]{64}", self.source_sha256):
+            raise ValueError("Physical channel references require a source and SHA-256 pin.")
 
 
 def _as_float_array(values: ArrayLike, *, name: str, ndim: int) -> np.ndarray:

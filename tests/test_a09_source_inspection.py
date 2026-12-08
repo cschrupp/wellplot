@@ -214,6 +214,7 @@ def test_dlis_depth_and_frame_index_addressability_is_metadata_conservative(
             origin=7,
             copynumber=copy_number,
             type="CHANNEL",
+            fingerprint=f"T.CHANNEL-I.{name}-O.7-C.{copy_number}",
         )
 
     channels = [
@@ -228,21 +229,39 @@ def test_dlis_depth_and_frame_index_addressability_is_metadata_conservative(
     def reject_sample_access() -> None:
         raise AssertionError("metadata inspection must not read frame samples")
 
-    frame = SimpleNamespace(index="TDEP", channels=channels, curves=reject_sample_access)
-    logical_file = SimpleNamespace(channels=channels, frames=[frame])
+    frame = SimpleNamespace(
+        index="TDEP",
+        index_type="BOREHOLE-DEPTH",
+        direction="INCREASING",
+        fingerprint="T.FRAME-I.TEST-O.7-C.0",
+        channels=channels,
+        curves=reject_sample_access,
+    )
+    shared_frame = SimpleNamespace(
+        index="TDEP",
+        index_type="BOREHOLE-DEPTH",
+        direction="INCREASING",
+        fingerprint="T.FRAME-I.SECOND-O.7-C.0",
+        channels=[channels[0], channels[-1]],
+        curves=reject_sample_access,
+    )
+    logical_file = SimpleNamespace(channels=channels, frames=[frame, shared_frame])
     monkeypatch.setattr(dlis, "load", lambda *_args, **_kwargs: [logical_file])
 
     projection = source_inspection_child._inspect_dlis(tmp_path / "metadata-only.dlis")
     channels_by_name = {item["mnemonic"]: item for item in projection["channels"]}
 
     assert projection["complete"] is True
+    assert projection["dlis_frames"][0]["index_channel"] == channels[0].fingerprint
     assert channels_by_name["TDEP"]["addressability"] == "UNADDRESSABLE"
     assert channels_by_name["FRAMENO"]["addressability"] == "UNADDRESSABLE"
     assert channels_by_name["DEPTH"]["addressability"] == "UNKNOWN"
     assert channels_by_name["MD"]["addressability"] == "UNKNOWN"
     assert channels_by_name["DEPT"]["kind"] == "array"
     assert channels_by_name["DEPT"]["addressability"] == "ADDRESSABLE"
-    assert channels_by_name["GR"]["addressability"] == "ADDRESSABLE"
+    assert channels_by_name["GR"]["addressability"] == "UNADDRESSABLE"
+    assert channels_by_name["GR"]["frame_indexes"] == (0, 1)
+    assert channels[-1].fingerprint in projection["dlis_frames"][1]["channels"]
     assert channels_by_name["TDEP"]["physical_identity"] == {
         "format": "DLIS",
         "logical_file_index": 0,
@@ -250,7 +269,7 @@ def test_dlis_depth_and_frame_index_addressability_is_metadata_conservative(
         "origin": 7,
         "copy_number": 2,
         "object_type": "CHANNEL",
-        "frame_indexes": (0,),
+        "frame_indexes": (0, 1),
     }
     source_loader_module._InspectionProjection.model_validate_json(json.dumps(projection))
 

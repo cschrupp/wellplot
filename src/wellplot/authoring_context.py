@@ -38,6 +38,12 @@ from typing import Any, Literal, TypeAlias
 from pydantic import BaseModel, ConfigDict, Field
 
 from .model.authoring import AuthoringDocumentSpec, AuthoringHeaderSpec
+from .model.channels import (
+    DLISChannelAddress,
+    LASChannelAddress,
+    PhysicalChannelRef,
+    is_dlis_frame_fingerprint,
+)
 from .model.intent import (
     AuthoringClearIntent,
     AuthoringCurveBindingIntent,
@@ -90,6 +96,9 @@ class PhysicalChannelResolutionState(StrEnum):
     AMBIGUOUS = "AMBIGUOUS"
     ABSENT = "ABSENT"
     UNKNOWN = "UNKNOWN"
+    INVALID_SELECTOR = "INVALID_SELECTOR"
+    STALE = "STALE"
+    UNSUPPORTED = "UNSUPPORTED"
 
 
 class AuthoringChannelAlias(_ContextModel):
@@ -115,6 +124,10 @@ class AuthoringChannelCandidate(_ContextModel):
     source_content_sha256: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
     physical_identity: dict[str, Any] = Field(default_factory=dict)
     addressability: Literal["ADDRESSABLE", "UNADDRESSABLE", "UNKNOWN"] = "ADDRESSABLE"
+    original_mnemonic: str | None = Field(default=None, exclude=True)
+    sample_addresses: tuple[LASChannelAddress | DLISChannelAddress, ...] = Field(
+        default=(), exclude=True
+    )
     source_candidate_id: str | None = Field(default=None, min_length=1)
     source_handle: str | None = Field(default=None, min_length=1)
     inspection_snapshot_id: str | None = Field(default=None, min_length=1)
@@ -142,6 +155,8 @@ class PhysicalChannelResolution(_ContextModel):
     state: PhysicalChannelResolutionState
     candidates: tuple[AuthoringChannelCandidate, ...] = ()
     addressability: Literal["ADDRESSABLE", "UNADDRESSABLE", "UNKNOWN"] | None = None
+    resolved_ref: PhysicalChannelRef | None = Field(default=None, exclude=True)
+    candidate_refs: tuple[PhysicalChannelRef, ...] = Field(default=(), exclude=True)
 
 
 def resolve_physical_channel(
@@ -149,17 +164,50 @@ def resolve_physical_channel(
     candidates: Sequence[AuthoringChannelCandidate],
     *,
     inventory_complete: bool,
+    explicit: ExplicitPhysicalChannelSelector | None = None,
+    require_representation: bool = False,
+    logical_file_index: int | None = None,
+    frame_fingerprint: str | None = None,
+    exact_ref: PhysicalChannelRef | None = None,
 ) -> PhysicalChannelResolution:
     """Resolve exact physical names before the narrow source-bound POTA spelling."""
     requested = requested_mnemonic.strip().casefold()
-    matches = tuple(
-        candidate for candidate in candidates if candidate.mnemonic.strip().casefold() == requested
-    )
-    if not matches:
+    qualified = logical_file_index is not None or frame_fingerprint is not None
+    strict_samples = require_representation or qualified or exact_ref is not None
+    if (
+        not requested
+        or (exact_ref is not None and (qualified or explicit is not None))
+        or (explicit is not None and qualified)
+        or (logical_file_index is not None and logical_file_index < 0)
+        or (frame_fingerprint is not None and not is_dlis_frame_fingerprint(frame_fingerprint))
+    ):
+        return PhysicalChannelResolution(state=PhysicalChannelResolutionState.INVALID_SELECTOR)
+
+    def matches_name(candidate: AuthoringChannelCandidate, name: str) -> bool:
+        physical = (candidate.original_mnemonic or candidate.mnemonic).strip().casefold()
+        return name == physical or (not strict_samples and name == candidate.mnemonic.casefold())
+
+    if explicit is not None:
+        matches = tuple(
+            candidate
+            for candidate in candidates
+            if candidate.physical_identity == explicit.physical_identity
+            and matches_name(candidate, explicit.mnemonic.casefold())
+        )
+    else:
+        matches = tuple(candidate for candidate in candidates if matches_name(candidate, requested))
+    if not matches and explicit is None and exact_ref is None and not qualified:
         matches = tuple(
             candidate
             for candidate in candidates
             if source_bound_request_mnemonic(candidate) == requested
+        )
+    if matches and strict_samples:
+        return _resolve_sample_representation(
+            matches,
+            logical_file_index=logical_file_index,
+            frame_fingerprint=frame_fingerprint,
+            exact_ref=exact_ref,
         )
     if len(matches) > 1:
         return PhysicalChannelResolution(
@@ -179,6 +227,66 @@ def resolve_physical_channel(
         candidates=matches,
         addressability=match.addressability,
     )
+
+
+def _resolve_sample_representation(
+    candidates: tuple[AuthoringChannelCandidate, ...],
+    *,
+    logical_file_index: int | None,
+    frame_fingerprint: str | None,
+    exact_ref: PhysicalChannelRef | None,
+) -> PhysicalChannelResolution:
+    qualified = logical_file_index is not None or frame_fingerprint is not None
+    if qualified and all(item.physical_identity.get("format") == "LAS" for item in candidates):
+        return PhysicalChannelResolution(state=PhysicalChannelResolutionState.INVALID_SELECTOR)
+    selections: dict[PhysicalChannelRef, AuthoringChannelCandidate] = {}
+    stale = False
+    for item in candidates:
+        if item.source_path is None or item.source_content_sha256 is None:
+            continue
+        if exact_ref is not None:
+            if item.source_path != exact_ref.source_id:
+                continue
+            if item.source_content_sha256 != exact_ref.source_sha256:
+                stale = True
+                continue
+        for address in item.sample_addresses:
+            if qualified and not isinstance(address, DLISChannelAddress):
+                continue
+            if isinstance(address, DLISChannelAddress) and (
+                (
+                    logical_file_index is not None
+                    and address.logical_file_index != logical_file_index
+                )
+                or (
+                    frame_fingerprint is not None and address.frame_fingerprint != frame_fingerprint
+                )
+            ):
+                continue
+            ref = PhysicalChannelRef(item.source_path, address, item.source_content_sha256)
+            if exact_ref is None or ref == exact_ref:
+                selections[ref] = item
+    if len(selections) == 1:
+        ((ref, item),) = selections.items()
+        return PhysicalChannelResolution(
+            state=PhysicalChannelResolutionState.UNIQUE,
+            candidates=(item,),
+            resolved_ref=ref,
+        )
+    if selections:
+        return PhysicalChannelResolution(
+            state=PhysicalChannelResolutionState.AMBIGUOUS,
+            candidates=tuple(selections.values()),
+            candidate_refs=tuple(selections),
+        )
+    state = (
+        PhysicalChannelResolutionState.STALE
+        if stale
+        else PhysicalChannelResolutionState.ABSENT
+        if qualified or exact_ref is not None
+        else PhysicalChannelResolutionState.UNSUPPORTED
+    )
+    return PhysicalChannelResolution(state=state, candidates=candidates)
 
 
 class AuthoringSourceContext(_ContextModel):
@@ -1375,12 +1483,14 @@ def _resolve_channels(
                 if isinstance(raw_selector, ExplicitPhysicalChannelSelector)
                 else ExplicitPhysicalChannelSelector.model_validate(raw_selector)
             )
-            matches = [
-                candidate
-                for candidate in candidates
-                if candidate.mnemonic.casefold() == selector.mnemonic.casefold()
-                and candidate.physical_identity == selector.physical_identity
-            ]
+            matches = list(
+                resolve_physical_channel(
+                    str(requested),
+                    candidates,
+                    inventory_complete=inventory_complete,
+                    explicit=selector,
+                ).candidates
+            )
             if len(matches) != 1:
                 issues.append(
                     AuthoringContextIssue(

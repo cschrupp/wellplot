@@ -27,12 +27,12 @@ import numpy as np
 
 from ..errors import DependencyUnavailableError
 from ..model import ScalarChannel, WellDataset
+from ..model.channels import LASChannelAddress
 
 _DEPTH_MNEMONICS = {"DEPT", "DEPTH", "MD", "TDEP"}
 
 
-def load_las(path: str | Path) -> WellDataset:
-    """Load a LAS file and normalize its scalar curves into a dataset."""
+def _read_las(path: Path) -> object:
     try:
         import lasio
     except ImportError as exc:
@@ -40,12 +40,44 @@ def load_las(path: str | Path) -> WellDataset:
             "LAS ingestion requires lasio. Install wellplot[las]."
         ) from exc
 
-    las_path = Path(path)
-    las = lasio.read(str(las_path))
-    depth = np.asarray(las.index, dtype=float)
-    depth_unit = getattr(getattr(las, "index_unit", None), "strip", lambda: "")() or getattr(
-        las.curves[0], "unit", "m"
+    return lasio.read(str(path))
+
+
+def _index_unit(las: object) -> str:
+    return (
+        getattr(getattr(las, "index_unit", None), "strip", lambda: "")()
+        or getattr(las.curves[0], "unit", "m")
+        or "m"
     )
+
+
+def read_las_channel(path: Path, address: LASChannelAddress) -> ScalarChannel:
+    """Read an exact conventional LAS data column on the native shared index."""
+    las = _read_las(path)
+    if float(las.version["VERS"].value) not in (1.2, 2.0):
+        raise ValueError("Exact LAS access supports conventional LAS 1.2 and 2.0.")
+    if address.curve_index >= len(las.curves):
+        raise KeyError(address.curve_index)
+    curve = las.curves[address.curve_index]
+    return ScalarChannel(
+        mnemonic=getattr(curve, "original_mnemonic", None) or curve.mnemonic,
+        depth=np.asarray(las.index, dtype=float),
+        depth_unit=_index_unit(las),
+        values=np.asarray(las.data[:, address.curve_index], dtype=float),
+        value_unit=curve.unit or None,
+        description=curve.descr or "",
+        null_value=getattr(las, "null", None),
+        source=str(path),
+        metadata={"curve_index": address.curve_index},
+    )
+
+
+def load_las(path: str | Path) -> WellDataset:
+    """Load a LAS file and normalize its scalar curves into a dataset."""
+    las_path = Path(path)
+    las = _read_las(las_path)
+    depth = np.asarray(las.index, dtype=float)
+    depth_unit = _index_unit(las)
 
     well_metadata = {}
     if "Well" in las.sections:

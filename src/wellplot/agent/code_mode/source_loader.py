@@ -18,6 +18,8 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from .enrichment import (
     ChannelContext,
+    DLISFrameContext,
+    DLISLogicalFileContext,
     LoadedSource,
     SourceFormat,
     SourceLoaderProtocol,
@@ -41,6 +43,8 @@ class _ChannelProjection(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
 
     mnemonic: str = Field(min_length=1, max_length=256)
+    original_mnemonic: str | None = Field(default=None, max_length=256)
+    object_fingerprint: str | None = Field(default=None, max_length=1024)
     source_token: str | None = Field(default=None, max_length=512)
     unit: str | None = Field(default=None, max_length=256)
     kind: Literal["scalar", "array"]
@@ -58,6 +62,10 @@ class _InspectionProjection(BaseModel):
     dataset_name: str = Field(max_length=512)
     well_metadata: dict[str, str]
     channels: tuple[_ChannelProjection, ...] = Field(max_length=MAX_METADATA_OBJECTS)
+    dlis_frames: tuple[DLISFrameContext, ...] = Field(default=(), max_length=MAX_METADATA_OBJECTS)
+    dlis_logical_files: tuple[DLISLogicalFileContext, ...] = Field(
+        default=(), max_length=MAX_METADATA_OBJECTS
+    )
 
 
 class SourceInspectionError(RuntimeError):
@@ -96,6 +104,8 @@ class LogfileSourceLoader(SourceLoaderProtocol):
 
         return LoadedSource(
             dataset_name=projection.dataset_name or source.stem,
+            dlis_frames=projection.dlis_frames,
+            dlis_logical_files=projection.dlis_logical_files,
             well_metadata=tuple(
                 SourceMetadata(key=key, value=value)
                 for key, value in sorted(projection.well_metadata.items())
@@ -104,6 +114,8 @@ class LogfileSourceLoader(SourceLoaderProtocol):
             channels=tuple(
                 ChannelContext(
                     mnemonic=channel.mnemonic,
+                    original_mnemonic=channel.original_mnemonic,
+                    object_fingerprint=channel.object_fingerprint,
                     source_token=channel.source_token,
                     kind=channel.kind,
                     unit=channel.unit,

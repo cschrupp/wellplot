@@ -16,6 +16,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from ...authoring_context import AuthoringChannelCandidate
 from ...file_revision import file_revision_token
 from ...model.authoring import AuthoringDocumentSpec
+from ...model.channels import DLISChannelAddress, LASChannelAddress
 from ...model.intent import AuthoringDocumentIntent
 from ...semantic_catalog import (
     ExpectedSemanticBinding,
@@ -51,6 +52,8 @@ class ChannelContext(_EnrichmentModel):
     """Semantic channel metadata without samples or parser objects."""
 
     mnemonic: str = Field(min_length=1)
+    original_mnemonic: str | None = None
+    object_fingerprint: str | None = None
     source_token: str | None = None
     kind: str = Field(min_length=1)
     unit: str | None = Field(default=None, min_length=1)
@@ -92,12 +95,33 @@ class SourceMetadata(_EnrichmentModel):
     value: str = Field(min_length=1)
 
 
+class DLISFrameContext(_EnrichmentModel):
+    """One physical frame's metadata and CHANNEL membership, without samples."""
+
+    logical_file_index: int
+    frame_index: int
+    fingerprint: str
+    index_channel: str | None
+    channels: tuple[str, ...]
+    index_type: str | None
+    direction: str | None
+
+
+class DLISLogicalFileContext(_EnrichmentModel):
+    """Source-scoped logical-file locator and optional header corroboration."""
+
+    ordinal: int = Field(ge=0)
+    header_id: str | None = None
+
+
 class LoadedSource(_EnrichmentModel):
     """Bounded loader output accepted by the enrichment boundary."""
 
     dataset_name: str = ""
     well_metadata: tuple[SourceMetadata, ...] = ()
     channels: tuple[ChannelContext, ...] = ()
+    dlis_frames: tuple[DLISFrameContext, ...] = ()
+    dlis_logical_files: tuple[DLISLogicalFileContext, ...] = ()
 
 
 class SourceContext(_EnrichmentModel):
@@ -115,6 +139,8 @@ class SourceContext(_EnrichmentModel):
     dataset_name: str = ""
     well_metadata: tuple[SourceMetadata, ...] = ()
     channels: tuple[ChannelContext, ...] = ()
+    dlis_frames: tuple[DLISFrameContext, ...] = ()
+    dlis_logical_files: tuple[DLISLogicalFileContext, ...] = ()
 
 
 class ExistingCurveContext(_EnrichmentModel):
@@ -551,6 +577,8 @@ class SemanticEnricher:
             dataset_name=loaded.dataset_name,
             well_metadata=loaded.well_metadata,
             channels=loaded.channels,
+            dlis_frames=loaded.dlis_frames,
+            dlis_logical_files=loaded.dlis_logical_files,
         )
 
     @staticmethod
@@ -1032,8 +1060,28 @@ def _channel_candidate(
     inspection_snapshot_id: str | None,
 ) -> AuthoringChannelCandidate:
     """Adapt bounded source metadata to the canonical inspection facade input."""
+    addresses: list[LASChannelAddress | DLISChannelAddress] = []
+    curve_index = channel.physical_identity.get("curve_index")
+    if source.source_format == "las" and type(curve_index) is int and curve_index > 0:
+        addresses.append(LASChannelAddress(curve_index))
+    elif source.source_format == "dlis" and channel.object_fingerprint:
+        logical_index = channel.physical_identity.get("logical_file_index")
+        for frame in source.dlis_frames:
+            if (
+                frame.logical_file_index == logical_index
+                and frame.index_type == "BOREHOLE-DEPTH"
+                and frame.index_channel is not None
+                and frame.index_channel != channel.object_fingerprint
+                and channel.object_fingerprint in frame.channels
+            ):
+                addresses.append(
+                    DLISChannelAddress(
+                        frame.logical_file_index, channel.object_fingerprint, frame.fingerprint
+                    )
+                )
     return AuthoringChannelCandidate(
         mnemonic=channel.mnemonic,
+        original_mnemonic=channel.original_mnemonic,
         source_token=channel.source_token,
         kind=channel.kind,
         unit=channel.unit,
@@ -1041,6 +1089,8 @@ def _channel_candidate(
         aliases=list(channel.aliases),
         value_shape=list(channel.shape),
         source_path=source.canonical_path,
+        source_content_sha256=source.source_content_sha256,
+        sample_addresses=tuple(addresses),
         physical_identity=channel.physical_identity,
         addressability=channel.addressability,
         source_candidate_id=source.candidate_id,

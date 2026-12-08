@@ -82,6 +82,7 @@ def _inspect_las(path: Path) -> dict[str, Any]:
         channels.append(
             {
                 "mnemonic": mnemonic,
+                "original_mnemonic": str(getattr(curve, "original_mnemonic", None) or mnemonic),
                 "source_token": source_token,
                 "unit": str(curve.unit).strip() or None,
                 "kind": "scalar",
@@ -165,29 +166,50 @@ def _inspect_dlis(path: Path) -> dict[str, Any]:
         raise ValueError("DLIS inventory incomplete")
     object_count = len(logical_files)
     records = []
+    frame_records = []
+    logical_records = []
     renderer_counts: Counter[str] = Counter()
     for channel in getattr(logical_files[0], "channels", []) or []:
         renderer_counts[str(getattr(channel, "name", "")).casefold()] += 1
     for logical_index, logical_file in enumerate(logical_files):
         frames = list(getattr(logical_file, "frames", []) or [])
         channels = list(getattr(logical_file, "channels", []) or [])
+        header = getattr(logical_file, "fileheader", None)
+        logical_records.append(
+            {"ordinal": logical_index, "header_id": _optional_text(getattr(header, "id", None))}
+        )
         object_count += len(frames) + len(channels)
         if object_count > MAX_METADATA_OBJECTS:
             raise ValueError("DLIS metadata object limit")
-        memberships: dict[int, list[int]] = {id(channel): [] for channel in channels}
-        frame_index_names: dict[int, str] = {}
+        memberships: dict[str, list[int]] = {channel.fingerprint: [] for channel in channels}
+        index_objects: set[str] = set()
         for frame_index, frame in enumerate(frames):
-            index_value = getattr(frame, "index", None)
-            index_name = getattr(index_value, "name", index_value)
-            if index_name is not None:
-                frame_index_names[frame_index] = str(index_name).strip()
-            for channel in getattr(frame, "channels", []) or []:
-                memberships.setdefault(id(channel), []).append(frame_index)
+            members = tuple(frame.channels)
+            frame_channels = tuple(item for item in members if item is not None)
+            object_count += len(members)
+            if object_count > MAX_METADATA_OBJECTS:
+                raise ValueError("DLIS metadata relationship limit")
+            index = members[0] if members and frame.index_type is not None else None
+            if index is not None:
+                index_objects.add(index.fingerprint)
+            frame_records.append(
+                {
+                    "logical_file_index": logical_index,
+                    "frame_index": frame_index,
+                    "fingerprint": frame.fingerprint,
+                    "index_channel": index.fingerprint if index is not None else None,
+                    "channels": [item.fingerprint for item in frame_channels],
+                    "index_type": _optional_text(frame.index_type),
+                    "direction": _optional_text(frame.direction),
+                }
+            )
+            for channel in frame_channels:
+                memberships.setdefault(channel.fingerprint, []).append(frame_index)
         for channel in channels:
             mnemonic = str(getattr(channel, "name", "")).strip()
             if not mnemonic:
                 raise ValueError("blank DLIS mnemonic")
-            frame_indexes = tuple(memberships.get(id(channel), ()))
+            frame_indexes = tuple(memberships.get(channel.fingerprint, ()))
             kind = (
                 "array"
                 if any(int(value) > 1 for value in (getattr(channel, "dimension", []) or []))
@@ -198,9 +220,7 @@ def _inspect_dlis(path: Path) -> dict[str, Any]:
                 and renderer_counts[mnemonic.casefold()] == 1
                 and len(frame_indexes) == 1
             )
-            is_frame_index = any(
-                frame_index_names.get(frame_index) == mnemonic for frame_index in frame_indexes
-            )
+            is_frame_index = channel.fingerprint in index_objects
             if (
                 not renderer_addressable
                 or is_frame_index
@@ -216,6 +236,7 @@ def _inspect_dlis(path: Path) -> dict[str, Any]:
             records.append(
                 {
                     "mnemonic": mnemonic,
+                    "object_fingerprint": channel.fingerprint,
                     "unit": _optional_text(getattr(channel, "units", None)),
                     "kind": kind,
                     "physical_identity": {
@@ -238,6 +259,8 @@ def _inspect_dlis(path: Path) -> dict[str, Any]:
         "dataset_name": "",
         "well_metadata": {},
         "channels": records,
+        "dlis_frames": frame_records,
+        "dlis_logical_files": logical_records,
     }
 
 
