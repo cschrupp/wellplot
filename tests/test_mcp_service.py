@@ -317,7 +317,9 @@ class McpServiceTests(unittest.TestCase):
             self.assertNotEqual(logfile_path.read_bytes(), original_bytes)
 
     def _seed_structural_raster_binding(self, draft_path: Path, *, track_id: str) -> None:
-        """Seed a raster binding without claiming the scalar LAS proxy is renderable."""
+        """Admit a real synthetic raster in the existing compatibility fixture."""
+        from dlis_synthetic import build
+
         service.update_track(
             str(draft_path),
             section_id="main",
@@ -326,18 +328,36 @@ class McpServiceTests(unittest.TestCase):
             root=REPO_ROOT,
         )
         mapping = yaml.safe_load(draft_path.read_text(encoding="utf-8"))
-        mapping["document"]["bindings"]["channels"].append(
-            {
-                "section": "main",
-                "track_id": track_id,
-                "channel": "VDL",
-                "kind": "raster",
-            }
+        source = draft_path.parent / "raster.dlis"
+        depth = [1000.0, 1001.0, 1002.0]
+        source.write_bytes(
+            build(
+                [
+                    (
+                        "FRAME",
+                        0,
+                        [
+                            ("DEPTH", 0, 1, depth),
+                            *[
+                                (name, 0, 1, [1.0, 2.0, 3.0])
+                                for name in ("GR", "CALI", "RT", "CBL")
+                            ],
+                            ("VDL", 0, 4, [[1.0, 2.0, 3.0, 4.0]] * 3),
+                        ],
+                    )
+                ]
+            )
         )
-        service._persist_validated_logfile_mapping(
-            mapping,
-            logfile_path=draft_path,
-            root=REPO_ROOT,
+        mapping["document"]["layout"]["log_sections"][0]["data"] = {
+            "source_path": str(source),
+            "source_format": "dlis",
+        }
+        for binding in mapping["document"]["bindings"]["channels"]:
+            if binding.get("channel") == "VDL" and binding.get("kind", "curve") == "curve":
+                binding["channel"] = "CBL"
+        draft_path.write_text(yaml.safe_dump(mapping, sort_keys=False), encoding="utf-8")
+        service.bind_raster(
+            str(draft_path), section_id="main", track_id=track_id, channel="VDL", root=REPO_ROOT
         )
 
     @unittest.skipUnless(HAS_LAS, "lasio is not installed")

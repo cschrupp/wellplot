@@ -1446,3 +1446,30 @@ mutation, stale and conflicting selection rejection, and native-array reload.
 This acceptance does not establish notebook, CLI, Python builder, or direct
 authoring-service parity. PCA-03 remains open pending that qualification.
 No C2 activation or live inference. DRIFT_CHECK: PASS.
+
+### PCA-03 final provider-free parity qualification
+
+At `8db7fb241dc539250fb41fd1fd85c9bb92dd3737`, the qualified shared
+physical resolver is reached by MCP creation and replacement, by the notebook
+reconciler with inspected source context, and by source-backed `LogBuilder`
+build and serialization. Direct `AuthoringService` remains a structural,
+source-independent constructor; executable publication checks bindings against
+the trusted prior snapshot. The CLI has no binding-creation operation.
+
+The synthetic DLIS builder regression establishes duplicate-mnemonic
+ambiguity, explicit sample selection and native-array readback, serialization,
+an authorized source outside the working directory, a mismatched declared
+source and an unauthorized root. Publication rejects invalid addresses,
+foreign sources, stale pins and forged legacy bindings without changing saved
+bytes; historical presentation changes remain valid. A synthetic DLIS raster
+replaces the formerly unadmitted scalar-LAS raster test seed, preserving its
+update, removal and clear assertions. The combined focused selection passed
+53 tests; separate notebook scalar regressions passed 2 tests. The expensive
+CBL rendering regression remains deferred and indeterminate.
+
+Q-01–Q-07, Q-10 and Q-11 retain their previously recorded physical-identity
+and custody evidence, supplemented by the above public-path checks. Q-08 and
+Q-09 (grouped clarification and resumption) and Q-12 (complete CBL packet and
+rendered report metadata) remain open for PCA-04/06; PCA-03 qualification is
+closed within the focused provider-free scope. No live inference or C2
+activation. DRIFT_CHECK: PASS.
