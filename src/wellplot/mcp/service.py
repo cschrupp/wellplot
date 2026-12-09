@@ -29,7 +29,7 @@ import stat
 import tempfile
 from collections.abc import Callable, Mapping
 from copy import deepcopy
-from dataclasses import asdict, dataclass
+from dataclasses import dataclass
 from difflib import SequenceMatcher
 from importlib.resources import as_file, files
 from pathlib import Path
@@ -101,6 +101,7 @@ from ..file_revision import file_revision_token
 from ..io import load_dlis, load_las
 from ..logfile import (
     LogFileSpec,
+    admit_physical_channel,
     build_documents_for_logfile,
     load_datasets_for_logfile,
     load_logfile,
@@ -109,6 +110,7 @@ from ..logfile import (
     resolve_exact_logfile_binding,
     resolve_section_data_sources_for_logfile,
 )
+from ..logfile import PhysicalChannelSelectionError as PhysicalChannelSelectionError
 from ..logfile_schema import get_logfile_json_schema
 from ..model import ArrayChannel, RasterChannel, ScalarChannel, WellDataset
 from ..model.authoring import (
@@ -1351,6 +1353,7 @@ def _persist_rebased_logfile_mapping(
     from_base_dir: Path,
     output_path: Path,
     root: Path,
+    trusted_clone: bool = False,
 ) -> LogFileSpec:
     rebased_mapping = _rebase_report_paths(
         deepcopy(mapping),
@@ -1361,6 +1364,7 @@ def _persist_rebased_logfile_mapping(
         rebased_mapping,
         logfile_path=output_path,
         root=root,
+        _trusted_clone=trusted_clone,
     )
 
 
@@ -1519,8 +1523,13 @@ def _persist_validated_logfile_mapping(
     expected_file_sha256: str | None = None,
     expected_dependency_revisions: tuple[tuple[str, str], ...] = (),
     staged_observer: Callable[[LogFileSpec, str], None] | None = None,
+    _trusted_clone: bool = False,
 ) -> LogFileSpec:
     """Persist one logfile through the canonical authoring projection."""
+    initial_bytes = logfile_path.read_bytes() if logfile_path.exists() else None
+    initial_digest = (
+        hashlib.sha256(initial_bytes).hexdigest() if initial_bytes is not None else None
+    )
     canonical_mapping = deepcopy(mapping)
     _normalize_between_instance_fill_references(canonical_mapping)
     canonical = AuthoringService.from_mapping(canonical_mapping)
@@ -1534,6 +1543,70 @@ def _persist_validated_logfile_mapping(
     canonical_mapping = authoring_document_to_logfile_mapping(canonical.document)
     _normalize_between_instance_fill_references(canonical_mapping)
     spec = logfile_from_mapping(canonical_mapping)
+    previous = load_logfile(logfile_path, allowed_root=root) if logfile_path.exists() else None
+    if _trusted_clone and previous is None:
+        previous = spec
+    if initial_digest is not None:
+        _require_expected_file_revision(logfile_path, initial_digest)
+    elif previous is not None and not _trusted_clone:
+        raise AuthoringSnapshotConflictError("The logfile appeared during admission.")
+    previous_document = (
+        AuthoringService.from_mapping(report_to_dict(previous)).document if previous else None
+    )
+    candidate_document = canonical.document
+    old_bindings = {}
+    if previous_document is not None:
+        for old_section in previous_document.sections:
+            for old_track in old_section.tracks:
+                for old_binding in getattr(old_track, "bindings", ()):
+                    old_bindings[(old_section.id, old_track.id, old_binding.binding_id)] = (
+                        old_section.data_source,
+                        old_binding,
+                    )
+    source_sections = _section_map_from_spec(spec)
+    previous_routes = (
+        resolve_section_data_sources_for_logfile(
+            previous, base_dir=logfile_path.parent, allowed_root=root
+        )
+        if previous is not None
+        and (
+            previous.data_source_path
+            or any(section.get("data") for section in _section_map_from_spec(previous).values())
+        )
+        else {}
+    )
+    candidate_routes = None
+    source_revisions = {}
+    for section in candidate_document.sections:
+        section_data = source_sections.get(section.id, {}).get("data")
+        has_source = bool(section_data or spec.data_source_path or section.data_source)
+        for track in section.tracks:
+            for binding in getattr(track, "bindings", ()):
+                if not has_source:
+                    continue
+                if candidate_routes is None:
+                    candidate_routes = resolve_section_data_sources_for_logfile(
+                        spec, base_dir=logfile_path.parent, allowed_root=root
+                    )
+                old = old_bindings.get((section.id, track.id, binding.binding_id))
+                preserved = (
+                    old is not None
+                    and old[0] == section.data_source
+                    and previous_routes.get(section.id) == candidate_routes.get(section.id)
+                    and old[1].channel == binding.channel
+                    and old[1].physical_ref == binding.physical_ref
+                )
+                if binding.physical_ref is None and not preserved:
+                    raise TemplateValidationError(
+                        "New or replaced source-backed bindings require a physical reference."
+                    )
+                if binding.physical_ref is not None:
+                    path = Path(binding.physical_ref.source_id).resolve(strict=True)
+                    if not path.is_relative_to(root.resolve()):
+                        raise TemplateValidationError(
+                            "Physical binding source is outside the allowed root."
+                        )
+                    source_revisions[str(path)] = file_revision_token(path)
     _validate_logfile_spec(
         spec,
         validation_level=validation_level,
@@ -1578,7 +1651,12 @@ def _persist_validated_logfile_mapping(
 
         if expected_file_sha256 is not None:
             _require_expected_file_revision(logfile_path, expected_file_sha256)
+        if initial_digest is not None:
+            _require_expected_file_revision(logfile_path, initial_digest)
+        elif logfile_path.exists():
+            raise AuthoringSnapshotConflictError("The logfile appeared during admission.")
         _require_expected_dependency_revisions(expected_dependency_revisions)
+        _require_expected_dependency_revisions(tuple(source_revisions.items()))
         os.replace(staged_path, logfile_path)
         staged_path = None
         published = True
@@ -1753,16 +1831,6 @@ def _resolve_section_channel_name(
     )
 
 
-class PhysicalChannelSelectionError(TemplateValidationError):
-    """A failed physical selection with inspected, source-bound alternatives."""
-
-    def __init__(self, state: str, candidates: list[dict[str, object]]) -> None:
-        """Retain the resolution state and candidate addresses."""
-        self.state = state
-        self.candidates = candidates
-        super().__init__(f"Physical channel selection failed: {state}.")
-
-
 def _admit_new_physical_binding(
     spec: LogFileSpec,
     mapping: dict[str, object],
@@ -1773,51 +1841,17 @@ def _admit_new_physical_binding(
     channel: str,
     physical_ref: dict[str, object] | None,
 ) -> tuple[str, dict[str, object]]:
-    from ..agent.code_mode.enrichment import SourceContext, _channel_candidate
-    from ..agent.code_mode.source_loader import LogfileSourceLoader
-    from ..authoring_context import resolve_physical_channel
-    from ..model.channels import PhysicalChannelRef
-    from ..semantic_catalog import sha256_file
-
     sources = resolve_section_data_sources_for_logfile(
         spec, base_dir=logfile_path.parent, allowed_root=root
     )
     path, source_format = sources[section_id]
-    digest = sha256_file(str(path))
-    inspected = LogfileSourceLoader(runtime_root=root).load(path, source_format)
-    source = SourceContext(
-        candidate_id="source",
-        canonical_path=str(path),
-        source_format=source_format,
-        source_content_sha256=digest,
-        dlis_frames=inspected.dlis_frames,
-    )
-    candidates = tuple(
-        _channel_candidate(item, source=source, inspection_snapshot_id=digest)
-        for item in inspected.channels
-    )
-    ref = (
-        TypeAdapter(PhysicalChannelRef).validate_python(physical_ref)
-        if physical_ref is not None
-        else None
-    )
-    result = resolve_physical_channel(
-        channel, candidates, inventory_complete=True, require_representation=True, exact_ref=ref
-    )
-    if result.resolved_ref is None:
-        raise PhysicalChannelSelectionError(
-            result.state.value, [asdict(item) for item in result.candidate_refs]
-        )
-    if sha256_file(str(path)) != digest:
-        raise PhysicalChannelSelectionError("STALE", [])
+    result = admit_physical_channel(path, source_format, channel, physical_ref, runtime_root=root)
     if mapping.get("version") != 2:
         mapping["version"] = 2
         for binding in _logfile_mapping_bindings(mapping):
             if isinstance(binding, dict) and "physical_ref" not in binding:
                 binding["legacy_mnemonic"] = True
-    return result.candidates[0].original_mnemonic or result.candidates[0].mnemonic, asdict(
-        result.resolved_ref
-    )
+    return result
 
 
 def _find_curve_binding_index(
@@ -4893,6 +4927,7 @@ def create_logfile_draft(
                 from_base_dir=example_base_dir,
                 output_path=resolved_output_path,
                 root=server_root,
+                trusted_clone=True,
             )
         return LogfileDraftCreateResult(
             output_path=str(resolved_output_path),
@@ -4916,6 +4951,7 @@ def create_logfile_draft(
         from_base_dir=resolved_source_logfile.parent,
         output_path=resolved_output_path,
         root=server_root,
+        trusted_clone=True,
     )
     return LogfileDraftCreateResult(
         output_path=str(resolved_output_path),

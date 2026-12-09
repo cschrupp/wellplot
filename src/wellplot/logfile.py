@@ -1735,6 +1735,64 @@ def _binding_target_section(
     return candidate_sections[0]
 
 
+class PhysicalChannelSelectionError(TemplateValidationError):
+    """A physical selection failed, with inspected alternatives."""
+
+    def __init__(self, state: str, candidates: list[dict[str, object]]) -> None:
+        """Retain the resolution state and candidate addresses."""
+        self.state = state
+        self.candidates = candidates
+        super().__init__(f"Physical channel selection failed: {state}.")
+
+
+def admit_physical_channel(
+    path: Path,
+    source_format: str,
+    channel: str,
+    physical_ref: dict[str, object] | None,
+    *,
+    runtime_root: Path,
+) -> tuple[str, dict[str, object]]:
+    """Inspect and resolve one source channel without modifying a document."""
+    from dataclasses import asdict
+
+    from .agent.code_mode.enrichment import SourceContext, _channel_candidate
+    from .agent.code_mode.source_loader import LogfileSourceLoader
+    from .authoring_context import resolve_physical_channel
+    from .semantic_catalog import sha256_file
+
+    digest = sha256_file(str(path))
+    inspected = LogfileSourceLoader(runtime_root=runtime_root).load(path, source_format)
+    source = SourceContext(
+        candidate_id="source",
+        canonical_path=str(path),
+        source_format=source_format,
+        source_content_sha256=digest,
+        dlis_frames=inspected.dlis_frames,
+    )
+    candidates = tuple(
+        _channel_candidate(item, source=source, inspection_snapshot_id=digest)
+        for item in inspected.channels
+    )
+    ref = (
+        TypeAdapter(PhysicalChannelRef).validate_python(physical_ref)
+        if physical_ref is not None
+        else None
+    )
+    result = resolve_physical_channel(
+        channel, candidates, inventory_complete=True, require_representation=True, exact_ref=ref
+    )
+    if result.resolved_ref is None:
+        raise PhysicalChannelSelectionError(
+            result.state.value, [asdict(item) for item in result.candidate_refs]
+        )
+    if sha256_file(str(path)) != digest:
+        raise PhysicalChannelSelectionError("STALE", [])
+    return result.candidates[0].original_mnemonic or result.candidates[0].mnemonic, asdict(
+        result.resolved_ref
+    )
+
+
 def resolve_exact_logfile_binding(dataset: WellDataset, binding: Mapping[str, Any]) -> BaseChannel:
     """Read a pinned binding without consulting the legacy mnemonic index."""
     ref = TypeAdapter(PhysicalChannelRef).validate_python(binding["physical_ref"])

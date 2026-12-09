@@ -241,8 +241,9 @@ class LogBuilder:
     a :class:`ProgrammaticLogSpec`.
     """
 
-    def __init__(self, *, name: str) -> None:
+    def __init__(self, *, name: str, source_root: str | Path | None = None) -> None:
         """Initialize a new builder with default render and document settings."""
+        self._source_root = Path(source_root).expanduser().resolve() if source_root else None
         self._mapping: dict[str, object] = {
             "version": 1,
             "name": name,
@@ -469,8 +470,7 @@ class LogBuilder:
                 sections[section_id].setdefault(
                     "data", {"source_path": str(source_path), "source_format": source_format}
                 )
-        spec = logfile_from_mapping(mapping)
-        from ..mcp.service import _admit_new_physical_binding
+        from ..logfile import admit_physical_channel
 
         for binding, declaration in zip(bindings, declarations, strict=True):
             section_id = str(binding["section"])
@@ -487,18 +487,33 @@ class LogBuilder:
                         "A source-backed section requires an inspected source-backed dataset."
                     )
                 continue
-            resolved, ref = _admit_new_physical_binding(
-                spec,
-                mapping,
-                logfile_path=Path.cwd() / "programmatic.log.yaml",
-                root=Path.cwd(),
-                section_id=section_id,
-                channel=str(binding["channel"]),
-                physical_ref=declaration.get("physical_ref"),
+            path = Path(str(source_path)).expanduser().resolve(strict=True)
+            root = self._source_root or path.parent
+            if not path.is_relative_to(root):
+                raise TemplateValidationError(
+                    "Dataset source is outside the authorized source root."
+                )
+            declared = Path(str(sections[section_id]["data"]["source_path"])).expanduser()
+            declared = (declared if declared.is_absolute() else root / declared).resolve()
+            if declared != path:
+                raise TemplateValidationError(
+                    "Declared section source differs from the attached dataset."
+                )
+            resolved, ref = admit_physical_channel(
+                path,
+                source_format,
+                str(binding["channel"]),
+                declaration.get("physical_ref"),
+                runtime_root=root,
             )
             binding["channel"] = resolved
             binding["physical_ref"] = ref
             binding.pop("legacy_mnemonic", None)
+        if any("physical_ref" in binding for binding in bindings):
+            mapping["version"] = 2
+            for binding in bindings:
+                if "physical_ref" not in binding:
+                    binding["legacy_mnemonic"] = True
         return mapping
 
     @property
