@@ -106,6 +106,8 @@ class StableMutationResult(_StableResult):
     after: dict[str, Any]
     already_exists: bool = False
     id_map: dict[str, str] = Field(default_factory=dict)
+    code: str | None = None
+    candidates: list[dict[str, Any]] = Field(default_factory=list)
 
 
 class StableHeaderMutationResult(StableMutationResult):

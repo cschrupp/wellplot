@@ -419,6 +419,11 @@ def _mutation(
             "ok": False,
             "changed": False,
             "target": dict(target),
+            "changed_fields": [],
+            "before": {},
+            "after": {},
+            "warnings": [],
+            "next_steps": [],
             "code": "physical_channel_" + error.state.lower(),
             "candidates": error.candidates,
         }
