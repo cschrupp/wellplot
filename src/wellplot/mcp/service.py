@@ -29,7 +29,7 @@ import stat
 import tempfile
 from collections.abc import Callable, Mapping
 from copy import deepcopy
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from difflib import SequenceMatcher
 from importlib.resources import as_file, files
 from pathlib import Path
@@ -1750,6 +1750,73 @@ def _resolve_section_channel_name(
     raise TemplateValidationError(
         f"Channel {channel!r} was not found in section {section_id!r}. "
         f"Available channels: {sorted(dataset.channels)}."
+    )
+
+
+class PhysicalChannelSelectionError(TemplateValidationError):
+    """A failed physical selection with inspected, source-bound alternatives."""
+
+    def __init__(self, state: str, candidates: list[dict[str, object]]) -> None:
+        """Retain the resolution state and candidate addresses."""
+        self.state = state
+        self.candidates = candidates
+        super().__init__(f"Physical channel selection failed: {state}.")
+
+
+def _admit_new_physical_binding(
+    spec: LogFileSpec,
+    mapping: dict[str, object],
+    *,
+    logfile_path: Path,
+    root: Path,
+    section_id: str,
+    channel: str,
+    physical_ref: dict[str, object] | None,
+) -> tuple[str, dict[str, object]]:
+    from ..agent.code_mode.enrichment import SourceContext, _channel_candidate
+    from ..agent.code_mode.source_loader import LogfileSourceLoader
+    from ..authoring_context import resolve_physical_channel
+    from ..model.channels import PhysicalChannelRef
+    from ..semantic_catalog import sha256_file
+
+    sources = resolve_section_data_sources_for_logfile(
+        spec, base_dir=logfile_path.parent, allowed_root=root
+    )
+    path, source_format = sources[section_id]
+    digest = sha256_file(str(path))
+    inspected = LogfileSourceLoader(runtime_root=root).load(path, source_format)
+    source = SourceContext(
+        candidate_id="source",
+        canonical_path=str(path),
+        source_format=source_format,
+        source_content_sha256=digest,
+        dlis_frames=inspected.dlis_frames,
+    )
+    candidates = tuple(
+        _channel_candidate(item, source=source, inspection_snapshot_id=digest)
+        for item in inspected.channels
+    )
+    ref = (
+        TypeAdapter(PhysicalChannelRef).validate_python(physical_ref)
+        if physical_ref is not None
+        else None
+    )
+    result = resolve_physical_channel(
+        channel, candidates, inventory_complete=True, require_representation=True, exact_ref=ref
+    )
+    if result.resolved_ref is None:
+        raise PhysicalChannelSelectionError(
+            result.state.value, [asdict(item) for item in result.candidate_refs]
+        )
+    if sha256_file(str(path)) != digest:
+        raise PhysicalChannelSelectionError("STALE", [])
+    if mapping.get("version") != 2:
+        mapping["version"] = 2
+        for binding in _logfile_mapping_bindings(mapping):
+            if isinstance(binding, dict) and "physical_ref" not in binding:
+                binding["legacy_mnemonic"] = True
+    return result.candidates[0].original_mnemonic or result.candidates[0].mnemonic, asdict(
+        result.resolved_ref
     )
 
 
@@ -7320,6 +7387,7 @@ def bind_curve(
     section_id: str,
     track_id: str,
     channel: str,
+    physical_ref: dict[str, object] | None = None,
     binding_id: str | None = None,
     label: str | None = None,
     style: dict[str, object] | None = None,
@@ -7335,12 +7403,14 @@ def bind_curve(
         allowed_root=server_root,
     )
     _ensure_known_track_ids(current_spec, section_id, [track_id])
-    resolved_channel = _resolve_section_channel_name(
+    resolved_channel, selected_ref = _admit_new_physical_binding(
         current_spec,
+        mapping,
         logfile_path=resolved_logfile,
         root=server_root,
         section_id=section_id,
         channel=channel,
+        physical_ref=physical_ref,
     )
     bindings = _logfile_mapping_bindings(mapping)
     existing_matches = [
@@ -7369,6 +7439,7 @@ def bind_curve(
         "track_id": track_id,
         "channel": resolved_channel,
         "kind": "curve",
+        "physical_ref": selected_ref,
     }
     if normalized_binding_id is not None:
         binding["id"] = normalized_binding_id
@@ -7769,6 +7840,7 @@ def bind_raster(
     section_id: str,
     track_id: str,
     channel: str,
+    physical_ref: dict[str, object] | None = None,
     label: str | None = None,
     style: dict[str, object] | None = None,
     profile: str | None = None,
@@ -7792,12 +7864,14 @@ def bind_raster(
         allowed_root=server_root,
     )
     _ensure_known_track_ids(current_spec, section_id, [track_id])
-    resolved_channel = _resolve_section_channel_name(
+    resolved_channel, selected_ref = _admit_new_physical_binding(
         current_spec,
+        mapping,
         logfile_path=resolved_logfile,
         root=server_root,
         section_id=section_id,
         channel=channel,
+        physical_ref=physical_ref,
     )
     bindings = _logfile_mapping_bindings(mapping)
     try:
@@ -7821,6 +7895,7 @@ def bind_raster(
         "track_id": track_id,
         "channel": resolved_channel,
         "kind": "raster",
+        "physical_ref": selected_ref,
     }
     advanced_raster_fields = (
         waveform_normalization,
@@ -7859,6 +7934,7 @@ def bind_raster(
             typed_binding = RasterBindingSpec(
                 binding_id=generated_id,
                 channel=resolved_channel,
+                physical_ref=selected_ref,
                 label=label,
                 style=AuthoringStyle.model_validate(canonical_style or {}),
                 profile=profile or "generic",

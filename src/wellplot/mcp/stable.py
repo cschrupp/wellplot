@@ -412,7 +412,16 @@ def _mutation(
     mutate: Callable[[], object],
 ) -> dict[str, object]:
     before = _snapshot(logfile_path, target, root)
-    mutation_result = mutate()
+    try:
+        mutation_result = mutate()
+    except service.PhysicalChannelSelectionError as error:
+        return {
+            "ok": False,
+            "changed": False,
+            "target": dict(target),
+            "code": "physical_channel_" + error.state.lower(),
+            "candidates": error.candidates,
+        }
     after = _snapshot(logfile_path, target, root)
     changed, changed_fields, before_change, after_change = _mutation_evidence(before, after)
     response = {
@@ -1577,6 +1586,7 @@ def dispatch_stable_tool(
                         section_id=section_id,
                         track_id=track_id,
                         channel=str(_required(args, "channel")),
+                        physical_ref=args.get("physical_ref"),
                         binding_id=binding_id,
                         label=args.get("label"),
                         style=args.get("style"),
@@ -1594,6 +1604,7 @@ def dispatch_stable_tool(
                     section_id=section_id,
                     track_id=track_id,
                     channel=str(_required(args, "channel")),
+                    physical_ref=args.get("physical_ref"),
                     label=args.get("label"),
                     style=args.get("style"),
                     profile=args.get("profile"),

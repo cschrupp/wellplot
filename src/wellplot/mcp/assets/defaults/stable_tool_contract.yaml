@@ -197,6 +197,7 @@ tools:
       track_id: string
       binding_id: string
       channel: string
+      physical_ref: object
       label: string
       style: object
       scale: object
@@ -222,6 +223,7 @@ tools:
       track_id: string
       binding_id: string
       channel: string
+      physical_ref: object
       label: string
       style: object
       profile: string

@@ -30,13 +30,90 @@ from wellplot.errors import DatasetValidationError, TemplateValidationError
 from wellplot.io.dlis import load_dlis
 from wellplot.io.las import load_las
 from wellplot.logfile import build_documents_for_logfile, logfile_from_mapping
-from wellplot.mcp.service import persist_authoring_document
+from wellplot.mcp.service import (
+    PhysicalChannelSelectionError,
+    bind_curve,
+    persist_authoring_document,
+)
 from wellplot.model import WellDataset
 from wellplot.model.authoring import AuthoringDocumentSpec
 from wellplot.model.channels import DLISChannelAddress, LASChannelAddress, PhysicalChannelRef
 from wellplot.model.intent import AuthoringDocumentIntent
 from wellplot.renderers.matplotlib import MatplotlibRenderer
 from wellplot.renderers.plotly import PlotlyRenderer
+
+
+def test_mcp_create_requires_exact_physical_selection(tmp_path: Path) -> None:
+    """Public binding creation preserves the selected LAS column and fails closed."""
+    source = tmp_path / "source.las"
+    source.write_text(
+        "~Version\nVERS. 2.0 :\nWRAP. NO :\n"
+        "~Well\nSTRT.FT 1000 :\nSTOP.FT 1001 :\nSTEP.FT 1 :\nNULL. -999.25 :\n"
+        "~Curve\nDEPT.FT :\nGR.GAPI :\nGR.GAPI :\nCALI.IN :\n"
+        "~Ascii\n1000 20 50 8\n1001 30 60 9\n"
+    )
+    document = AuthoringDocumentSpec.model_validate(
+        {
+            "name": "test",
+            "sections": [
+                {
+                    "id": "main",
+                    "title": "Main",
+                    "data_source": {"source_path": str(source), "source_format": "las"},
+                    "tracks": [{"id": "track", "kind": "normal", "title": "Main", "width_mm": 30}],
+                }
+            ],
+        }
+    )
+    saved = tmp_path / "draft.yaml"
+    persist_authoring_document(document, logfile_path=saved, root=tmp_path)
+    bind_curve(str(saved), section_id="main", track_id="track", channel="CALI", root=tmp_path)
+    bindings = load_authoring_document(saved).sections[0].tracks[0].bindings
+    assert bindings[0].physical_ref.address == LASChannelAddress(3)
+    before = saved.read_bytes()
+    with pytest.raises(PhysicalChannelSelectionError) as ambiguous:
+        bind_curve(str(saved), section_id="main", track_id="track", channel="GR", root=tmp_path)
+    assert ambiguous.value.state == "AMBIGUOUS"
+    assert len(ambiguous.value.candidates) == 2
+    assert saved.read_bytes() == before
+    digest = sha256(source.read_bytes()).hexdigest()
+    for column in (1, 2):
+        ref = asdict(PhysicalChannelRef(str(source), LASChannelAddress(column), digest))
+        bind_curve(
+            str(saved),
+            section_id="main",
+            track_id="track",
+            channel="GR",
+            binding_id=f"gr-{column}",
+            physical_ref=ref,
+            root=tmp_path,
+        )
+    bindings = load_authoring_document(saved).sections[0].tracks[0].bindings
+    assert [item.physical_ref.address.curve_index for item in bindings] == [3, 1, 2]
+    before = saved.read_bytes()
+    ref = asdict(PhysicalChannelRef(str(source), LASChannelAddress(1), digest))
+    with pytest.raises(PhysicalChannelSelectionError):
+        bind_curve(
+            str(saved),
+            section_id="main",
+            track_id="track",
+            channel="CALI",
+            binding_id="wrong",
+            physical_ref=ref,
+            root=tmp_path,
+        )
+    source.write_text(source.read_text().replace("1001 30 60 9", "1001 30 61 9"))
+    with pytest.raises(PhysicalChannelSelectionError):
+        bind_curve(
+            str(saved),
+            section_id="main",
+            track_id="track",
+            channel="GR",
+            binding_id="stale",
+            physical_ref=ref,
+            root=tmp_path,
+        )
+    assert saved.read_bytes() == before
 
 
 def test_exact_dlis_keeps_identical_fingerprints_in_distinct_logical_files(tmp_path: Path) -> None:
