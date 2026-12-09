@@ -5940,7 +5940,13 @@ def _canonical_raster_binding_ref(
     section_id: str,
     track_id: str,
     channel: str,
+    binding_id: str | None = None,
 ) -> str:
+    """Resolve a raster binding to its canonical identity; an explicit id beats the mnemonic."""
+    if binding_id:
+        for ref in authoring.list("raster_binding", section_id=section_id, track_id=track_id):
+            if ref.object_id == binding_id:
+                return ref.object_id
     matches = []
     for ref in authoring.list("raster_binding", section_id=section_id, track_id=track_id):
         binding = authoring.get(
@@ -6095,6 +6101,7 @@ def _apply_canonical_raster_binding_update(
         section_id=section_id,
         track_id=track_id,
         channel=channel,
+        binding_id=str(binding.get("id", "")).strip() or None,
     )
     authoring.update(
         UpdateRasterBindingRequest(
