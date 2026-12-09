@@ -8015,6 +8015,8 @@ def update_curve_binding(
     track_id: str,
     channel: str,
     binding_id: str | None = None,
+    replacement_channel: str | None = None,
+    physical_ref: dict[str, object] | None = None,
     patch: dict[str, object],
     root: str | Path | None = None,
 ) -> UpdatedCurveBindingResult:
@@ -8056,6 +8058,16 @@ def update_curve_binding(
     binding = bindings[binding_index]
     if not isinstance(binding, dict):
         raise RuntimeError("Expected a mapping curve binding entry.")
+    if replacement_channel is not None or physical_ref is not None:
+        replacement_channel, replacement_ref = _admit_new_physical_binding(
+            current_spec,
+            mapping,
+            logfile_path=resolved_logfile,
+            root=server_root,
+            section_id=section_id,
+            channel=replacement_channel or channel,
+            physical_ref=physical_ref,
+        )
     if not _apply_canonical_curve_binding_update(
         mapping,
         spec=current_spec,
@@ -8072,6 +8084,12 @@ def update_curve_binding(
             fallback_patch["style"] = _legacy_style_payload(fallback_patch["style"])
         bindings[binding_index] = _merge_optional_patch(binding, fallback_patch)
 
+    if replacement_channel is not None:
+        replacement = bindings[binding_index]
+        replacement["channel"] = replacement_channel
+        replacement["physical_ref"] = replacement_ref
+        replacement.pop("legacy_mnemonic", None)
+
     saved_spec = _persist_validated_logfile_mapping(
         mapping,
         logfile_path=resolved_logfile,
@@ -8083,7 +8101,7 @@ def update_curve_binding(
         spec=saved_spec,
         section_id=section_id,
         track_id=track_id,
-        channel=channel,
+        channel=replacement_channel or channel,
         binding_id=binding_id,
     )
     saved_binding = saved_bindings[saved_binding_index]
@@ -8105,6 +8123,8 @@ def update_raster_binding(
     track_id: str,
     channel: str,
     binding_id: str | None = None,
+    replacement_channel: str | None = None,
+    physical_ref: dict[str, object] | None = None,
     patch: dict[str, object],
     root: str | Path | None = None,
 ) -> UpdatedRasterBindingResult:
@@ -8135,6 +8155,16 @@ def update_raster_binding(
     binding = bindings[binding_index]
     if not isinstance(binding, dict):
         raise RuntimeError("Expected a mapping raster binding entry.")
+    if replacement_channel is not None or physical_ref is not None:
+        replacement_channel, replacement_ref = _admit_new_physical_binding(
+            current_spec,
+            mapping,
+            logfile_path=resolved_logfile,
+            root=server_root,
+            section_id=section_id,
+            channel=replacement_channel or channel,
+            physical_ref=physical_ref,
+        )
     if not _apply_canonical_raster_binding_update(
         mapping,
         section_id=section_id,
@@ -8144,6 +8174,12 @@ def update_raster_binding(
         patch=patch,
     ):
         bindings[binding_index] = _merge_optional_patch(binding, patch)
+
+    if replacement_channel is not None:
+        replacement = bindings[binding_index]
+        replacement["channel"] = replacement_channel
+        replacement["physical_ref"] = replacement_ref
+        replacement.pop("legacy_mnemonic", None)
 
     saved_spec = _persist_validated_logfile_mapping(
         mapping,
@@ -8156,7 +8192,7 @@ def update_raster_binding(
         spec=saved_spec,
         section_id=section_id,
         track_id=track_id,
-        channel=channel,
+        channel=replacement_channel or channel,
         binding_id=binding_id,
     )
     saved_binding = saved_bindings[saved_binding_index]

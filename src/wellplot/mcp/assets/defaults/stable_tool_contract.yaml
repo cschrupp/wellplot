@@ -198,6 +198,7 @@ tools:
       binding_id: string
       channel: string
       physical_ref: object
+      replacement_channel: string
       label: string
       style: object
       scale: object
@@ -224,6 +225,7 @@ tools:
       binding_id: string
       channel: string
       physical_ref: object
+      replacement_channel: string
       label: string
       style: object
       profile: string

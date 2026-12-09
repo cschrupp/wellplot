@@ -3,6 +3,7 @@
 from dataclasses import asdict, replace
 from hashlib import sha256
 from pathlib import Path
+from shutil import copyfile
 
 import numpy as np
 import pytest
@@ -34,7 +35,10 @@ from wellplot.mcp.service import (
     PhysicalChannelSelectionError,
     _find_raster_binding_index,
     bind_curve,
+    bind_raster,
     persist_authoring_document,
+    update_curve_binding,
+    update_raster_binding,
 )
 from wellplot.model import WellDataset
 from wellplot.model.authoring import AuthoringDocumentSpec
@@ -70,6 +74,83 @@ def test_raster_lookup_requires_identity_for_duplicate_mnemonics(
         )
         == 1
     )
+
+
+def test_mcp_raster_replacement_preserves_presentation(tmp_path: Path) -> None:
+    """Replacement preserves the raster presentation and binding identity."""
+    source = (
+        Path(__file__).resolve().parents[1]
+        / "workspace/tutorials/agent_cbl_log_example_from_prompt/CBL_Repeat.dlis"
+    )
+    if not source.is_file():
+        pytest.skip("qualified local source unavailable")
+    local_source = tmp_path / "repeat.dlis"
+    copyfile(source, local_source)
+    source = local_source
+    document = AuthoringDocumentSpec.model_validate(
+        {
+            "name": "test",
+            "sections": [
+                {
+                    "id": "main",
+                    "title": "Main",
+                    "data_source": {"source_path": str(source), "source_format": "dlis"},
+                    "tracks": [{"id": "track", "kind": "array", "title": "Main", "width_mm": 30}],
+                }
+            ],
+        }
+    )
+    saved = tmp_path / "raster.yaml"
+    persist_authoring_document(document, logfile_path=saved, root=tmp_path)
+    bind_raster(
+        str(saved),
+        section_id="main",
+        track_id="track",
+        channel="VDL",
+        binding_id="raster-1",
+        label="My raster",
+        root=tmp_path,
+    )
+    before = load_authoring_document(saved).sections[0].tracks[0].bindings[0]
+    update_raster_binding(
+        str(saved),
+        section_id="main",
+        track_id="track",
+        channel="VDL",
+        binding_id="raster-1",
+        replacement_channel="WF1",
+        patch={},
+        root=tmp_path,
+    )
+    after = load_authoring_document(saved).sections[0].tracks[0].bindings[0]
+    assert after.binding_id == before.binding_id and after.label == before.label
+    assert after.style == before.style and after.channel == "WF1"
+    assert after.physical_ref != before.physical_ref
+    update_raster_binding(
+        str(saved),
+        section_id="main",
+        track_id="track",
+        channel="WF1",
+        binding_id="raster-1",
+        patch={"label": "Updated"},
+        root=tmp_path,
+    )
+    edited = load_authoring_document(saved).sections[0].tracks[0].bindings[0]
+    assert edited.physical_ref == after.physical_ref
+    unchanged = saved.read_bytes()
+    with pytest.raises(PhysicalChannelSelectionError):
+        update_raster_binding(
+            str(saved),
+            section_id="main",
+            track_id="track",
+            channel="WF1",
+            binding_id="raster-1",
+            replacement_channel="VDL",
+            physical_ref=asdict(after.physical_ref),
+            patch={},
+            root=tmp_path,
+        )
+    assert saved.read_bytes() == unchanged
 
 
 def test_mcp_create_requires_exact_physical_selection(tmp_path: Path) -> None:
@@ -119,6 +200,45 @@ def test_mcp_create_requires_exact_physical_selection(tmp_path: Path) -> None:
         )
     bindings = load_authoring_document(saved).sections[0].tracks[0].bindings
     assert [item.physical_ref.address.curve_index for item in bindings] == [3, 1, 2]
+    replacement = asdict(PhysicalChannelRef(str(source), LASChannelAddress(2), digest))
+    update_curve_binding(
+        str(saved),
+        section_id="main",
+        track_id="track",
+        channel="GR",
+        binding_id="gr-1",
+        physical_ref=replacement,
+        patch={"label": "Selected GR"},
+        root=tmp_path,
+    )
+    bindings = load_authoring_document(saved).sections[0].tracks[0].bindings
+    assert bindings[1].binding_id == "gr-1"
+    assert bindings[1].physical_ref.address == LASChannelAddress(2)
+    assert bindings[1].label == "Selected GR"
+    update_curve_binding(
+        str(saved),
+        section_id="main",
+        track_id="track",
+        channel="GR",
+        binding_id="gr-1",
+        patch={"label": "Presentation only"},
+        root=tmp_path,
+    )
+    bindings = load_authoring_document(saved).sections[0].tracks[0].bindings
+    assert bindings[1].physical_ref.address == LASChannelAddress(2)
+    unchanged = saved.read_bytes()
+    with pytest.raises(PhysicalChannelSelectionError):
+        update_curve_binding(
+            str(saved),
+            section_id="main",
+            track_id="track",
+            channel="GR",
+            binding_id="gr-1",
+            replacement_channel="GR",
+            patch={},
+            root=tmp_path,
+        )
+    assert saved.read_bytes() == unchanged
     before = saved.read_bytes()
     ref = asdict(PhysicalChannelRef(str(source), LASChannelAddress(1), digest))
     with pytest.raises(PhysicalChannelSelectionError):
