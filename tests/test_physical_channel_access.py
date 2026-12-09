@@ -158,6 +158,17 @@ def test_exact_las_columns_share_native_index(tmp_path: Path, version: str) -> N
             assert selected.resolved_ref == refs[index - 1]
         else:
             assert selected.state == PhysicalChannelResolutionState.ABSENT
+    conflicting = resolve_physical_channel(
+        "OTHER",
+        candidates,
+        inventory_complete=True,
+        require_representation=True,
+        explicit=ExplicitPhysicalChannelSelector(
+            mnemonic="GR", physical_identity={"format": "LAS", "curve_index": 1}
+        ),
+    )
+    assert conflicting.state == PhysicalChannelResolutionState.INVALID_SELECTOR
+    assert conflicting.resolved_ref is None
     assert (
         resolve_physical_channel(
             "GR", candidates, inventory_complete=True, logical_file_index=0

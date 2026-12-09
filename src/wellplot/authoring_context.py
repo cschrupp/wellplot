@@ -181,6 +181,7 @@ def resolve_physical_channel(
     strict_samples = require_representation or qualified or exact_ref is not None
     if (
         not requested
+        or (explicit is not None and explicit.mnemonic.strip().casefold() != requested)
         or (exact_ref is not None and (qualified or explicit is not None))
         or (explicit is not None and qualified)
         or (logical_file_index is not None and logical_file_index < 0)
@@ -1526,15 +1527,15 @@ def _resolve_channels(
                 if isinstance(raw_selector, ExplicitPhysicalChannelSelector)
                 else ExplicitPhysicalChannelSelector.model_validate(raw_selector)
             )
-            matches = list(
-                resolve_physical_channel(
-                    str(requested),
-                    candidates,
-                    inventory_complete=inventory_complete,
-                    explicit=selector,
-                ).candidates
+            physical = resolve_physical_channel(
+                str(requested),
+                candidates,
+                inventory_complete=inventory_complete,
+                explicit=selector,
+                require_representation=any(candidate.sample_addresses for candidate in candidates),
             )
-            if len(matches) != 1:
+            matches = list(physical.candidates)
+            if physical.state is not PhysicalChannelResolutionState.UNIQUE or len(matches) != 1:
                 issues.append(
                     AuthoringContextIssue(
                         path=f"{path}.channel",
@@ -1544,6 +1545,7 @@ def _resolve_channels(
                     )
                 )
                 continue
+            resolved_ref = physical.resolved_ref
             matched_alias = None
         else:
             physical = resolve_physical_channel(

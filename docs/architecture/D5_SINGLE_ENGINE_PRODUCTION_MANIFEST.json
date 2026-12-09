@@ -57,7 +57,7 @@
     "src/wellplot/api/render.py": "e79a9a45a3c0a3b17d13d48acf90ec0a6c70c8eab5463ca5f120686d3a307351",
     "src/wellplot/api/serialize.py": "021d087a3d43d6af62a471ea5d57509e142d144b57ccd09861ece56154d87d68",
     "src/wellplot/authoring.py": "50f348104c8cd7822f664ded8c1ec9ae6bf2f64d6ca19050247b9255cf625129",
-    "src/wellplot/authoring_context.py": "4147ae5c1b1bd44961d4409b480cc5bc3d71355bf9b1434eb6128f9648b5c427",
+    "src/wellplot/authoring_context.py": "fc9c58c8d43f17794b72e49e754f24aa903f68840ed40ee9ed4e4956a22544da",
     "src/wellplot/authoring_defaults.py": "6fd3d96fdf1ad6e0635dc07913f5cadd4731b9d45f42b353c0e1fb6b6c95c2ad",
     "src/wellplot/authoring_executor.py": "5b75084bf6a2580dc25f2fa44ff814900aed08360368c19457acf99dedf0764f",
     "src/wellplot/authoring_program/builders.py": "929c76a789b236909fbe01c750d42fd54321aecd95f7f539abf7dc94d28bb510",
