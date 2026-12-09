@@ -32,6 +32,7 @@ from wellplot.io.las import load_las
 from wellplot.logfile import build_documents_for_logfile, logfile_from_mapping
 from wellplot.mcp.service import (
     PhysicalChannelSelectionError,
+    _find_raster_binding_index,
     bind_curve,
     persist_authoring_document,
 )
@@ -41,6 +42,34 @@ from wellplot.model.channels import DLISChannelAddress, LASChannelAddress, Physi
 from wellplot.model.intent import AuthoringDocumentIntent
 from wellplot.renderers.matplotlib import MatplotlibRenderer
 from wellplot.renderers.plotly import PlotlyRenderer
+
+
+def test_raster_lookup_requires_identity_for_duplicate_mnemonics(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Same-name raster presentations cannot silently select the first instance."""
+    from wellplot.mcp import service
+
+    monkeypatch.setattr(service, "_binding_target_section_id", lambda spec, binding: "main")
+    items = [
+        {"id": "first", "kind": "raster", "track_id": "track", "channel": "VDL"},
+        {"id": "second", "kind": "raster", "track_id": "track", "channel": "VDL"},
+    ]
+    with pytest.raises(TemplateValidationError, match="Multiple raster bindings"):
+        _find_raster_binding_index(
+            items, spec=None, section_id="main", track_id="track", channel="VDL"
+        )
+    assert (
+        _find_raster_binding_index(
+            items,
+            spec=None,
+            section_id="main",
+            track_id="track",
+            channel="VDL",
+            binding_id="second",
+        )
+        == 1
+    )
 
 
 def test_mcp_create_requires_exact_physical_selection(tmp_path: Path) -> None:

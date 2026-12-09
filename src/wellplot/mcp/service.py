@@ -1873,7 +1873,9 @@ def _find_raster_binding_index(
     section_id: str,
     track_id: str,
     channel: str,
+    binding_id: str | None = None,
 ) -> int:
+    matches: list[int] = []
     for index, binding in enumerate(bindings):
         if not isinstance(binding, dict):
             continue
@@ -1883,8 +1885,16 @@ def _find_raster_binding_index(
             continue
         if str(binding.get("track_id", "")) != track_id:
             continue
-        if str(binding.get("channel", "")).upper() == channel.upper():
-            return index
+        if str(binding.get("channel", "")).upper() == channel.upper() and (
+            binding_id is None or str(binding.get("id", "")) == binding_id
+        ):
+            matches.append(index)
+    if len(matches) == 1:
+        return matches[0]
+    if len(matches) > 1:
+        raise TemplateValidationError(
+            f"Multiple raster bindings for channel {channel!r}; provide binding_id."
+        )
     raise TemplateValidationError(
         f"Raster binding for channel {channel!r} was not found on track {track_id!r} "
         f"in section {section_id!r}."
@@ -7841,6 +7851,7 @@ def bind_raster(
     track_id: str,
     channel: str,
     physical_ref: dict[str, object] | None = None,
+    binding_id: str | None = None,
     label: str | None = None,
     style: dict[str, object] | None = None,
     profile: str | None = None,
@@ -7874,17 +7885,14 @@ def bind_raster(
         physical_ref=physical_ref,
     )
     bindings = _logfile_mapping_bindings(mapping)
-    try:
-        _ = _find_raster_binding_index(
-            bindings,
-            spec=current_spec,
-            section_id=section_id,
-            track_id=track_id,
-            channel=resolved_channel,
-        )
-    except TemplateValidationError:
-        pass
-    else:
+    if binding_id is None and any(
+        isinstance(existing, dict)
+        and str(existing.get("kind", "")).casefold() == "raster"
+        and _binding_target_section_id(current_spec, existing) == section_id
+        and str(existing.get("track_id", "")) == track_id
+        and existing.get("physical_ref") == selected_ref
+        for existing in bindings
+    ):
         raise TemplateValidationError(
             f"Raster binding for channel {resolved_channel!r} already exists on "
             f"track {track_id!r} in section {section_id!r}."
@@ -7897,6 +7905,8 @@ def bind_raster(
         "kind": "raster",
         "physical_ref": selected_ref,
     }
+    if binding_id is not None:
+        binding["id"] = binding_id
     advanced_raster_fields = (
         waveform_normalization,
         clip_percentiles,
@@ -7925,8 +7935,10 @@ def bind_raster(
             for ref in authoring.list("raster_binding", section_id=section_id, track_id=track_id)
         )
         base_id = f"{section_id}.{track_id}.{resolved_channel}.raster"
-        generated_id = base_id
+        generated_id = binding_id or base_id
         suffix = 2
+        if binding_id is not None and binding_id in existing_ids:
+            raise TemplateValidationError(f"Binding id {binding_id!r} already exists.")
         while generated_id in existing_ids:
             generated_id = f"{base_id}.{suffix}"
             suffix += 1
@@ -8092,6 +8104,7 @@ def update_raster_binding(
     section_id: str,
     track_id: str,
     channel: str,
+    binding_id: str | None = None,
     patch: dict[str, object],
     root: str | Path | None = None,
 ) -> UpdatedRasterBindingResult:
@@ -8117,6 +8130,7 @@ def update_raster_binding(
         section_id=section_id,
         track_id=track_id,
         channel=channel,
+        binding_id=binding_id,
     )
     binding = bindings[binding_index]
     if not isinstance(binding, dict):
@@ -8143,6 +8157,7 @@ def update_raster_binding(
         section_id=section_id,
         track_id=track_id,
         channel=channel,
+        binding_id=binding_id,
     )
     saved_binding = saved_bindings[saved_binding_index]
     if not isinstance(saved_binding, dict):
@@ -8210,6 +8225,7 @@ def remove_raster_binding(
     section_id: str,
     track_id: str,
     channel: str,
+    binding_id: str | None = None,
     root: str | Path | None = None,
 ) -> RemovedRasterBindingResult:
     """Remove one existing raster binding from a draft logfile."""
@@ -8227,6 +8243,7 @@ def remove_raster_binding(
         section_id=section_id,
         track_id=track_id,
         channel=channel,
+        binding_id=binding_id,
     )
     binding = bindings[binding_index]
     if not isinstance(binding, dict):

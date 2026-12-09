@@ -1605,6 +1605,7 @@ def dispatch_stable_tool(
                     track_id=track_id,
                     channel=str(_required(args, "channel")),
                     physical_ref=args.get("physical_ref"),
+                    binding_id=binding_id,
                     label=args.get("label"),
                     style=args.get("style"),
                     profile=args.get("profile"),
@@ -1645,6 +1646,7 @@ def dispatch_stable_tool(
                     section_id=section_id,
                     track_id=track_id,
                     channel=str(_required(args, "channel")),
+                    binding_id=binding_id,
                     root=root,
                 ),
             )
@@ -1715,6 +1717,7 @@ def dispatch_stable_tool(
                 section_id=section_id,
                 track_id=track_id,
                 channel=str(_required(args, "channel")),
+                binding_id=binding_id,
                 patch=patch,
                 root=root,
             ),
