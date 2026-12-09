@@ -52,7 +52,7 @@
     "src/wellplot/agent/session.py": "16ecb9eb5e03d3616507ff4e8e99250a1f5a44d43d5e19d2bd0e2a71091a127b",
     "src/wellplot/agent/tool_contract.py": "c32b9c722502876e51241d74173ccfb6a6442d7c267c83e5e14e984c5a5fedab",
     "src/wellplot/api/__init__.py": "4b7fdbf4309dfd4b5914bc7f117dab014e141f696c4a078bdbea48bb240d99f2",
-    "src/wellplot/api/builder.py": "5aa1171f4d157421f9ee910c1e8eff22d8752b122aa681c7e9585ca1c5491112",
+    "src/wellplot/api/builder.py": "e4c319043b01aa97a2092f6e9919c65e04e3027f10b9603e0a3e340474871d3f",
     "src/wellplot/api/dataset.py": "aee709d66a9adb895593094fbd673c71e7d3dbf4dac4a022cc8d85af60322e3c",
     "src/wellplot/api/render.py": "e79a9a45a3c0a3b17d13d48acf90ec0a6c70c8eab5463ca5f120686d3a307351",
     "src/wellplot/api/serialize.py": "021d087a3d43d6af62a471ea5d57509e142d144b57ccd09861ece56154d87d68",

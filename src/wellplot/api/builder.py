@@ -148,6 +148,7 @@ class SectionBuilder:
         *,
         channel: str,
         track_id: str,
+        physical_ref: Mapping[str, object] | None = None,
         label: str | None = None,
         style: Mapping[str, object] | None = None,
         scale: Mapping[str, object] | None = None,
@@ -169,6 +170,7 @@ class SectionBuilder:
             channel=channel,
             track_id=track_id,
             options={
+                "physical_ref": physical_ref,
                 "label": label,
                 "style": style,
                 "scale": scale,
@@ -187,6 +189,7 @@ class SectionBuilder:
         *,
         channel: str,
         track_id: str,
+        physical_ref: Mapping[str, object] | None = None,
         label: str | None = None,
         style: Mapping[str, object] | None = None,
         profile: str | None = None,
@@ -212,6 +215,7 @@ class SectionBuilder:
             channel=channel,
             track_id=track_id,
             options={
+                "physical_ref": physical_ref,
                 "label": label,
                 "style": style,
                 "profile": profile,
@@ -451,6 +455,50 @@ class LogBuilder:
         """Return the normalized YAML-style mapping for the report."""
         mapping = deepcopy(self._mapping)
         mapping["document"]["bindings"]["channels"] = deepcopy(self._bindings)
+        bindings = mapping["document"]["bindings"]["channels"]
+        declarations = deepcopy(bindings)
+        for binding in bindings:
+            binding.pop("physical_ref", None)
+        sections = {
+            str(section["id"]): section for section in mapping["document"]["layout"]["log_sections"]
+        }
+        for section_id, dataset in self._datasets_by_section.items():
+            source_path = dataset.provenance.get("source_path")
+            source_format = str(dataset.provenance.get("format", "")).casefold()
+            if source_path and source_format in {"las", "dlis"}:
+                sections[section_id].setdefault(
+                    "data", {"source_path": str(source_path), "source_format": source_format}
+                )
+        spec = logfile_from_mapping(mapping)
+        from ..mcp.service import _admit_new_physical_binding
+
+        for binding, declaration in zip(bindings, declarations, strict=True):
+            section_id = str(binding["section"])
+            dataset = self._datasets_by_section[section_id]
+            source_path = dataset.provenance.get("source_path")
+            source_format = str(dataset.provenance.get("format", "")).casefold()
+            if not source_path or source_format not in {"las", "dlis"}:
+                if "physical_ref" in declaration:
+                    raise TemplateValidationError(
+                        "Physical references require a source-backed dataset."
+                    )
+                if "data" in sections[section_id]:
+                    raise TemplateValidationError(
+                        "A source-backed section requires an inspected source-backed dataset."
+                    )
+                continue
+            resolved, ref = _admit_new_physical_binding(
+                spec,
+                mapping,
+                logfile_path=Path.cwd() / "programmatic.log.yaml",
+                root=Path.cwd(),
+                section_id=section_id,
+                channel=str(binding["channel"]),
+                physical_ref=declaration.get("physical_ref"),
+            )
+            binding["channel"] = resolved
+            binding["physical_ref"] = ref
+            binding.pop("legacy_mnemonic", None)
         return mapping
 
     @property
