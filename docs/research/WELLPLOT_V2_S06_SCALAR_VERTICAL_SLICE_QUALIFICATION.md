@@ -1434,3 +1434,15 @@ tests passed; 96 semantic catalog tests passed; two targeted scalar notebook
 regressions passed, including the four-turn ordinal sequence. Scoped Ruff,
 compilation, production attestation and single-engine reachability passed.
 No live inference, C2 activation or dependency change. DRIFT_CHECK: PASS.
+
+### PCA registered MCP lifecycle acceptance
+
+SOL independently accepted the bounded registered MCP curve and raster
+qualification at `a91988449b71ab727223ae9dc318370ffb88af5c`. The two
+stdio tests use a duplicate-column LAS fixture and a synthetic DLIS source
+with two same-mnemonic raster representations. They exercise ambiguity,
+exact selection, replacement, presentation preservation, identity-targeted
+mutation, stale and conflicting selection rejection, and native-array reload.
+This acceptance does not establish notebook, CLI, Python builder, or direct
+authoring-service parity. PCA-03 remains open pending that qualification.
+No C2 activation or live inference. DRIFT_CHECK: PASS.
