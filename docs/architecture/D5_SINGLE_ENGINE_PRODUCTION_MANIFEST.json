@@ -91,7 +91,7 @@
     "src/wellplot/mcp/header_archetypes.py": "a16dab5f21124248df40343932137aaa6c94498cf6ea26750ba18c57a31e540e",
     "src/wellplot/mcp/packet_blueprints.py": "d27b92409a58e81df6791d574cb358679d32633848ef2b2dda287fbf4ebdab7f",
     "src/wellplot/mcp/server.py": "d6cb859ede0fa7478616126f275efe0c0cb65d0edcd4a4cd18b697e92561869f",
-    "src/wellplot/mcp/service.py": "16a731a99a0df6c2fa9e37cda1f4dc01ad27f485674a2ea816ac6bcedfa126f2",
+    "src/wellplot/mcp/service.py": "1dce8c828e5dc1190221127c3ee90f5efb760120d89bef64868ff05a234cfe59",
     "src/wellplot/mcp/stable.py": "f4ce30eaef2d21203a6bca323fb7ed2f02358653e6d83d56063b98e16061ef3a",
     "src/wellplot/mcp/stdio.py": "46fb2099f03db0ad36dbbee8f3bd7876d8e609a988feccbd0f9ca8934fdbba0c",
     "src/wellplot/mcp/telemetry.py": "27ee7176f6183a9c9d4900b9e38e2df8af1cb86aa8ffa1e09a1f27f6c7ae2431",
