@@ -1017,11 +1017,10 @@ class MatplotlibRenderer(Renderer):
         return Affine2D().rotate_deg(-90).translate(0.0, 1.0) + ax.transAxes
 
     def _resolve_report_value(self, value: ReportValueSpec, dataset: WellDataset) -> str:
-        if value.source_key is not None:
-            fallback = value.value if value.value is not None else value.default
-            return str(dataset.header_value(value.source_key, fallback))
         if value.value is not None:
             return str(value.value)
+        if value.source_key is not None:
+            return str(dataset.header_value(value.source_key, value.default))
         return str(value.default)
 
     def _report_summary_fields(

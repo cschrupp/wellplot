@@ -104,7 +104,7 @@
     "src/wellplot/pipeline.py": "8768f805dde6b460bdc3370960f7bf74bdf88d52d694af469966a28c6e931542",
     "src/wellplot/renderers/__init__.py": "b84a56d671e5aadd6de8d9ab7bc4e8f0d691cf3da352f766a915e23725611fde",
     "src/wellplot/renderers/base.py": "7e2abad68a1aa27d030c7927257a3e2dae4e68ad3336af4fe241f4b3d089c89e",
-    "src/wellplot/renderers/matplotlib.py": "63f939152a7b8d2a0aa32873b9003962d524d292ccc36b975743bd4dc6e19243",
+    "src/wellplot/renderers/matplotlib.py": "f9fe84bb4ac0d2c37c5b959c0d2a1973da65b899b1be8d6e407d10f593128c32",
     "src/wellplot/renderers/plotly.py": "21db5f9cd9ab492bb01883943165491a76c9aedc800d89faefef8cf1e1561080",
     "src/wellplot/semantic_catalog.py": "b315ee4e4c51425715be4bcb5ee89d79b72931fa89127396a0bbfcf7573eb5b9",
     "src/wellplot/templates.py": "75beb216f9ad9f8be6f27dd8299dad0d168eef857c3a43fc98c24ea8b4ea3610",
