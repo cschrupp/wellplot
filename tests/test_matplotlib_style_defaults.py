@@ -2375,6 +2375,12 @@ class MatplotlibStyleDefaultsTests(unittest.TestCase):
                             {"key": "company", "label": "Company", "value": "University of Utah"},
                             {"key": "well", "label": "Well", "source_key": "WELL"},
                             {"key": "field", "label": "Field", "value": "None"},
+                            {"key": "section", "label": "Section", "value": "NWSW 32"},
+                            {"key": "township", "label": "Township", "value": "26"},
+                            {"key": "range", "label": "Range", "value": "9"},
+                            {"key": "footage", "label": "Footage", "value": "972' FSL & 523' FWL"},
+                            {"key": "latitude", "label": "Latitude", "value": "38.501242"},
+                            {"key": "longitude", "label": "Longitude", "value": "-112.882661"},
                             {"key": "scale", "label": "Scale", "value": "m 1:200"},
                             {
                                 "key": "logging_date",
@@ -2503,6 +2509,19 @@ class MatplotlibStyleDefaultsTests(unittest.TestCase):
                     label,
                 )
             self.assertNotIn("Source date must not print", heading_texts)
+            for location in ("NWSW 32, Township 26, Range 9", "972' FSL & 523' FWL"):
+                for label in (
+                    "Logging Date:",
+                    "Top Log Interval:",
+                    "Bottom Log Interval:",
+                    "Fluid Type:",
+                ):
+                    self.assertFalse(
+                        printed[location]
+                        .get_window_extent()
+                        .overlaps(printed[label].get_window_extent()),
+                        (location, label),
+                    )
             self.assertTrue(any("Variable Density Log" in value for value in tail_texts))
             self.assertTrue(any("Forge 78B-32" in value for value in tail_texts))
             self.assertTrue(any("m 1:200" in value for value in tail_texts))

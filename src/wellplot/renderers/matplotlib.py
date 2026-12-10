@@ -1539,16 +1539,38 @@ class MatplotlibRenderer(Renderer):
             **text_kwargs,
         )
         coord_lines = [line for line in (lat_line, long_line, third_line) if line]
+        if logging_rows and ", " in third_line:
+            coord_lines[-1:] = third_line.rsplit(", ", 1)
         if not coord_lines:
             coord_lines = ["", "", ""]
-        for index, line in enumerate(coord_lines[:3]):
+        start, step = (0.35, 0.17) if len(coord_lines) > 3 else (0.38, 0.22)
+        for index, line in enumerate(coord_lines):
+            text_x = coords_box[0] + 0.012
+            text_y = coords_box[1] + coords_box[3] - (start + index * step) * coords_box[3]
+            font_size = self._fit_report_text_fontsize(
+                ax,
+                text=line,
+                text_x=text_x,
+                text_y=text_y,
+                transform=transform,
+                base_fontsize=float(report_style["field_value_fontsize"]),
+                available_width_ratio=coords_box[2] - 0.024,
+                available_height_ratio=step * coords_box[3],
+                fontweight="normal",
+                fontstyle="normal",
+                horizontal_alignment="left",
+                vertical_alignment="top",
+                rotation=text_rotation,
+                auto_adjust=bool(logging_rows),
+                min_fontsize=6.0,
+            )
             ax.text(
-                coords_box[0] + 0.012,
-                coords_box[1] + coords_box[3] - 0.38 * coords_box[3] - index * 0.22 * coords_box[3],
+                text_x,
+                text_y,
                 line,
                 ha="left",
                 va="top",
-                fontsize=float(report_style["field_value_fontsize"]),
+                fontsize=font_size,
                 color="#111111",
                 **text_kwargs,
             )
