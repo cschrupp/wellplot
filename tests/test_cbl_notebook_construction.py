@@ -75,7 +75,9 @@ def test_cbl_verifier_uses_exact_report_slot_owner() -> None:
     assert _values_for_header_key(header, "logged_depth") == ["wrong"]
 
 
-@pytest.mark.parametrize("case", ["full_unaddressable", "addressable_subset", "invalid_repeat"])
+@pytest.mark.parametrize(
+    "case", ["full_unaddressable", "full_confirmed", "addressable_subset", "invalid_repeat"]
+)
 def test_cbl_notebook_construction(case: str, monkeypatch: pytest.MonkeyPatch) -> None:
     """Exercise full-request denial, addressable construction and atomic rejection."""
     from wellplot.mcp import service
@@ -102,7 +104,7 @@ def test_cbl_notebook_construction(case: str, monkeypatch: pytest.MonkeyPatch) -
     captured = json.loads(
         (REPO_ROOT / "tests/fixtures/d5_5j_qwen_smoke_003_report_sections.json").read_text()
     )
-    if case != "full_unaddressable":
+    if case not in {"full_unaddressable", "full_confirmed"}:
         request = "\n".join(line for line in request.splitlines() if not line.startswith("TENS"))
         for section in captured["sections"]:
             for track in section["section"]["tracks"]:
@@ -247,7 +249,7 @@ def test_cbl_notebook_construction(case: str, monkeypatch: pytest.MonkeyPatch) -
                         curves = [
                             item
                             for item in _EXPECTED_CURVES[track_name]
-                            if case == "full_unaddressable" or item[0] != "TENS"
+                            if case in {"full_unaddressable", "full_confirmed"} or item[0] != "TENS"
                         ]
                         for binding, spec in zip(track["bindings"], curves, strict=True):
                             _, label, minimum, maximum, reverse, color, style, width = spec
@@ -339,19 +341,37 @@ def test_cbl_notebook_construction(case: str, monkeypatch: pytest.MonkeyPatch) -
         assert not [
             (entry.semantic_field, entry.status) for entry in declared if entry.status != "resolved"
         ]
+        runtime_root = root if case == "full_unaddressable" else REPO_ROOT
         notebook = DirectNotebookSession(
             session=AgentSession(
-                compiler=create_canonical_compile_facade(backend=Backend(), server_root=REPO_ROOT)
+                compiler=create_canonical_compile_facade(
+                    backend=Backend(), server_root=runtime_root
+                )
             ),
             provider="test",
             model="test",
             credential_source=None,
-            server_root=REPO_ROOT,
+            server_root=runtime_root,
         )
         result = asyncio.run(
             notebook.run(goal=request, output_logfile=output, source_logfile_path=scaffold)
         )
-        if case != "addressable_subset":
+        if case == "full_confirmed":
+            assert not result.report_facts["changed"]
+            (clarification,) = result.needs_clarification
+            assert {slot["section"] for slot in clarification["slots"]} == {
+                "main_pass",
+                "repeat_pass",
+            }
+            assert not published_paths
+            result = asyncio.run(
+                notebook.continue_clarification(
+                    logfile_path=output,
+                    selections="Use 60B for both passes.",
+                )
+            )
+            assert published_paths == [output], result.report_facts
+        elif case != "addressable_subset":
             assert not result.report_facts["success"]
             assert not result.report_facts["changed"]
             assert "ReportSemanticResponse" in calls, result.report_facts["compilation"]
@@ -405,9 +425,24 @@ def test_cbl_notebook_construction(case: str, monkeypatch: pytest.MonkeyPatch) -
                     asyncio.run(
                         notebook.continue_clarification(logfile_path=output, selections=["invalid"])
                     )
-                resumed = asyncio.run(
-                    notebook.continue_clarification(logfile_path=output, selections=selections)
-                )
+                for answer in ("Use 60B.", "Use absent for both passes.", "Use 10B or 60B."):
+                    with pytest.raises(ValueError):
+                        asyncio.run(
+                            notebook.continue_clarification(logfile_path=output, selections=answer)
+                        )
+                    assert output.read_bytes() == seed_copy.read_bytes()
+
+                async def submit_twice() -> list:
+                    return await asyncio.gather(
+                        notebook.continue_clarification(
+                            logfile_path=output, selections="Use 60B for both passes."
+                        ),
+                        notebook.continue_clarification(logfile_path=output, selections=selections),
+                        return_exceptions=True,
+                    )
+
+                resumed, duplicate = asyncio.run(submit_twice())
+                assert isinstance(duplicate, ValueError) and "No pending" in str(duplicate)
                 assert resumed.report_facts["success"], resumed.report_facts["compilation"]
                 assert resumed.goal == request
                 assert resumed.report_facts["changed"]
@@ -437,7 +472,48 @@ def test_cbl_notebook_construction(case: str, monkeypatch: pytest.MonkeyPatch) -
                     )
                 assert output.read_bytes() == published
 
-                for rejection in ("cancelled", "document revision is stale", "source changed"):
+                multi = root / "multi-round.yaml"
+                prompt = asyncio.run(
+                    notebook.run(
+                        goal=request,
+                        output_logfile=multi,
+                        source_logfile_path=scaffold,
+                    )
+                )
+                main, repeat = prompt.needs_clarification[0]["slots"]
+                initial = multi.read_bytes()
+                next_prompt = asyncio.run(
+                    notebook.continue_clarification(
+                        logfile_path=multi,
+                        selections=[main["candidates"][1]["handle"]],
+                    )
+                )
+                assert multi.read_bytes() == initial
+                assert next_prompt.needs_clarification, next_prompt.report_facts["compilation"]
+                (remaining,) = next_prompt.needs_clarification[0]["slots"]
+                assert remaining["section"] == repeat["section"]
+                completed = asyncio.run(
+                    notebook.continue_clarification(
+                        logfile_path=multi,
+                        selections="Use 60B.",
+                    )
+                )
+                assert completed.report_facts["success"]
+                for section in load_authoring_document(multi).sections:
+                    (tension,) = [
+                        binding
+                        for track in section.tracks
+                        for binding in track.bindings
+                        if binding.channel == "TENS"
+                    ]
+                    assert "-I.60B-" in tension.physical_ref.address.frame_fingerprint
+
+                for rejection in (
+                    "cancelled",
+                    "expired",
+                    "document revision is stale",
+                    "source changed",
+                ):
                     another = root / f"{rejection}.yaml"
                     prompt = asyncio.run(
                         notebook.run(
@@ -452,6 +528,12 @@ def test_cbl_notebook_construction(case: str, monkeypatch: pytest.MonkeyPatch) -
                     ]
                     if rejection == "cancelled":
                         notebook.cancel_clarification(logfile_path=another)
+                    elif rejection == "expired":
+                        from dataclasses import replace
+
+                        notebook._pending[another] = replace(
+                            notebook._pending[another], expires_at=0
+                        )
                     elif rejection.startswith("document"):
                         another.write_bytes(another.read_bytes() + b"# concurrent edit\n")
                     else:
@@ -467,7 +549,7 @@ def test_cbl_notebook_construction(case: str, monkeypatch: pytest.MonkeyPatch) -
                             )
                         )
                     assert another.read_bytes() == retained
-                assert published_paths == [output]
+                assert published_paths == [output, multi]
             assert (after.header, after.remarks, after.sections) == (
                 before.header,
                 before.remarks,
@@ -502,7 +584,7 @@ def test_cbl_notebook_construction(case: str, monkeypatch: pytest.MonkeyPatch) -
             (destination / "verification.json").write_text(
                 json.dumps(evidence, indent=2, sort_keys=True) + "\n"
             )
-        assert {row["id"] for row in evidence["requirements"] if row["status"] != "PASS"} == {
-            "CBL-05",
-            "CBL-08",
-        }, evidence["requirements"]
+        expected_failures = set() if case == "full_confirmed" else {"CBL-05", "CBL-08"}
+        assert {
+            row["id"] for row in evidence["requirements"] if row["status"] != "PASS"
+        } == expected_failures, evidence["requirements"]

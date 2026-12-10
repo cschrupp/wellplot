@@ -32,6 +32,8 @@ from .section_semantics import (
     SemanticSampleAxis,
     SemanticScale,
     TrackSemanticDraft,
+    physical_slot,
+    physical_targets,
     selected_physical_ref,
     validate_section_semantics,
 )
@@ -279,6 +281,18 @@ def _compile_binding(
     )
     if ref is not None:
         common["physical_ref"] = ref
+        targets = physical_targets.get()
+        if targets is not None:
+            slot = physical_slot(
+                section_context,
+                track_semantic_id,
+                binding.semantic_id,
+                binding.channel,
+                source_path,
+            )
+            target = (section_id, track_id, binding_id)
+            if targets.setdefault(slot, target) != target:
+                raise ValueError("Confirmed physical selection has conflicting binding targets.")
     if binding.label is not None:
         common["label"] = binding.label
     if isinstance(binding, CurveBindingSemanticDraft) and binding.style is not None:

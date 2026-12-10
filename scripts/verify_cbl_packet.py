@@ -546,7 +546,12 @@ def _inspect_physical_bindings(
     payload: Mapping[str, Any], path: Path, runtime_root: Path
 ) -> tuple[dict[str, Any], list[str]]:
     """Re-resolve saved physical bindings against the exact qualified DLIS bytes."""
+    from pydantic import TypeAdapter
+
+    from wellplot.agent.code_mode.enrichment import SourceContext, _channel_candidate
     from wellplot.agent.code_mode.source_loader import LogfileSourceLoader
+    from wellplot.authoring_context import resolve_physical_channel
+    from wellplot.model.channels import DLISChannelAddress, PhysicalChannelRef
 
     evidence: dict[str, Any] = {}
     errors: list[str] = []
@@ -573,6 +578,17 @@ def _inspect_physical_bindings(
             continue
         bindings: dict[str, Any] = {}
         evidence[section_id] = {"source_sha256": digest, "bindings": bindings}
+        context = SourceContext(
+            candidate_id=section_id,
+            canonical_path=str(location.resolve()),
+            source_format="dlis",
+            source_content_sha256=digest,
+            dlis_frames=inventory.dlis_frames,
+        )
+        candidates = tuple(
+            _channel_candidate(item, source=context, inspection_snapshot_id=digest)
+            for item in inventory.channels
+        )
         for track in section.get("tracks", []):
             for binding in track.get("bindings", []):
                 matches = [
@@ -580,6 +596,34 @@ def _inspect_physical_bindings(
                 ]
                 binding_id = binding["binding_id"]
                 kind = "array" if binding["kind"] == "raster" else "scalar"
+                if binding.get("physical_ref") is not None:
+                    ref = TypeAdapter(PhysicalChannelRef).validate_python(binding["physical_ref"])
+                    resolution = resolve_physical_channel(
+                        binding["channel"], candidates, inventory_complete=True, exact_ref=ref
+                    )
+                    if (
+                        resolution.resolved_ref != ref
+                        or resolution.candidates[0].kind != kind
+                        or binding_id in bindings
+                        or (
+                            binding["channel"] == "TENS"
+                            and (
+                                not isinstance(ref.address, DLISChannelAddress)
+                                or not ref.address.frame_fingerprint.startswith("T.FRAME-I.60B-")
+                            )
+                        )
+                    ):
+                        errors.append(
+                            f"{section_id}/{binding_id}: incorrect exact physical binding"
+                        )
+                        continue
+                    bindings[binding_id] = {
+                        "track_id": track["id"],
+                        "channel": binding["channel"],
+                        "identity": resolution.candidates[0].physical_identity,
+                        "physical_ref": binding["physical_ref"],
+                    }
+                    continue
                 if (
                     len(matches) != 1
                     or matches[0].addressability != "ADDRESSABLE"

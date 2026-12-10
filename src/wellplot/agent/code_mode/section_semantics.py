@@ -217,20 +217,32 @@ physical_selections: ContextVar[dict[PhysicalSlot, PhysicalChannelRef] | None] =
 )
 
 
+physical_targets: ContextVar[dict[PhysicalSlot, tuple[str, str, str]] | None] = ContextVar(
+    "physical_targets", default=None
+)
+
+
+def physical_slot(
+    context: ResolvedSectionContext, track: str, binding: str, channel: str, source_path: str | None
+) -> PhysicalSlot:
+    """Identify one inspected worker binding slot."""
+    return (
+        context.snapshot_id,
+        context.task_index,
+        context.section_id,
+        source_path,
+        track,
+        binding,
+        channel.casefold(),
+    )
+
+
 def selected_physical_ref(
     context: ResolvedSectionContext, track: str, binding: str, channel: str, source_path: str | None
 ) -> PhysicalChannelRef | None:
     """Read the host-confirmed choice for this exact inspected binding slot."""
     return (physical_selections.get() or {}).get(
-        (
-            context.snapshot_id,
-            context.task_index,
-            context.section_id,
-            source_path,
-            track,
-            binding,
-            channel.casefold(),
-        )
+        physical_slot(context, track, binding, channel, source_path)
     )
 
 
@@ -351,14 +363,12 @@ def validate_section_semantics(
                     custody = physical_choices.get()
                     if custody is not None:
                         handle = token_hex(32)
-                        slot = (
-                            section_context.snapshot_id,
-                            section_context.task_index,
-                            section_context.section_id,
-                            source.canonical_path,
+                        slot = physical_slot(
+                            section_context,
                             track.semantic_id,
                             binding.semantic_id,
-                            binding.channel.casefold(),
+                            binding.channel,
+                            source.canonical_path,
                         )
                         custody[handle] = (slot, ref)
                     choice = {"handle": handle, "unit": candidate.unit}

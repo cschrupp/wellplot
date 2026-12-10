@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
+import time
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import asdict, dataclass, field, replace
 from enum import Enum
@@ -18,7 +20,7 @@ from ..file_revision import file_revision_token
 from ..logfile import LogFileSpec, load_logfile_text, resolve_section_data_sources_for_logfile
 from ..mcp import service as mcp_service
 from ..model.authoring import AuthoringDocumentSpec
-from ..model.channels import PhysicalChannelRef
+from ..model.channels import DLISChannelAddress, PhysicalChannelRef
 from ._private_apply import _apply_private_authoring
 from .code_mode.enrichment import validate_enriched_snapshot
 from .code_mode.obligations import (
@@ -29,7 +31,12 @@ from .code_mode.obligations import (
     is_bounded_sparse_revision,
     verify_standalone_baseline_split,
 )
-from .code_mode.section_semantics import PhysicalSlot, physical_choices, physical_selections
+from .code_mode.section_semantics import (
+    PhysicalSlot,
+    physical_choices,
+    physical_selections,
+    physical_targets,
+)
 from .code_mode.worker_contracts import _baseline_fill_target
 from .composition import create_canonical_compile_facade, create_provider_backend
 from .providers.base import ProviderRequestError, StructuredGenerationRequest
@@ -770,6 +777,8 @@ class _PendingPhysicalTurn:
     result: AgentSessionResult
     choices: dict[str, tuple[PhysicalSlot, PhysicalChannelRef]]
     response_agent: bool
+    expires_at: float
+    confirmed: dict[PhysicalSlot, PhysicalChannelRef]
 
 
 @dataclass(frozen=True, slots=True)
@@ -790,20 +799,52 @@ class DirectNotebookSession:
         self._pending.pop(self._resolve(logfile_path, field_name="logfile_path"), None)
 
     async def continue_clarification(
-        self, *, logfile_path: str | Path, selections: Sequence[str]
+        self, *, logfile_path: str | Path, selections: Sequence[str] | str
     ) -> AuthoringResult:
-        """Confirm exactly one issued handle per slot and recompile the original request."""
+        """Confirm issued choices and recompile the original request without reseeding."""
         path = self._resolve(logfile_path, field_name="logfile_path")
         pending = self._pending.get(path)
         if pending is None:
             raise ValueError("No pending physical clarification.")
+        if time.monotonic() >= pending.expires_at:
+            del self._pending[path]
+            raise ValueError("The physical clarification expired.")
+        if isinstance(selections, str):
+            match = re.fullmatch(
+                r"use\s+([\w-]+)(?:\s+for\s+(both passes|all bindings))?\.?",
+                selections.strip(),
+                re.IGNORECASE,
+            )
+            slots = {slot for slot, _ in pending.choices.values()}
+            if (
+                not match
+                or (not match[2] and len(slots) != 1)
+                or (
+                    match[2]
+                    and match[2].casefold() == "both passes"
+                    and len({slot[2:4] for slot in slots}) != 2
+                )
+            ):
+                raise ValueError("Ambiguous clarification answer; select one candidate per slot.")
+            frame = match[1].casefold()
+            handles: dict[PhysicalSlot, list[str]] = {slot: [] for slot in slots}
+            for handle, (slot, ref) in pending.choices.items():
+                if isinstance(ref.address, DLISChannelAddress):
+                    label = ref.address.frame_fingerprint.removeprefix("T.FRAME-I.").rsplit(
+                        "-O.", 1
+                    )[0]
+                    if label.casefold() == frame:
+                        handles[slot].append(handle)
+            if any(len(matches) != 1 for matches in handles.values()):
+                raise ValueError("The named frame must identify exactly one candidate per slot.")
+            selections = [matches[0] for matches in handles.values()]
         if any(handle not in pending.choices for handle in selections):
             raise ValueError("Unknown physical selection handle.")
         selected = dict(pending.choices[handle] for handle in selections)
-        if len(selections) != len(selected) or selected.keys() != {
-            slot for slot, _ in pending.choices.values()
-        }:
-            raise ValueError("Select exactly one representation per binding slot.")
+        if not selected or len(selections) != len(selected):
+            raise ValueError("Select at most one representation per binding slot.")
+        if pending.confirmed.keys() & selected.keys():
+            raise ValueError("A confirmed binding slot cannot be changed in this request.")
         del self._pending[path]
         return await self._compile_and_project(
             request=pending.request,
@@ -813,7 +854,7 @@ class DirectNotebookSession:
             source_logfile_path=None,
             max_rounds=0,
             response_agent=pending.response_agent,
-            continuation=(pending, selected),
+            continuation=(pending, pending.confirmed | selected),
         )
 
     def _resolve(self, path: str | Path, *, field_name: str) -> Path:
@@ -912,6 +953,8 @@ class DirectNotebookSession:
         choices: dict[str, tuple[PhysicalSlot, PhysicalChannelRef]] = {}
         choice_token = physical_choices.set(choices)
         selection_token = physical_selections.set(selected)
+        targets: dict[PhysicalSlot, tuple[str, str, str]] = {}
+        target_token = physical_targets.set(targets)
         try:
             result = (
                 await self.session.build(
@@ -927,23 +970,27 @@ class DirectNotebookSession:
                 )
             )
         finally:
+            physical_targets.reset(target_token)
             physical_selections.reset(selection_token)
             physical_choices.reset(choice_token)
-        if continuation is not None and result.success:
+        if continuation is not None:
             old_result = continuation[0].result
             if result.obligations != old_result.obligations:
                 raise ValueError("Recompilation changed the original request obligations.")
-            assert result.intent is not None and selected is not None
-            refs = [
-                binding.physical_ref
-                for section in result.intent.sections or ()
-                for track in section.tracks or ()
-                for binding in track.bindings or ()
-                if binding.physical_ref is not None
-            ]
-            for ref in set(selected.values()):
-                if refs.count(ref) < list(selected.values()).count(ref):
-                    raise ValueError("Recompilation did not retain all confirmed selections.")
+            if result.success:
+                assert result.intent is not None and selected is not None
+                refs = {
+                    (section.section_id, track.track_id, binding.binding_id): binding.physical_ref
+                    for section in result.intent.sections or ()
+                    for track in section.tracks or ()
+                    for binding in track.bindings or ()
+                }
+                if (
+                    targets.keys() != selected.keys()
+                    or len(set(targets.values())) != len(targets)
+                    or any(refs.get(targets[slot]) != ref for slot, ref in selected.items())
+                ):
+                    raise ValueError("Recompilation did not retain confirmed binding targets.")
         publication: dict[str, object] = {
             "expected_content_sha256": None,
             "expected_canonical_sha256": None,
@@ -1001,6 +1048,8 @@ class DirectNotebookSession:
                 result,
                 {handle: choices[handle] for handle in issued},
                 response_agent,
+                continuation[0].expires_at if continuation else time.monotonic() + 900,
+                selected or {},
             )
         if not response_agent:
             return projected
