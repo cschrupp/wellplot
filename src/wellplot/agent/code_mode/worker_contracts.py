@@ -460,7 +460,7 @@ def _channel_kind(
                 mnemonic,
             )
         ]
-        if len(matches) == 1:
+        if len(set(matches)) == 1:
             return matches[0]
         semantic_matches = _semantic_source_channel_kinds(
             mnemonic,

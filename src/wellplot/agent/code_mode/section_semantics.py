@@ -4,16 +4,19 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from enum import StrEnum
+from hashlib import sha256
+from pathlib import Path
 from typing import Annotated, Literal, TypeAlias
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from ...authoring_context import (
-    AuthoringChannelCandidate,
-    source_bound_request_mnemonic,
+    PhysicalChannelResolutionState,
+    resolve_physical_channel,
 )
+from ...model.channels import DLISChannelAddress
 from ...model.intent import AuthoringStyleIntent
-from .enrichment import ResolvedSectionContext
+from .enrichment import ResolvedSectionContext, _channel_candidate
 
 
 class _SemanticModel(BaseModel):
@@ -203,6 +206,15 @@ class SectionSemanticErrorCode(StrEnum):
     DUPLICATE_BINDING_ID = "duplicate_binding_semantic_id"
 
 
+class PhysicalClarification(ValueError):
+    """An inspected selection is required before lowering can proceed."""
+
+    def __init__(self, slots: list[dict[str, object]]) -> None:
+        """Retain safe choice metadata for the host projection."""
+        self.slots = slots
+        super().__init__("Select the physical channel representations.")
+
+
 class SectionSemanticValidationError(ValueError):
     """Deterministic failure while validating a draft against host context."""
 
@@ -253,6 +265,13 @@ def validate_section_semantics(
     source = matching_sources[0]
 
     normalized_tracks = []
+    slots = []
+    candidates = tuple(
+        _channel_candidate(
+            channel, source=source, inspection_snapshot_id=section_context.snapshot_id
+        )
+        for channel in source.channels
+    )
     for track in validated.tracks:
         binding_ids = [binding.semantic_id for binding in track.bindings]
         if len(binding_ids) != len(set(binding_ids)):
@@ -262,28 +281,62 @@ def validate_section_semantics(
             )
         normalized_bindings = []
         for binding in track.bindings:
-            exact_channels = [
-                channel
-                for channel in source.channels
-                if channel.mnemonic.casefold() == binding.channel.casefold()
-            ]
-            matching_channels = exact_channels
-            if not matching_channels:
-                matching_channels = [
-                    channel
-                    for channel in source.channels
-                    if source_bound_request_mnemonic(
-                        AuthoringChannelCandidate(
-                            mnemonic=channel.mnemonic,
-                            source_token=channel.source_token,
-                            kind=channel.kind,
-                            unit=channel.unit,
-                            physical_identity=channel.physical_identity,
-                            addressability=channel.addressability,
+            expected_kind = "scalar" if binding.kind == "curve" else "array"
+            physical = resolve_physical_channel(
+                binding.channel,
+                tuple(c for c in candidates if c.kind == expected_kind),
+                inventory_complete=True,
+                require_representation=True,
+            )
+            if physical.state is PhysicalChannelResolutionState.AMBIGUOUS:
+                choices = []
+                for ref in physical.candidate_refs:
+                    candidate = next(c for c in candidates if ref.address in c.sample_addresses)
+                    address = ref.address
+                    handle = sha256(
+                        repr(
+                            (
+                                section_context.snapshot_id,
+                                section_context.task_index,
+                                track.semantic_id,
+                                binding.semantic_id,
+                                ref,
+                            )
+                        ).encode()
+                    ).hexdigest()
+                    choice = {"handle": handle, "unit": candidate.unit}
+                    if isinstance(address, DLISChannelAddress):
+                        frame = next(
+                            frame
+                            for frame in source.dlis_frames
+                            if frame.logical_file_index == address.logical_file_index
+                            and frame.fingerprint == address.frame_fingerprint
                         )
-                    )
-                    == binding.channel.casefold()
-                ]
+                        choice.update(
+                            logical_file=address.logical_file_index,
+                            frame=address.frame_fingerprint,
+                            channel_object=address.channel_fingerprint,
+                            index_type=frame.index_type,
+                            direction=frame.direction,
+                        )
+                    else:
+                        choice["curve_index"] = address.curve_index
+                    choices.append(choice)
+                slots.append(
+                    {
+                        "section": section_context.section_id
+                        or f"section-{section_context.task_index + 1}",
+                        "source": Path(source.canonical_path or source.handle).name,
+                        "track": track.semantic_id,
+                        "binding": binding.semantic_id,
+                        "channel": binding.channel,
+                        "candidates": choices,
+                    }
+                )
+                continue
+            matching_channels = resolve_physical_channel(
+                binding.channel, candidates, inventory_complete=True
+            ).candidates
             if not matching_channels:
                 raise SectionSemanticValidationError(
                     SectionSemanticErrorCode.CHANNEL_MISSING,
@@ -318,6 +371,8 @@ def validate_section_semantics(
                 else binding
             )
         normalized_tracks.append(track.model_copy(update={"bindings": tuple(normalized_bindings)}))
+    if slots:
+        raise PhysicalClarification(slots)
     return validated.model_copy(update={"tracks": tuple(normalized_tracks)})
 
 

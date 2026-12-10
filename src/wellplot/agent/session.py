@@ -110,6 +110,7 @@ class AgentDiagnostic(_SessionModel):
     stage: str = Field(min_length=1)
     code: str = Field(min_length=1)
     message: str = Field(min_length=1)
+    physical_choices: tuple[dict[str, object], ...] = ()
     severity: AgentDiagnosticSeverity = AgentDiagnosticSeverity.ERROR
     failure_owner: (
         Literal[
@@ -443,6 +444,7 @@ def _project_diagnostic(diagnostic: _DiagnosticLike) -> AgentDiagnostic:
     severity = getattr(diagnostic.severity, "value", diagnostic.severity)
     return AgentDiagnostic(
         stage=diagnostic.stage,
+        physical_choices=getattr(diagnostic, "physical_choices", ()),
         code=diagnostic.code,
         message=diagnostic.message,
         severity=severity,

@@ -76,6 +76,7 @@ class CompileDiagnostic(_CompileModel):
     stage: str = Field(min_length=1)
     code: str = Field(min_length=1)
     message: str = Field(min_length=1)
+    physical_choices: tuple[dict[str, object], ...] = ()
     severity: CompileDiagnosticSeverity = CompileDiagnosticSeverity.ERROR
     failure_owner: (
         Literal[
@@ -411,6 +412,7 @@ def _semantic_diagnostic(
     return CompileDiagnostic(
         stage=diagnostic.stage,
         code=diagnostic.code or "program.unknown",
+        physical_choices=diagnostic.physical_choices,
         message=diagnostic.message,
         severity=CompileDiagnosticSeverity(diagnostic.severity.value),
         failure_owner=_semantic_failure_owner(diagnostic.stage, stage_evidence),

@@ -78,7 +78,7 @@ def test_cbl_verifier_uses_exact_report_slot_owner() -> None:
 @pytest.mark.parametrize("case", ["full_unaddressable", "addressable_subset", "invalid_repeat"])
 def test_cbl_notebook_construction(case: str) -> None:
     """Exercise full-request denial, addressable construction and atomic rejection."""
-    for name in ("CBL_Main.dlis", "CBL_Repeat.dlis"):
+    for name in () if case == "full_unaddressable" else ("CBL_Main.dlis", "CBL_Repeat.dlis"):
         if not (
             REPO_ROOT / "workspace/tutorials/agent_cbl_log_example_from_prompt" / name
         ).is_file():
@@ -232,7 +232,9 @@ def test_cbl_notebook_construction(case: str) -> None:
                         )
                     else:
                         curves = [
-                            item for item in _EXPECTED_CURVES[track_name] if item[0] != "TENS"
+                            item
+                            for item in _EXPECTED_CURVES[track_name]
+                            if case == "full_unaddressable" or item[0] != "TENS"
                         ]
                         for binding, spec in zip(track["bindings"], curves, strict=True):
                             _, label, minimum, maximum, reverse, color, style, width = spec
@@ -265,6 +267,47 @@ def test_cbl_notebook_construction(case: str) -> None:
         scaffold, output = root / "scaffold.log.yaml", root / "packet.log.yaml"
         d4.D4CampaignAdapter(REPO_ROOT, root, None, None)._write_cbl_scaffold(scaffold)
         seed = yaml.safe_load(scaffold.read_text())
+        if case == "full_unaddressable":
+            from dlis_synthetic import build
+
+            depth = [1000.0, 1001.0]
+            for index, (section, name) in enumerate(
+                zip(seed["document"]["layout"]["log_sections"], ("Main", "Repeat"), strict=True)
+            ):
+                source = root / f"CBL_{name}.dlis"
+                source.write_bytes(
+                    build(
+                        [
+                            (
+                                "10B",
+                                0,
+                                [
+                                    ("DEPTH", 0, 1, depth),
+                                    ("TENS", 0, 1, depth),
+                                    *[
+                                        (mnemonic, 0, 1, depth)
+                                        for mnemonic in (
+                                            "ECGR_STGC",
+                                            "TT",
+                                            "MTEM",
+                                            "STIT",
+                                            "TDSP",
+                                            "VSEC",
+                                            "CBL",
+                                        )
+                                    ],
+                                    ("VDL", 0, 2, [[1.0, 2.0], [3.0, 4.0]]),
+                                ],
+                            ),
+                            (
+                                "60B",
+                                1,
+                                [("DEPTH", 1, 1, depth), ("TENS", 1, 1, [10.0, 20.0 + index])],
+                            ),
+                        ]
+                    )
+                )
+                section["data"]["source_path"] = source.name
         heading = seed["document"]["layout"]["heading"]
         heading["general_fields"] = [
             field for field in heading["general_fields"] if field["key"] != "log_measured_from"
@@ -299,18 +342,27 @@ def test_cbl_notebook_construction(case: str) -> None:
             assert not result.report_facts["success"]
             assert not result.report_facts["changed"]
             assert "ReportSemanticResponse" in calls, result.report_facts["compilation"]
-            expected_count = 0 if case == "full_unaddressable" else 2
+            expected_count = 2
             assert calls.count("ReconstructSectionAction") == expected_count, calls
             assert result.report_facts["compilation"]["metrics"]["successful_workers"] == (
                 1 if case == "full_unaddressable" else 2
             )
             codes = {item["code"] for item in result.report_facts["compilation"]["diagnostics"]}
             assert (
-                "section_work_channel_missing"
+                "physical_channel_clarification"
                 if case == "full_unaddressable"
                 else "worker_contract_source_mismatch"
             ) in codes
             if case == "full_unaddressable":
+                assert result.submitted_intent is None
+                (clarification,) = result.needs_clarification
+                slots = clarification["slots"]
+                assert {slot["source"] for slot in slots} == {"CBL_Main.dlis", "CBL_Repeat.dlis"}
+                assert (
+                    len({choice["handle"] for slot in slots for choice in slot["candidates"]}) == 4
+                )
+                assert str(root) not in json.dumps(clarification)
+                print(json.dumps(clarification))
                 loader = LogfileSourceLoader(runtime_root=REPO_ROOT)
                 for section in seed["document"]["layout"]["log_sections"]:
                     source = scaffold.parent / section["data"]["source_path"]
@@ -320,13 +372,14 @@ def test_cbl_notebook_construction(case: str) -> None:
                         if channel.mnemonic == "TENS"
                     ]
                     assert len(candidates) == 2
-                    assert {item.addressability for item in candidates} == {"UNADDRESSABLE"}
                     assert {item.physical_identity["copy_number"] for item in candidates} == {0, 1}
             seed_copy = root / "expected-draft.log.yaml"
             create_logfile_draft(
                 str(seed_copy), source_logfile_path=str(scaffold), overwrite=True, root=REPO_ROOT
             )
             before, after = map(load_authoring_document, (seed_copy, output))
+            if case == "full_unaddressable":
+                assert output.read_bytes() == seed_copy.read_bytes()
             assert (after.header, after.remarks, after.sections) == (
                 before.header,
                 before.remarks,

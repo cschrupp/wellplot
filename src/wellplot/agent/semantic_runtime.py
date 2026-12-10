@@ -29,6 +29,7 @@ class SemanticDiagnostic(SemanticModel):
     severity: SemanticDiagnosticSeverity = SemanticDiagnosticSeverity.ERROR
     code: str | None = Field(default=None, min_length=1)
     remediation_hint: str | None = Field(default=None, min_length=1)
+    physical_choices: tuple[dict[str, object], ...] = ()
 
 
 class SemanticMetrics(SemanticModel):

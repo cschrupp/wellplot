@@ -1114,6 +1114,18 @@ class DirectNotebookSession:
             final_text = "No file change was made, but post-operation inspection or preview failed."
         else:
             final_text = "Direct Code Mode v2 authoring did not produce an accepted change."
+        slots = [slot for diagnostic in result.diagnostics for slot in diagnostic.physical_choices]
+        clarification = (
+            (
+                {
+                    "kind": "physical_channel_selection",
+                    "clarification_question": "Select a physical representation for each binding.",
+                    "slots": slots,
+                },
+            )
+            if slots
+            else ()
+        )
         return AuthoringResult(
             provider=self.provider,
             model=self.model,
@@ -1135,6 +1147,7 @@ class DirectNotebookSession:
             section_preview_png=section_preview,
             run_state=AuthoringRunState(),
             user_report=user_report,
+            needs_clarification=clarification,
             operation_outcomes=_safe_operation_outcomes(execution),
             submitted_intent=(
                 None

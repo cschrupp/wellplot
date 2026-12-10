@@ -47,11 +47,14 @@ from .obligations import (
 )
 from .planner import SectionTask
 from .section_semantics import (
+    PhysicalClarification,
     SectionSemanticDraft,
+    SectionSemanticValidationError,
     SemanticGrid,
     SemanticSampleAxis,
     SemanticScale,
     TrackSemanticDraft,
+    validate_section_semantics,
 )
 from .semantic_actions import (
     AddBindingAction,
@@ -740,6 +743,22 @@ class CanonicalSectionWorker:
                     section_context,
                     work_contract=work_contract,
                 )
+                if action.action == "reconstruct":
+                    try:
+                        validate_section_semantics(
+                            action.section,
+                            section_context=section_context,
+                            allow_existing_section=True,
+                        )
+                    except PhysicalClarification as error:
+                        return _canonical_failure(
+                            "physical_channel_clarification",
+                            str(error),
+                            physical_choices=tuple(error.slots),
+                        )
+                    except SectionSemanticValidationError:
+                        # Other defects follow the existing validation and repair path.
+                        pass
                 if not attempt:
                     object_bindings = resolve_section_object_bindings(
                         action, task.obligations, work_contract=work_contract
@@ -823,6 +842,12 @@ class CanonicalSectionWorker:
                         document=document,
                         host_binding_id=host_binding_id,
                         expected_snapshot_id=work_contract.snapshot_id,
+                    )
+                except PhysicalClarification as error:
+                    return _canonical_failure(
+                        "physical_channel_clarification",
+                        str(error),
+                        physical_choices=tuple(error.slots),
                     )
                 except SemanticActionError as error:
                     return _canonical_failure(
@@ -1785,6 +1810,7 @@ def _canonical_failure(
     worker_obligation: str = "NOT_REACHED",
     semantic_lowering: str = "NOT_REACHED",
     correction: str = "NOT_REACHED",
+    physical_choices: tuple[dict[str, object], ...] = (),
 ) -> CanonicalWorkerResult:
     """Create bounded canonical failure evidence without raw provider data."""
     return CanonicalWorkerResult(
@@ -1796,6 +1822,7 @@ def _canonical_failure(
                 code=code,
                 message=message,
                 remediation_hint="Return one valid canonical semantic action.",
+                physical_choices=physical_choices,
             ),
         ),
         metrics=SemanticMetrics(),
