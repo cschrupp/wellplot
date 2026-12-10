@@ -1473,3 +1473,12 @@ Q-09 (grouped clarification and resumption) and Q-12 (complete CBL packet and
 rendered report metadata) remain open for PCA-04/06; PCA-03 qualification is
 closed within the focused provider-free scope. No live inference or C2
 activation. DRIFT_CHECK: PASS.
+
+### PCA-03 independent acceptance
+
+SOL independently accepted and closed focused provider-free PCA-03 at
+`39605580fdad2d12970357b319de5a7f78892796`. Preserve its admission,
+serialization, source identity, rendering and compatibility evidence.
+Q-08/Q-09 remain open for grouped clarification and transaction resumption;
+Q-12 remains open for complete CBL qualification. No live inference or C2
+activation. DRIFT_CHECK: PASS.
