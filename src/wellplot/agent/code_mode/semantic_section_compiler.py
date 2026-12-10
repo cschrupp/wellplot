@@ -32,6 +32,7 @@ from .section_semantics import (
     SemanticSampleAxis,
     SemanticScale,
     TrackSemanticDraft,
+    selected_physical_ref,
     validate_section_semantics,
 )
 
@@ -105,6 +106,7 @@ def compile_section_semantics(
                 section_id=section_id,
                 existing_tracks=existing_tracks,
                 used_track_ids=used_track_ids,
+                source_path=source.canonical_path,
                 section_context=section_context,
             )
             tracks.append(compiled_track)
@@ -171,6 +173,7 @@ def _compile_track(
     section_id: str,
     existing_tracks: dict[str, object],
     used_track_ids: set[str],
+    source_path: str | None,
     section_context: ResolvedSectionContext,
 ) -> AuthoringTrackIntent:
     """Allocate one canonical track and preserve its ordered semantic children."""
@@ -207,6 +210,8 @@ def _compile_track(
             section_id=section_id,
             track_id=track_id,
             existing_bindings=list(getattr(existing, "bindings", ())),
+            track_semantic_id=track.semantic_id,
+            source_path=source_path,
             section_context=section_context,
         )
         for binding in track.bindings
@@ -233,6 +238,8 @@ def _compile_binding(
     allocator: IdAllocator,
     section_id: str,
     track_id: str,
+    track_semantic_id: str,
+    source_path: str | None,
     existing_bindings: list[object],
     section_context: ResolvedSectionContext,
 ) -> AuthoringCurveBindingIntent | AuthoringRasterBindingIntent:
@@ -267,6 +274,11 @@ def _compile_binding(
         "track_id": track_id,
         "channel": binding.channel,
     }
+    ref = selected_physical_ref(
+        section_context, track_semantic_id, binding.semantic_id, binding.channel, source_path
+    )
+    if ref is not None:
+        common["physical_ref"] = ref
     if binding.label is not None:
         common["label"] = binding.label
     if isinstance(binding, CurveBindingSemanticDraft) and binding.style is not None:

@@ -3439,8 +3439,23 @@ def _resolve_obligation_binding_color(
     else:
         raise ValueError("Requested color requires one inspected source.")
     source = section_context.sources[_source_index(source_handle, section_context)]
+    from .enrichment import _channel_candidate
+    from .section_semantics import selected_physical_ref
+
+    selected = selected_physical_ref(
+        section_context, item.owner_ref, item.slot_key or "", mnemonic, source.canonical_path
+    )
     channel_matches = tuple(
-        channel for channel in source.channels if channel.mnemonic.casefold() == mnemonic.casefold()
+        channel
+        for channel in source.channels
+        if channel.mnemonic.casefold() == mnemonic.casefold()
+        and (
+            selected is None
+            or selected.address
+            in _channel_candidate(
+                channel, source=source, inspection_snapshot_id=section_context.snapshot_id
+            ).sample_addresses
+        )
     )
     if len(channel_matches) != 1 or not channel_matches[0].physical_identity:
         raise ValueError("Requested color requires one inspected physical channel.")

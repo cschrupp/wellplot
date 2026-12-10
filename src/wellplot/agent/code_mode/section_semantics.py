@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
+from contextvars import ContextVar
 from enum import StrEnum
 from hashlib import sha256
 from pathlib import Path
+from secrets import token_hex
 from typing import Annotated, Literal, TypeAlias
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -14,7 +16,7 @@ from ...authoring_context import (
     PhysicalChannelResolutionState,
     resolve_physical_channel,
 )
-from ...model.channels import DLISChannelAddress
+from ...model.channels import DLISChannelAddress, PhysicalChannelRef
 from ...model.intent import AuthoringStyleIntent
 from .enrichment import ResolvedSectionContext, _channel_candidate
 
@@ -206,6 +208,32 @@ class SectionSemanticErrorCode(StrEnum):
     DUPLICATE_BINDING_ID = "duplicate_binding_semantic_id"
 
 
+PhysicalSlot = tuple[str | None, int, str | None, str | None, str, str, str]
+physical_choices: ContextVar[dict[str, tuple[PhysicalSlot, PhysicalChannelRef]] | None] = (
+    ContextVar("physical_choices", default=None)
+)
+physical_selections: ContextVar[dict[PhysicalSlot, PhysicalChannelRef] | None] = ContextVar(
+    "physical_selections", default=None
+)
+
+
+def selected_physical_ref(
+    context: ResolvedSectionContext, track: str, binding: str, channel: str, source_path: str | None
+) -> PhysicalChannelRef | None:
+    """Read the host-confirmed choice for this exact inspected binding slot."""
+    return (physical_selections.get() or {}).get(
+        (
+            context.snapshot_id,
+            context.task_index,
+            context.section_id,
+            source_path,
+            track,
+            binding,
+            channel.casefold(),
+        )
+    )
+
+
 class PhysicalClarification(ValueError):
     """An inspected selection is required before lowering can proceed."""
 
@@ -282,12 +310,28 @@ def validate_section_semantics(
         normalized_bindings = []
         for binding in track.bindings:
             expected_kind = "scalar" if binding.kind == "curve" else "array"
+            selected = selected_physical_ref(
+                section_context,
+                track.semantic_id,
+                binding.semantic_id,
+                binding.channel,
+                source.canonical_path,
+            )
             physical = resolve_physical_channel(
                 binding.channel,
                 tuple(c for c in candidates if c.kind == expected_kind),
                 inventory_complete=True,
                 require_representation=True,
+                exact_ref=selected,
             )
+            if selected is not None:
+                if physical.resolved_ref != selected:
+                    raise SectionSemanticValidationError(
+                        SectionSemanticErrorCode.CHANNEL_MISSING,
+                        "The confirmed physical representation is no longer available.",
+                    )
+                normalized_bindings.append(binding)
+                continue
             if physical.state is PhysicalChannelResolutionState.AMBIGUOUS:
                 choices = []
                 for ref in physical.candidate_refs:
@@ -304,6 +348,19 @@ def validate_section_semantics(
                             )
                         ).encode()
                     ).hexdigest()
+                    custody = physical_choices.get()
+                    if custody is not None:
+                        handle = token_hex(32)
+                        slot = (
+                            section_context.snapshot_id,
+                            section_context.task_index,
+                            section_context.section_id,
+                            source.canonical_path,
+                            track.semantic_id,
+                            binding.semantic_id,
+                            binding.channel.casefold(),
+                        )
+                        custody[handle] = (slot, ref)
                     choice = {"handle": handle, "unit": candidate.unit}
                     if isinstance(address, DLISChannelAddress):
                         frame = next(

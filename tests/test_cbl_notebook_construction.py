@@ -76,8 +76,21 @@ def test_cbl_verifier_uses_exact_report_slot_owner() -> None:
 
 
 @pytest.mark.parametrize("case", ["full_unaddressable", "addressable_subset", "invalid_repeat"])
-def test_cbl_notebook_construction(case: str) -> None:
+def test_cbl_notebook_construction(case: str, monkeypatch: pytest.MonkeyPatch) -> None:
     """Exercise full-request denial, addressable construction and atomic rejection."""
+    from wellplot.mcp import service
+
+    published_paths = []
+    persist = service.persist_authoring_document
+
+    from wellplot.logfile import LogFileSpec
+
+    def observe_publication(*args: object, logfile_path: Path, **kwargs: object) -> LogFileSpec:
+        result = persist(*args, logfile_path=logfile_path, **kwargs)
+        published_paths.append(logfile_path)
+        return result
+
+    monkeypatch.setattr(service, "persist_authoring_document", observe_publication)
     for name in () if case == "full_unaddressable" else ("CBL_Main.dlis", "CBL_Repeat.dlis"):
         if not (
             REPO_ROOT / "workspace/tutorials/agent_cbl_log_example_from_prompt" / name
@@ -380,6 +393,81 @@ def test_cbl_notebook_construction(case: str) -> None:
             before, after = map(load_authoring_document, (seed_copy, output))
             if case == "full_unaddressable":
                 assert output.read_bytes() == seed_copy.read_bytes()
+                selections = [
+                    next(
+                        choice["handle"]
+                        for choice in slot["candidates"]
+                        if "-I.60B-" in choice["frame"]
+                    )
+                    for slot in result.needs_clarification[0]["slots"]
+                ]
+                with pytest.raises(ValueError, match="Unknown"):
+                    asyncio.run(
+                        notebook.continue_clarification(logfile_path=output, selections=["invalid"])
+                    )
+                resumed = asyncio.run(
+                    notebook.continue_clarification(logfile_path=output, selections=selections)
+                )
+                assert resumed.report_facts["success"], resumed.report_facts["compilation"]
+                assert resumed.goal == request
+                assert resumed.report_facts["changed"]
+                assert resumed.report_facts["host_stage_evidence"]["persistence"] == "PASS"
+                from wellplot.model import WellDataset
+
+                saved = load_authoring_document(output)
+                assert len(saved.remarks) == 3
+                for index, section in enumerate(saved.sections):
+                    (binding,) = [
+                        binding
+                        for track in section.tracks
+                        for binding in track.bindings
+                        if binding.channel == "TENS"
+                    ]
+                    ref = binding.physical_ref
+                    assert "-I.60B-" in ref.address.frame_fingerprint
+                    assert Path(ref.source_id).name == ("CBL_Main.dlis", "CBL_Repeat.dlis")[index]
+                    dataset = WellDataset(
+                        "samples", provenance={"source_path": ref.source_id, "format": "DLIS"}
+                    )
+                    assert dataset.get_channel(ref).values.tolist() == [10.0, 20.0 + index]
+                published = output.read_bytes()
+                with pytest.raises(ValueError, match="No pending"):
+                    asyncio.run(
+                        notebook.continue_clarification(logfile_path=output, selections=selections)
+                    )
+                assert output.read_bytes() == published
+
+                for rejection in ("cancelled", "document revision is stale", "source changed"):
+                    another = root / f"{rejection}.yaml"
+                    prompt = asyncio.run(
+                        notebook.run(
+                            goal=request,
+                            output_logfile=another,
+                            source_logfile_path=scaffold,
+                        )
+                    )
+                    handles = [
+                        slot["candidates"][0]["handle"]
+                        for slot in prompt.needs_clarification[0]["slots"]
+                    ]
+                    if rejection == "cancelled":
+                        notebook.cancel_clarification(logfile_path=another)
+                    elif rejection.startswith("document"):
+                        another.write_bytes(another.read_bytes() + b"# concurrent edit\n")
+                    else:
+                        changed_source = root / "CBL_Main.dlis"
+                        changed_source.write_bytes(changed_source.read_bytes() + b"\0")
+                    retained = another.read_bytes()
+                    with pytest.raises(
+                        ValueError, match="No pending" if rejection == "cancelled" else rejection
+                    ):
+                        asyncio.run(
+                            notebook.continue_clarification(
+                                logfile_path=another, selections=handles
+                            )
+                        )
+                    assert another.read_bytes() == retained
+                assert published_paths == [output]
             assert (after.header, after.remarks, after.sections) == (
                 before.header,
                 before.remarks,

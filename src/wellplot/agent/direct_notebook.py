@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import hashlib
 import json
-from collections.abc import Callable, Mapping
-from dataclasses import asdict, dataclass, replace
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import asdict, dataclass, field, replace
 from enum import Enum
 from pathlib import Path
 from typing import Literal, TypeVar
@@ -18,6 +18,7 @@ from ..file_revision import file_revision_token
 from ..logfile import LogFileSpec, load_logfile_text, resolve_section_data_sources_for_logfile
 from ..mcp import service as mcp_service
 from ..model.authoring import AuthoringDocumentSpec
+from ..model.channels import PhysicalChannelRef
 from ._private_apply import _apply_private_authoring
 from .code_mode.enrichment import validate_enriched_snapshot
 from .code_mode.obligations import (
@@ -28,6 +29,7 @@ from .code_mode.obligations import (
     is_bounded_sparse_revision,
     verify_standalone_baseline_split,
 )
+from .code_mode.section_semantics import PhysicalSlot, physical_choices, physical_selections
 from .code_mode.worker_contracts import _baseline_fill_target
 from .composition import create_canonical_compile_facade, create_provider_backend
 from .providers.base import ProviderRequestError, StructuredGenerationRequest
@@ -761,6 +763,16 @@ def _verified_outcomes_match(
 
 
 @dataclass(frozen=True, slots=True)
+class _PendingPhysicalTurn:
+    request: str
+    mode: Literal["reconstruct", "revise"]
+    revision: str
+    result: AgentSessionResult
+    choices: dict[str, tuple[PhysicalSlot, PhysicalChannelRef]]
+    response_agent: bool
+
+
+@dataclass(frozen=True, slots=True)
 class DirectNotebookSession:
     """Notebook-facing v2 adapter with no MCP transport or subprocess."""
 
@@ -769,6 +781,40 @@ class DirectNotebookSession:
     model: str
     credential_source: str | None
     server_root: Path
+    _pending: dict[Path, _PendingPhysicalTurn] = field(
+        default_factory=dict, init=False, repr=False, compare=False
+    )
+
+    def cancel_clarification(self, *, logfile_path: str | Path) -> None:
+        """Discard the outstanding choices without changing the draft."""
+        self._pending.pop(self._resolve(logfile_path, field_name="logfile_path"), None)
+
+    async def continue_clarification(
+        self, *, logfile_path: str | Path, selections: Sequence[str]
+    ) -> AuthoringResult:
+        """Confirm exactly one issued handle per slot and recompile the original request."""
+        path = self._resolve(logfile_path, field_name="logfile_path")
+        pending = self._pending.get(path)
+        if pending is None:
+            raise ValueError("No pending physical clarification.")
+        if any(handle not in pending.choices for handle in selections):
+            raise ValueError("Unknown physical selection handle.")
+        selected = dict(pending.choices[handle] for handle in selections)
+        if len(selections) != len(selected) or selected.keys() != {
+            slot for slot, _ in pending.choices.values()
+        }:
+            raise ValueError("Select exactly one representation per binding slot.")
+        del self._pending[path]
+        return await self._compile_and_project(
+            request=pending.request,
+            logfile_path=path,
+            mode=pending.mode,
+            example_id=None,
+            source_logfile_path=None,
+            max_rounds=0,
+            response_agent=pending.response_agent,
+            continuation=(pending, selected),
+        )
 
     def _resolve(self, path: str | Path, *, field_name: str) -> Path:
         """Resolve a server-rooted notebook path."""
@@ -845,24 +891,59 @@ class DirectNotebookSession:
         source_logfile_path: str | None,
         max_rounds: int,
         response_agent: bool = False,
+        continuation: tuple[_PendingPhysicalTurn, dict[PhysicalSlot, PhysicalChannelRef]]
+        | None = None,
     ) -> AuthoringResult:
         """Compile, apply, inspect, and project one direct v2 operation."""
         del max_rounds
         context = _load_document_context(logfile_path, root=self.server_root)
         baseline_text = context.baseline_text
-        result = (
-            await self.session.build(
-                request=request,
-                document=context.document,
-                sources=context.source_candidates,
+        self._pending.pop(logfile_path, None)
+        if continuation is not None:
+            pending, selected = continuation
+            if (
+                context.source_file_sha256 != pending.revision
+                or pending.result.inspection_context is None
+            ):
+                raise ValueError("The clarification document revision is stale.")
+            validate_enriched_snapshot(pending.result.inspection_context, context.document)
+        else:
+            selected = None
+        choices: dict[str, tuple[PhysicalSlot, PhysicalChannelRef]] = {}
+        choice_token = physical_choices.set(choices)
+        selection_token = physical_selections.set(selected)
+        try:
+            result = (
+                await self.session.build(
+                    request=request,
+                    document=context.document,
+                    sources=context.source_candidates,
+                )
+                if mode == "reconstruct"
+                else await self.session.revise(
+                    request=request,
+                    document=context.document,
+                    sources=context.source_candidates,
+                )
             )
-            if mode == "reconstruct"
-            else await self.session.revise(
-                request=request,
-                document=context.document,
-                sources=context.source_candidates,
-            )
-        )
+        finally:
+            physical_selections.reset(selection_token)
+            physical_choices.reset(choice_token)
+        if continuation is not None and result.success:
+            old_result = continuation[0].result
+            if result.obligations != old_result.obligations:
+                raise ValueError("Recompilation changed the original request obligations.")
+            assert result.intent is not None and selected is not None
+            refs = [
+                binding.physical_ref
+                for section in result.intent.sections or ()
+                for track in section.tracks or ()
+                for binding in track.bindings or ()
+                if binding.physical_ref is not None
+            ]
+            for ref in set(selected.values()):
+                if refs.count(ref) < list(selected.values()).count(ref):
+                    raise ValueError("Recompilation did not retain all confirmed selections.")
         publication: dict[str, object] = {
             "expected_content_sha256": None,
             "expected_canonical_sha256": None,
@@ -906,6 +987,21 @@ class DirectNotebookSession:
             host_stage_evidence=host_stage_evidence,
             execution=execution,
         )
+        if projected.needs_clarification and choices:
+            issued = {
+                candidate["handle"]
+                for group in projected.needs_clarification
+                for slot in group["slots"]
+                for candidate in slot["candidates"]
+            }
+            self._pending[logfile_path] = _PendingPhysicalTurn(
+                request,
+                mode,
+                context.source_file_sha256,
+                result,
+                {handle: choices[handle] for handle in issued},
+                response_agent,
+            )
         if not response_agent:
             return projected
         if success and not changed:
