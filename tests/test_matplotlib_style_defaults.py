@@ -2379,7 +2379,20 @@ class MatplotlibStyleDefaultsTests(unittest.TestCase):
                             {
                                 "key": "logging_date",
                                 "label": "Logging Date",
-                                "value": "06-Oct-2021",
+                                "value": {"value": "08-May-2023", "source_key": "DATE"},
+                            },
+                            {"key": "top_log_interval", "label": "Top", "value": "25.00 ft"},
+                            {"key": "bottom_log_interval", "label": "Base", "value": "4845.00 ft"},
+                            {"key": "fluid_type", "label": "Fluid Type", "value": "Fresh Water"},
+                            {
+                                "key": "measured_from",
+                                "label": "Measured From",
+                                "value": "Kelly Bushing",
+                            },
+                            {
+                                "key": "log_measured_from",
+                                "label": "Log Measured From",
+                                "value": "Rig Floor",
                             },
                         ],
                         "service_titles": [
@@ -2437,7 +2450,10 @@ class MatplotlibStyleDefaultsTests(unittest.TestCase):
             }
         )
         depth = np.array([1000.0, 1002.0, 1004.0], dtype=float)
-        dataset = WellDataset(name="report pages", well_metadata={"WELL": "Forge 78B-32"})
+        dataset = WellDataset(
+            name="report pages",
+            well_metadata={"WELL": "Forge 78B-32", "DATE": "Source date must not print"},
+        )
         dataset.add_channel(ScalarChannel("GR", depth, "m", "gAPI", values=np.array([10, 20, 30])))
 
         renderer = MatplotlibRenderer()
@@ -2470,6 +2486,23 @@ class MatplotlibStyleDefaultsTests(unittest.TestCase):
             self.assertTrue(any("University of Utah" in value for value in heading_texts))
             self.assertTrue(any("Detailed acquisition remarks" in value for value in heading_texts))
             self.assertTrue(any("Cement Bond Log" in value for value in heading_texts))
+            cover = result.artifact[0]
+            cover.canvas.draw()
+            printed = {text.get_text(): text for text in cover.axes[0].texts}
+            for label, value in (
+                ("Logging Date:", "08-May-2023"),
+                ("Top Log Interval:", "25.00 ft"),
+                ("Bottom Log Interval:", "4845.00 ft"),
+                ("Fluid Type:", "Fresh Water"),
+                ("Measured From", "Kelly Bushing"),
+                ("Log Measured From", "Rig Floor"),
+            ):
+                self.assertEqual(printed[label].get_position()[1], printed[value].get_position()[1])
+                self.assertFalse(
+                    printed[label].get_window_extent().overlaps(printed[value].get_window_extent()),
+                    label,
+                )
+            self.assertNotIn("Source date must not print", heading_texts)
             self.assertTrue(any("Variable Density Log" in value for value in tail_texts))
             self.assertTrue(any("Forge 78B-32" in value for value in tail_texts))
             self.assertTrue(any("m 1:200" in value for value in tail_texts))

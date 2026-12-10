@@ -1385,6 +1385,16 @@ class MatplotlibRenderer(Renderer):
                     )
 
         fields = self._report_field_map(report, dataset)
+        logging_rows = [
+            (label, fields[key])
+            for key, label in (
+                ("logging_date", "Logging Date"),
+                ("top_log_interval", "Top Log Interval"),
+                ("bottom_log_interval", "Bottom Log Interval"),
+                ("fluid_type", "Fluid Type"),
+            )
+            if fields.get(key)
+        ]
         x0, y0, width, height = 0.02, 0.56, 0.96, 0.42
         left_width = width * 0.28
         right_width = width - left_width
@@ -1399,7 +1409,7 @@ class MatplotlibRenderer(Renderer):
         archive_box = (x0, top - row1_h - row2_h, left_width, row2_h)
         identity_box = (x0 + left_width, top - row1_h - row2_h, right_width, row2_h)
         scale_box = (x0, top - row1_h - row2_h - row3_h, left_width, row3_h)
-        coord_mid_width = right_width * 0.74
+        coord_mid_width = right_width * (0.48 if logging_rows else 0.74)
         coords_box = (
             x0 + left_width,
             top - row1_h - row2_h - row3_h,
@@ -1543,17 +1553,20 @@ class MatplotlibRenderer(Renderer):
                 **text_kwargs,
             )
 
-        ax.text(
-            services_box[0] + 0.012,
-            services_box[1] + services_box[3] - 0.12 * services_box[3],
-            "Services",
-            ha="left",
-            va="top",
-            fontsize=float(report_style["field_label_fontsize"]),
-            color="#111111",
-            fontweight="bold",
-            **text_kwargs,
-        )
+        if logging_rows:
+            draw_subrows(*services_box, logging_rows, label_ratio=0.68)
+        else:
+            ax.text(
+                services_box[0] + 0.012,
+                services_box[1] + services_box[3] - 0.12 * services_box[3],
+                "Services",
+                ha="left",
+                va="top",
+                fontsize=float(report_style["field_label_fontsize"]),
+                color="#111111",
+                fontweight="bold",
+                **text_kwargs,
+            )
 
         left_footer_w = width * 0.28
         mid_footer_w = width * 0.46
