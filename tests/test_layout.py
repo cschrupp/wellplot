@@ -22,6 +22,7 @@
 from __future__ import annotations
 
 import unittest
+from unittest.mock import patch
 
 import numpy as np
 
@@ -61,7 +62,12 @@ class LayoutTests(unittest.TestCase):
                 ],
             }
         )
-        layout = LayoutEngine().layout(document, self.build_dataset())
+        dataset = self.build_dataset()
+        with patch.object(
+            type(document), "resolve_depth_range", return_value=(1000.0, 1105.0)
+        ) as resolve:
+            layout = LayoutEngine().layout(document, dataset)
+        resolve.assert_called_once()
         self.assertGreaterEqual(len(layout), 2)
         self.assertEqual(layout[0].track_frames[1].track.id, "gr")
 

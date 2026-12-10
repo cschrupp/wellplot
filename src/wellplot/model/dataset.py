@@ -42,6 +42,15 @@ from .channels import (
     ScalarChannel,
 )
 
+_EXACT_DLIS_CACHE_MAX_BYTES = 64 * 1024 * 1024
+
+
+def _channel_sample_bytes(channel: ScalarChannel | ArrayChannel) -> int:
+    size = channel.depth.nbytes + channel.values.nbytes
+    if isinstance(channel, ArrayChannel):
+        size += channel.sample_axis.nbytes
+    return size
+
 
 def _require_pandas() -> object:
     try:
@@ -245,6 +254,9 @@ class WellDataset:
     well_metadata: dict[str, object] = field(default_factory=dict)
     provenance: dict[str, object] = field(default_factory=dict)
     _exact_frame_cache: dict[tuple[Path, str, int, str], np.ndarray] = field(
+        default_factory=dict, init=False, repr=False, compare=False
+    )
+    _exact_dlis_channels: dict[PhysicalChannelRef, ScalarChannel | ArrayChannel] = field(
         default_factory=dict, init=False, repr=False, compare=False
     )
 
@@ -633,16 +645,23 @@ class WellDataset:
         if not source or Path(str(source)).resolve() != Path(mnemonic.source_id).resolve():
             raise DatasetValidationError("Physical channel belongs to another source.")
         path = Path(str(source))
-        with path.open("rb") as stream:
-            if file_digest(stream, "sha256").hexdigest() != mnemonic.source_sha256:
-                self._exact_frame_cache.clear()
-                raise DatasetValidationError("Physical channel source is stale.")
         address = mnemonic.address
+        is_dlis = (
+            isinstance(address, DLISChannelAddress) and self.provenance.get("format") == "DLIS"
+        )
+        cached = self._exact_dlis_channels.get(mnemonic) if is_dlis else None
+        if cached is not None:
+            # Only detached, previously verified samples are used on a hit.
+            channel = deepcopy(cached)
+            self._verify_physical_digest(path, mnemonic, "Physical channel source is stale.")
+            return channel
+
+        self._verify_physical_digest(path, mnemonic, "Physical channel source is stale.")
         if isinstance(address, LASChannelAddress) and self.provenance.get("format") == "LAS":
             from ..io.las import read_las_channel
 
             channel = read_las_channel(path, address)
-        elif isinstance(address, DLISChannelAddress) and self.provenance.get("format") == "DLIS":
+        elif isinstance(address, DLISChannelAddress) and is_dlis:
             from ..io.dlis import read_dlis_channel
 
             channel = read_dlis_channel(
@@ -653,11 +672,27 @@ class WellDataset:
             )
         else:
             raise DatasetValidationError("Physical address does not match the source format.")
-        with path.open("rb") as stream:
-            if file_digest(stream, "sha256").hexdigest() != mnemonic.source_sha256:
-                self._exact_frame_cache.clear()
-                raise DatasetValidationError("Physical channel source changed during retrieval.")
+        self._verify_physical_digest(
+            path, mnemonic, "Physical channel source changed during retrieval."
+        )
+        if is_dlis and isinstance(channel, (ScalarChannel, ArrayChannel)):
+            size = _channel_sample_bytes(channel)
+            if size <= _EXACT_DLIS_CACHE_MAX_BYTES:
+                retained = self._exact_dlis_channels.copy()
+                occupied = sum(_channel_sample_bytes(item) for item in retained.values())
+                while occupied + size > _EXACT_DLIS_CACHE_MAX_BYTES:
+                    evicted = retained.pop(next(iter(retained)))
+                    occupied -= _channel_sample_bytes(evicted)
+                retained[mnemonic] = deepcopy(channel)
+                self._exact_dlis_channels = retained
         return channel
+
+    def _verify_physical_digest(self, path: Path, ref: PhysicalChannelRef, message: str) -> None:
+        with path.open("rb") as stream:
+            if file_digest(stream, "sha256").hexdigest() != ref.source_sha256:
+                self._exact_frame_cache.clear()
+                self._exact_dlis_channels.clear()
+                raise DatasetValidationError(message)
 
     def depth_range(
         self,

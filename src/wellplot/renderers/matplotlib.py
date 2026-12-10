@@ -6845,15 +6845,16 @@ class MatplotlibRenderer(Renderer):
         *,
         independent_curve_scales: bool,
     ) -> list[_CurveCalloutRenderRecord]:
+        curves = [element for element in self._curve_elements(track) if element.callouts]
+        if not curves:
+            return []
         callout_style = self._style_section("curve_callouts")
         default_offset = self._curve_callout_depth_step(document) * float(
             callout_style["default_depth_offset_steps"]
         )
         section_start, section_stop = document.resolve_depth_range(dataset, self.registry)
         records: list[_CurveCalloutRenderRecord] = []
-        for element in self._curve_elements(track):
-            if not element.callouts:
-                continue
+        for element in curves:
             plot_data = self._curve_plot_data(
                 track,
                 element,
@@ -7407,21 +7408,9 @@ class MatplotlibRenderer(Renderer):
             element,
             target="raster",
         )
-        waveform_depth, waveform_values = self._prepare_raster_display_data(
-            depth_source,
-            channel.values,
-            element,
-            target="waveform",
-        )
         raster_axis, raster_values = self._clip_raster_columns_to_window(
             sample_axis,
             raster_values,
-            axis_min=axis_min,
-            axis_max=axis_max,
-        )
-        waveform_axis, waveform_values = self._clip_raster_columns_to_window(
-            sample_axis,
-            waveform_values,
             axis_min=axis_min,
             axis_max=axis_max,
         )
@@ -7460,14 +7449,21 @@ class MatplotlibRenderer(Renderer):
             and element.colorbar_position == RasterColorbarPosition.RIGHT
         ):
             self._draw_raster_colorbar(ax, image, element, channel)
-        self._draw_raster_waveforms(
-            ax,
-            depth=waveform_depth,
-            x_axis=waveform_axis,
-            values=waveform_values,
-            waveform=element.waveform,
-            opacity=element.style.opacity,
-        )
+        if element.waveform.enabled:
+            waveform_depth, waveform_values = self._prepare_raster_display_data(
+                depth_source, channel.values, element, target="waveform"
+            )
+            waveform_axis, waveform_values = self._clip_raster_columns_to_window(
+                sample_axis, waveform_values, axis_min=axis_min, axis_max=axis_max
+            )
+            self._draw_raster_waveforms(
+                ax,
+                depth=waveform_depth,
+                x_axis=waveform_axis,
+                values=waveform_values,
+                waveform=element.waveform,
+                opacity=element.style.opacity,
+            )
         if track.x_scale is not None:
             if track.x_scale.reverse:
                 ax.set_xlim(track.x_scale.maximum, track.x_scale.minimum)

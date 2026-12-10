@@ -24,6 +24,7 @@ from __future__ import annotations
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from unittest.mock import patch
 
 import matplotlib
 
@@ -55,6 +56,35 @@ from wellplot.renderers.matplotlib import (
 
 class MatplotlibStyleDefaultsTests(unittest.TestCase):
     """Verify matplotlib renderer defaults and rendering behavior."""
+
+    def test_track_without_callouts_does_not_resolve_section_depth(self) -> None:
+        """Do not retrieve other physical bindings to draw an empty callout layer."""
+        document = document_from_mapping(
+            {
+                "name": "no callouts",
+                "page": {"size": "A4"},
+                "depth": {"unit": "m", "scale": "1:200"},
+                "tracks": [
+                    {
+                        "id": "gr",
+                        "title": "GR",
+                        "kind": "curve",
+                        "width_mm": 25,
+                        "elements": [{"kind": "curve", "channel": "GR"}],
+                    }
+                ],
+            }
+        )
+        with patch.object(type(document), "resolve_depth_range") as resolve:
+            records = MatplotlibRenderer()._curve_callout_records(
+                document.tracks[0],
+                document,
+                WellDataset("unused"),
+                DepthWindow(page_number=1, start=0, stop=1, unit="m"),
+                independent_curve_scales=False,
+            )
+        self.assertEqual(records, [])
+        resolve.assert_not_called()
 
     def test_defaults_yaml_exists_and_loads(self) -> None:
         """Verify defaults yaml exists and loads."""
@@ -2155,6 +2185,19 @@ class MatplotlibStyleDefaultsTests(unittest.TestCase):
                 ]
             ),
         )
+        fig, ax = plt.subplots()
+        try:
+            with patch.object(
+                renderer,
+                "_prepare_raster_display_data",
+                wraps=renderer._prepare_raster_display_data,
+            ) as prepare:
+                renderer._draw_raster(ax, document.tracks[0], element, document, dataset)
+            prepare.assert_called_once()
+            self.assertEqual(prepare.call_args.kwargs["target"], "raster")
+            np.testing.assert_array_equal(ax.images[0].get_array(), prepared_values)
+        finally:
+            plt.close(fig)
 
     def test_raster_window_crops_to_selected_sample_axis_range(self) -> None:
         """Verify raster window crops to selected sample axis range."""

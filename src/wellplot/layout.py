@@ -363,10 +363,10 @@ class LayoutEngine:
 
     def layout(self, document: LogDocument, dataset: WellDataset) -> tuple[PageLayout, ...]:
         """Build complete page layouts for the rendered document."""
-        start, stop = document.resolve_depth_range(dataset, self.registry)
         page = document.page
 
         if page.continuous:
+            start, stop = document.resolve_depth_range(dataset, self.registry)
             units_per_mm = self.depth_units_per_mm(document)
             depth_span = stop - start
             if units_per_mm <= 0:

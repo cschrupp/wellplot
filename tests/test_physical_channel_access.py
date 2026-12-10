@@ -28,6 +28,7 @@ from wellplot.authoring_reconciler import reconcile_authoring
 from wellplot.authoring_service import AuthoringService
 from wellplot.capabilities.bindings import CurveBindingArgs, compile_binding_curve
 from wellplot.errors import DatasetValidationError, TemplateValidationError
+from wellplot.io import dlis as dlis_reader
 from wellplot.io.dlis import load_dlis
 from wellplot.io.las import load_las
 from wellplot.logfile import build_documents_for_logfile, logfile_from_mapping
@@ -305,24 +306,37 @@ def test_exact_dlis_frame_cache_does_not_reuse_stale_samples(
         address = DLISChannelAddress(0, frame.channels[1].fingerprint, frame.fingerprint)
     decode = type(frame).curves
     calls = []
+    opened = []
+    open_dlis = dlis_reader._open_dlis
+
+    def counted_open(path: Path) -> object:
+        opened.append(path)
+        return open_dlis(path)
 
     def counted(self: object, *, strict: bool = True) -> np.ndarray:
         calls.append(1)
         return decode(self, strict=strict)
 
     monkeypatch.setattr(type(frame), "curves", counted)
+    monkeypatch.setattr(dlis_reader, "_open_dlis", counted_open)
     ref = PhysicalChannelRef(str(source), address, sha256(source.read_bytes()).hexdigest())
     dataset = WellDataset("cache", provenance={"source_path": str(source), "format": "DLIS"})
     first = dataset.get_channel(ref)
     original = first.values.copy()
+    depth = first.depth.copy()
     first.values[:] = 0
-    np.testing.assert_array_equal(dataset.get_channel(ref).values, original)
+    first.depth[:] = 0
+    second = dataset.get_channel(ref)
+    np.testing.assert_array_equal(second.values, original)
+    np.testing.assert_array_equal(second.depth, depth)
     assert calls == [1]
+    assert opened == [source]
     with source.open("ab") as stream:
         stream.write(b"changed")
     with pytest.raises(DatasetValidationError, match="stale"):
         dataset.get_channel(ref)
     assert not dataset._exact_frame_cache
+    assert not dataset._exact_dlis_channels
 
 
 @pytest.mark.parametrize("version", ["1.2", "2.0"])
