@@ -739,4 +739,9 @@ def test_exact_dlis_tension_arrays(tmp_path: Path, pass_name: str) -> None:
         (raster,) = array_track.elements
         exact_vdl = dataset.get_channel(raster.physical_ref)
         secondary_figure = PlotlyRenderer().render(bounded_secondary, legacy).artifact
-        np.testing.assert_array_equal(secondary_figure.data[-1].z, exact_vdl.values.T)
+        heatmap = secondary_figure.data[-1]
+        np.testing.assert_array_equal(heatmap.z, exact_vdl.values)
+        np.testing.assert_array_equal(heatmap.x, exact_vdl.sample_axis)
+        np.testing.assert_array_equal(
+            heatmap.y, exact_vdl.depth_in(bounded_secondary.depth_axis.unit)
+        )

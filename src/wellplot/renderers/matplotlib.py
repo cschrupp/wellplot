@@ -2834,23 +2834,6 @@ class MatplotlibRenderer(Renderer):
         unit_text = element.sample_axis_unit or channel.sample_unit or None
         return axis_min, axis_max, unit_text
 
-    def _resolved_raster_sample_axis(
-        self,
-        channel: RasterChannel,
-        element: RasterElement,
-    ) -> np.ndarray:
-        sample_count = channel.values.shape[1]
-        if (
-            element.sample_axis_source_origin is not None
-            and element.sample_axis_source_step is not None
-        ):
-            return float(element.sample_axis_source_origin) + float(
-                element.sample_axis_source_step
-            ) * np.arange(sample_count, dtype=float)
-        if channel.sample_axis.shape[0] == sample_count:
-            return np.asarray(channel.sample_axis, dtype=float)
-        return np.arange(sample_count, dtype=float)
-
     def _clip_raster_columns_to_window(
         self,
         sample_axis: np.ndarray,

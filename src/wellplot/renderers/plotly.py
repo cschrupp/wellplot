@@ -148,10 +148,10 @@ class PlotlyRenderer(Renderer):
                         element,
                         channel,
                     )
-                    sample_axis = np.linspace(axis_min, axis_max, channel.values.shape[1])
+                    sample_axis = self._resolved_raster_sample_axis(channel, element)
                     raster_values = self._normalize_raster_values(channel.values, element)
                     heatmap_kwargs = {
-                        "z": raster_values.T,
+                        "z": raster_values,
                         "x": sample_axis,
                         "y": channel.depth_in(document.depth_axis.unit, self.registry),
                         "colorscale": element.style.colormap,
@@ -171,6 +171,8 @@ class PlotlyRenderer(Renderer):
                         row=1,
                         col=column,
                     )
+                    if track.x_scale is None:
+                        figure.update_xaxes(range=[axis_min, axis_max], row=1, col=column)
                     if element.sample_axis_enabled:
                         axis_title = element.sample_axis_label
                         if not axis_title:
@@ -307,8 +309,9 @@ class PlotlyRenderer(Renderer):
             axis_min = float(track.x_scale.minimum)
             axis_max = float(track.x_scale.maximum)
         else:
-            axis_min = float(channel.sample_axis[0])
-            axis_max = float(channel.sample_axis[-1])
+            sample_axis = self._resolved_raster_sample_axis(channel, element)
+            axis_min = float(sample_axis[0])
+            axis_max = float(sample_axis[-1])
         unit_text = element.sample_axis_unit or channel.sample_unit or None
         return axis_min, axis_max, unit_text
 

@@ -26,7 +26,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from ..model import LogDocument, WellDataset
+import numpy as np
+
+from ..model import LogDocument, RasterChannel, RasterElement, WellDataset
 
 
 @dataclass(slots=True)
@@ -41,6 +43,21 @@ class RenderResult:
 
 class Renderer(ABC):
     """Abstract renderer contract implemented by concrete backends."""
+
+    def _resolved_raster_sample_axis(
+        self, channel: RasterChannel, element: RasterElement
+    ) -> np.ndarray:
+        sample_count = channel.values.shape[1]
+        if (
+            element.sample_axis_source_origin is not None
+            and element.sample_axis_source_step is not None
+        ):
+            return float(element.sample_axis_source_origin) + float(
+                element.sample_axis_source_step
+            ) * np.arange(sample_count, dtype=float)
+        if channel.sample_axis.shape[0] == sample_count:
+            return np.asarray(channel.sample_axis, dtype=float)
+        return np.arange(sample_count, dtype=float)
 
     @abstractmethod
     def render(

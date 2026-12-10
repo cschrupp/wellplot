@@ -42,7 +42,8 @@ from .channels import (
     ScalarChannel,
 )
 
-_EXACT_DLIS_CACHE_MAX_BYTES = 64 * 1024 * 1024
+# Keep a full-resolution VDL channel reusable without retaining unbounded frames.
+_EXACT_DLIS_CACHE_MAX_BYTES = 160 * 1024 * 1024
 
 
 def _channel_sample_bytes(channel: ScalarChannel | ArrayChannel) -> int:
