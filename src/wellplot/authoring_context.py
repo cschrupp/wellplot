@@ -342,6 +342,7 @@ class AuthoringContextIssue(_ContextModel):
     code: str = Field(min_length=1)
     message: str = Field(min_length=1)
     candidates: list[str] = Field(default_factory=list)
+    candidate_refs: tuple[PhysicalChannelRef, ...] = Field(default=(), exclude=True)
 
 
 class AuthoringContextSnapshot(_ContextModel):
@@ -1778,6 +1779,12 @@ def _resolve_channels(
                         code="channel_ambiguous",
                         message=f"Multiple physical channels match {requested!r}.",
                         candidates=[candidate.mnemonic for candidate in physical.candidates],
+                        candidate_refs=_resolve_sample_representation(
+                            physical.candidates,
+                            logical_file_index=None,
+                            frame_fingerprint=None,
+                            exact_ref=None,
+                        ).candidate_refs,
                     )
                 )
                 continue
@@ -1811,6 +1818,16 @@ def _resolve_channels(
                     code=code,
                     message=message,
                     candidates=[candidate.mnemonic for candidate in matches],
+                    candidate_refs=(
+                        _resolve_sample_representation(
+                            tuple(matches),
+                            logical_file_index=None,
+                            frame_fingerprint=None,
+                            exact_ref=None,
+                        ).candidate_refs
+                        if len(matches) > 1
+                        else ()
+                    ),
                 )
             )
             continue
@@ -1826,8 +1843,13 @@ def _resolve_channels(
                 issues.append(
                     AuthoringContextIssue(
                         path=f"{path}.channel",
-                        code="physical_representation_unverified",
+                        code=(
+                            "channel_ambiguous"
+                            if physical.candidate_refs
+                            else "physical_representation_unverified"
+                        ),
                         message="A new binding requires one inspected sample representation.",
+                        candidate_refs=physical.candidate_refs,
                     )
                 )
                 continue

@@ -557,6 +557,9 @@ def test_exact_dlis_tension_arrays(tmp_path: Path, pass_name: str) -> None:
         compile_binding_curve(without_selector), existing=seed, available_channels=channels
     )
     assert any(issue.code == "channel_ambiguous" for issue in blocked.issues)
+    issue = next(issue for issue in blocked.issues if issue.code == "channel_ambiguous")
+    assert set(issue.candidate_refs) == set(ambiguous.candidate_refs)
+    assert "candidate_refs" not in issue.model_dump(mode="json")
     selected = without_selector.model_copy(update={"physical_ref": ambiguous.candidate_refs[1]})
     admitted = reconcile_authoring(
         compile_binding_curve(selected), existing=seed, available_channels=channels

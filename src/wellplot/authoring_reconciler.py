@@ -143,6 +143,8 @@ class AuthoringReconciliationIssue(_ReconcilerModel):
     path: str = Field(min_length=1)
     code: str = Field(min_length=1)
     message: str = Field(min_length=1)
+    candidates: tuple[str, ...] = ()
+    candidate_refs: tuple[PhysicalChannelRef, ...] = Field(default=(), exclude=True)
 
 
 class AuthoringReconciliationPlan(_ReconcilerModel):
@@ -452,7 +454,16 @@ def _context_issues(
 ) -> None:
     """Copy blocking contextual resolution issues into the plan."""
     for issue in context_issues:
-        _add_issue(issues, path=issue.path, code=issue.code, message=issue.message)
+        if not any(item.path == issue.path and item.code == issue.code for item in issues):
+            issues.append(
+                AuthoringReconciliationIssue(
+                    path=issue.path,
+                    code=issue.code,
+                    message=issue.message,
+                    candidates=tuple(issue.candidates),
+                    candidate_refs=issue.candidate_refs,
+                )
+            )
 
 
 def _track_mapping(
