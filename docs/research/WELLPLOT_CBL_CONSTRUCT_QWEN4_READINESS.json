@@ -93,13 +93,15 @@
     "note": "This proves local OpenAI SDK serialization and typed mock parsing only, not mixed planner/worker custody or Qwen4 server structured-output compatibility."
   },
   "mixed_role_capture_qualification": {
-    "status": "BLOCKED",
-    "attempt": "Provider-free canonical notebook composition using the existing D4 CountingBackend and D5 logical-call ledger.",
-    "result": "The sequence stopped before provider delegation with PreflightError: specialist observation boundary mismatch; mock HTTP attempts 0; remote generations 0.",
-    "cause": "D4 CountingBackend's specialist_observation setting requires every structured response to be a specialist when enabled, but rejects specialist response models when disabled. It cannot currently attest the planner-to-report/section mixed-role composition as configured.",
-    "evidence_boundary": "The focused provider-free selection passed 17 tests and the isolated SDK body capture passed. Neither qualifies a full mixed-role capture/custody path.",
-    "required_before_smoke": "Qualify the existing canonical mixed-role composition and bounded custody path provider-free, including per-role serialized controls and zero retries. Do not use the proposed smoke descriptor to launch until this gate passes.",
-    "implementation_changed": false
+    "status": "MIXED_ROLE_BACKEND_CAPTURE_PASS_NOTEBOOK_GRAPH_NOT_EXERCISED",
+    "attempt": "Explicit mixed-role D4 CountingBackend profile, D5 ledger, existing OpenAI-compatible provider adapter and mocked HTTP transport.",
+    "result": "Planner, report_worker and section_worker requests passed in order; each had one logical call and one physical attempt, and all captured expected schemas and controls. Response-agent calls and a fourth call beyond the ceiling were rejected before HTTP.",
+    "cause_corrected": "The opt-in mixed_role_observation profile identifies roles per call and applies the same fixed temperature/output limit to planner and specialists. Existing single-role profile defaults and semantics are unchanged.",
+    "evidence_boundary": "Provider adapter serialization, per-role schema selection, D4-to-D5 logical attribution, physical request capture, zero SDK retries and pre-delegation call cap are qualified. The regression invokes the counted backend boundary directly; it does not execute a full DirectNotebookSession graph transaction.",
+    "required_before_smoke": "Exercise the same mixed profile through the complete canonical notebook graph with mocked role responses and terminal custody. Do not launch the proposed smoke until this workflow-level qualification passes.",
+    "implementation_changed": true,
+    "focused_test": "tests/test_nlp_d5_live_semantic_qualification.py::test_mixed_role_counting_backend_captures_canonical_provider_requests",
+    "focused_validation": "13 passed; ruff check and ruff format --check passed"
   },
   "existing_live_adapter_compatibility": {
     "scripts_nlp_d4_live_acceptance_create_live_campaign_adapter": "NOT_COMPATIBLE_UNCHANGED",

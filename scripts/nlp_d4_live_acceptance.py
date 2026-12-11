@@ -345,10 +345,16 @@ class CountingBackend:
     planner_max_output_tokens: int | None = None
     specialist_observation: bool = False
     response_observation: bool = False
+    mixed_role_observation: bool = False
 
     def __post_init__(self) -> None:
         """Give standalone wrappers a ledger while allowing campaign sharing."""
-        if self.specialist_observation and self.response_observation:
+        role_profiles = (
+            self.specialist_observation,
+            self.response_observation,
+            self.mixed_role_observation,
+        )
+        if sum(role_profiles) > 1:
             raise ValueError("observation role profiles are mutually exclusive")
         if self.ledger is None:
             self.ledger = LogicalCallLedger(max_calls=self.max_calls)
@@ -381,9 +387,16 @@ class CountingBackend:
 
     def _validate_controls(self, request: object, generation_role: str) -> None:
         """Attest controls emitted by the accepted planner and typed workers."""
-        expected = (
-            (0.0, self.planner_max_output_tokens) if generation_role == "planner" else (None, None)
-        )
+        if self.mixed_role_observation:
+            if generation_role not in {"planner", "report_worker", "section_worker"}:
+                raise PreflightError("generation role is outside the mixed notebook profile")
+            expected = (0.0, 4096)
+        else:
+            expected = (
+                (0.0, self.planner_max_output_tokens)
+                if generation_role == "planner"
+                else (None, None)
+            )
         if self.specialist_observation:
             expected = (0.0, 4096)
         if self.response_observation:
@@ -529,11 +542,14 @@ class CountingBackend:
             ReportSpecialistObservation,
             SectionSpecialistObservation,
         )
-        if is_specialist != self.specialist_observation:
-            raise PreflightError("specialist observation boundary mismatch")
         is_response_agent = response_model is ResponseAgentObservation
-        if is_response_agent != self.response_observation:
-            raise PreflightError("response-agent observation boundary mismatch")
+        if not self.mixed_role_observation:
+            if is_specialist != self.specialist_observation:
+                raise PreflightError("specialist observation boundary mismatch")
+            if is_response_agent != self.response_observation:
+                raise PreflightError("response-agent observation boundary mismatch")
+        elif is_response_agent:
+            raise PreflightError("response-agent generation is disabled for mixed notebook profile")
         index = self._before(
             "structured",
             request,

@@ -5555,6 +5555,7 @@ def create_live_adapter(
     planner_first_pass_max_output_tokens: int | None = None,
     specialist_observation: bool = False,
     response_observation: bool = False,
+    mixed_role_observation: bool = False,
     trace_callback: Callable[[Mapping[str, Any]], None] | None = None,
     compile_result_callback: Callable[[Any], None] | None = None,
     section_action_callback: Callable[[Mapping[str, object]], None] | None = None,
@@ -5629,6 +5630,7 @@ def create_live_adapter(
         planner_max_output_tokens=planner_first_pass_max_output_tokens,
         specialist_observation=specialist_observation,
         response_observation=response_observation,
+        mixed_role_observation=mixed_role_observation,
     )
     trace_events: list[dict[str, Any]] = []
 

@@ -21,6 +21,10 @@ from pydantic import BaseModel, ValidationError
 from scripts import nlp_d4_live_acceptance as d4
 from scripts import nlp_d5_live_semantic_qualification as d5
 
+from wellplot.agent.code_mode.canonical_workers import (
+    ReportSpecialistObservation,
+    SectionSpecialistObservation,
+)
 from wellplot.agent.code_mode.facade import (
     CodeModeCompileResult,
     CompileDiagnostic,
@@ -36,6 +40,7 @@ from wellplot.agent.providers.base import (
     StructuredGenerationRequest,
     StructuredGenerationResult,
 )
+from wellplot.agent.response_agent import ResponseAgentObservation
 from wellplot.agent.session import AgentSession
 from wellplot.capabilities import create_builtin_registry
 from wellplot.model.authoring import AuthoringDocumentSpec
@@ -43,6 +48,187 @@ from wellplot.model.intent import AuthoringDocumentIntent
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 PROJECT_CONFIG = d5.load_project_config(REPO_ROOT)
+
+
+def test_mixed_role_counting_backend_captures_canonical_provider_requests(
+    tmp_path: Path,
+) -> None:
+    """Exercise role transitions, controls, retries and caps through SDK HTTP mock."""
+    requests: list[httpx.Request] = []
+    schemas = {
+        "_PlannerWirePlan": {
+            "version": "wellplot.semantic-plan.v2",
+            "summary": "Provider-free mixed-role capture.",
+            "report_task": {
+                "goal": "Preserve the report heading.",
+                "capability_ids": ["report.standard"],
+                "operations": [
+                    {
+                        "local_ref": "heading",
+                        "scope_ref": "report",
+                        "verb": "ENSURE",
+                        "object_kind": "report_field",
+                        "semantic_ref": "report_heading",
+                    }
+                ],
+            },
+            "section_tasks": [
+                {
+                    "goal": "Inspect a bounded test task.",
+                    "existing_section_hint": "Main",
+                    "scope_ref": "main",
+                    "capability_ids": ["section.log_plot"],
+                    "operations": [
+                        {
+                            "local_ref": "main_section",
+                            "scope_ref": "main",
+                            "verb": "ENSURE",
+                            "object_kind": "section",
+                            "semantic_ref": "main_section",
+                        }
+                    ],
+                }
+            ],
+        },
+        "ReportSpecialistObservation": {
+            "decision": {
+                "disposition": "clarification",
+                "explanation": "Synthetic report observation.",
+            },
+            "rationale": "Provider-free test response.",
+        },
+        "SectionSpecialistObservation": {
+            "decision": {
+                "disposition": "clarification",
+                "explanation": "Synthetic section observation.",
+            },
+            "rationale": "Provider-free test response.",
+        },
+    }
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        response_index = len(requests) - 1
+        return httpx.Response(
+            200,
+            request=request,
+            json={
+                "choices": [
+                    {
+                        "message": {
+                            "role": "assistant",
+                            "content": json.dumps(tuple(schemas.values())[response_index]),
+                        },
+                        "finish_reason": "stop",
+                    }
+                ],
+                "usage": {"prompt_tokens": 11, "completion_tokens": 5, "total_tokens": 16},
+            },
+        )
+
+    def client_factory(observer: object) -> httpx.AsyncClient:
+        client = httpx.AsyncClient(
+            transport=httpx.MockTransport(handler),
+            event_hooks={"request": [observer.on_request], "response": [observer.on_response]},
+        )
+        client._platform = "Linux"
+        return client
+
+    adapter = d5.create_live_adapter(
+        repo_root=REPO_ROOT,
+        artifact_root=tmp_path,
+        api_key="provider-free-test-token",
+        project_config=PROJECT_CONFIG,
+        base_url="http://mock.invalid/v1",
+        model="qwen4-test-model",
+        provider_name="openai_compat",
+        request_options={
+            "chat_template_kwargs": {"enable_thinking": False},
+            "reasoning_effort": "off",
+        },
+        max_retries_override=0,
+        logical_call_ceiling=3,
+        mixed_role_observation=True,
+        http_client_factory=client_factory,
+    )
+    backend = adapter.inner.call_source.backends[0]
+    d5_ledger = d5.D5LogicalCallLedger(max_logical_calls=3, max_physical_attempts=3)
+    d5_ledger.begin_turn("mixed-smoke")
+    adapter.observer.callback = d5_ledger.physical_attempt
+    backend.call_started = d5_ledger.record_d4_event
+    backend.call_completed = d5_ledger.record_d4_event
+    backend.call_aborted = d5_ledger.record_d4_event
+
+    async def generate_roles() -> None:
+        for response_model in (
+            _PlannerWirePlan,
+            ReportSpecialistObservation,
+            SectionSpecialistObservation,
+        ):
+            result = await backend.generate_structured(
+                StructuredGenerationRequest(
+                    system_prompt="synthetic system",
+                    user_prompt="synthetic request",
+                    timeout_seconds=5,
+                    temperature=0.0,
+                    max_output_tokens=4096,
+                ),
+                response_model=response_model,
+            )
+            assert result.value is not None
+
+    asyncio.run(generate_roles())
+
+    assert len(requests) == 3
+    assert [call["role"] for call in d5_ledger.calls] == [
+        "planner",
+        "report_worker",
+        "section_worker",
+    ]
+    assert [call["physical_attempt_count"] for call in d5_ledger.calls] == [1, 1, 1]
+    assert all(call["outcome"] == "completed" for call in d5_ledger.calls)
+    for request, expected_name in zip(
+        requests,
+        ("PlannerWirePlan", "ReportSpecialistObservation", "SectionSpecialistObservation"),
+        strict=True,
+    ):
+        body = json.loads(request.content)
+        assert body["response_format"]["json_schema"]["name"] == expected_name
+        assert body["temperature"] == 0
+        assert body["max_completion_tokens"] == 4096
+        assert body["chat_template_kwargs"]["enable_thinking"] is False
+        assert body["reasoning_effort"] == "off"
+
+    with pytest.raises(d4.PreflightError):
+        asyncio.run(
+            backend.generate_structured(
+                StructuredGenerationRequest(
+                    system_prompt="synthetic system",
+                    user_prompt="synthetic request",
+                    timeout_seconds=5,
+                    temperature=0.0,
+                    max_output_tokens=4096,
+                ),
+                response_model=ResponseAgentObservation,
+            )
+        )
+    assert len(requests) == 3
+    with pytest.raises(d4.CallCapExceeded):
+        asyncio.run(
+            backend.generate_structured(
+                StructuredGenerationRequest(
+                    system_prompt="synthetic system",
+                    user_prompt="synthetic request",
+                    timeout_seconds=5,
+                    temperature=0.0,
+                    max_output_tokens=4096,
+                ),
+                response_model=_PlannerWirePlan,
+            )
+        )
+    assert d5_ledger.logical_calls == 3
+    assert d5_ledger.physical_attempts == 3
+    assert adapter.inner.call_source.backends[0].delegate.client.max_retries == 0
 
 
 def _require_local_d5_sources() -> None:
