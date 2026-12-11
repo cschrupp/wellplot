@@ -1,5 +1,14 @@
 {
   "record_id": "WELLPLOT-CBL-CONSTRUCT-QWEN4-READINESS-001",
+  "notebook_http_rehearsal": {
+    "status": "BLOCKED_AT_CANONICAL_REQUEST_SCOPE_ADMISSION",
+    "regression": "tests/test_cbl_engineering_rehearsal.py::test_cbl_engineering_notebook_http_rehearsal",
+    "diagnostic": "planner.missing_requested_scope",
+    "finding": "The exact frozen stimulus declares both Main Pass and preservation-only Repeat Pass scopes. The canonical admission requires a planner task for both, rejecting the intended single-section assignment. Compilation also extracts 'to CBL Engineering Smoke' as a section target and 'existing Combo' as the track selector.",
+    "boundary": "Actual DirectNotebookSession.run, compiler and counted provider adapter were exercised with HTTP transport mocked. No worker, authoring publication or rendering was reached. The seeded output is byte-identical to a separately seeded canonical draft. D5 custody seals the rejection with exact logical/physical accounting.",
+    "resolution_requires": "Review of the frozen smoke stimulus or authorization to correct the production request compilation/admission contract; neither was changed by this harness-only rehearsal.",
+    "live_generation_calls": 0
+  },
   "status": "NON_GENERATIVE_IDENTITY_PASS_BASE_SERIALIZATION_PASS_MIXED_ROLE_CAPTURE_BLOCKED",
   "observed_at_local": "2026-12-10T20:15:32-04:00",
   "canonical_checkout": "/home/user/projects/well_log_os",

@@ -1,6 +1,7 @@
 {
   "status": "PROPOSED_NOT_AUTHORIZED_CAPTURE_GATE_BLOCKED",
-  "execution_preflight_status": "BLOCKED_UNTIL_MIXED_ROLE_NOTEBOOK_GRAPH_CUSTODY_QUALIFIED_PROVIDER_FREE",
+  "execution_preflight_status": "BLOCKED_BY_FROZEN_STIMULUS_CANONICAL_SCOPE_ADMISSION",
+  "notebook_rehearsal_diagnostic": "planner.missing_requested_scope: preservation-only Repeat Pass scope requires another task; the intended single-section smoke cannot reach workers under the current frozen stimulus and production contract. See readiness notebook_http_rehearsal.",
   "authority_id": "HA-CBL-CONSTRUCT-QWEN4-ENGINEERING-SMOKE-001",
   "namespace": "wellplot-cbl-construct-qwen4-engineering-smoke-20261210-001",
   "executable_checkpoint": "01eafbcc5f6b4ae4c044fd67db4c7057a06ead90",
