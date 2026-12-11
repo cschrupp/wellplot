@@ -17,7 +17,6 @@ from tests.test_nlp_d5_live_semantic_qualification import (
     REPO_ROOT,
     _authorization,
     _paths,
-    _ready,
 )
 
 from wellplot.agent.direct_notebook import _canonical_document_sha256
@@ -37,6 +36,7 @@ def test_cbl_engineering_notebook_http_rehearsal(tmp_path: Path) -> None:
             REPO_ROOT / "docs/research/WELLPLOT_CBL_CONSTRUCT_ENGINEERING_SMOKE_PROPOSAL.json"
         ).read_text()
     )
+    runtime_model = proposal["runtime"]["model"]
     requests = []
     handler_errors = []
     publication_calls = []
@@ -170,7 +170,7 @@ def test_cbl_engineering_notebook_http_rehearsal(tmp_path: Path) -> None:
             api_key="synthetic-only",
             project_config=PROJECT_CONFIG,
             base_url="http://mock.invalid/v1",
-            model=proposal["runtime"]["model"],
+            model=runtime_model,
             request_options=proposal["runtime"]["thinking_controls"],
             max_retries_override=0,
             logical_call_ceiling=6,
@@ -187,11 +187,31 @@ def test_cbl_engineering_notebook_http_rehearsal(tmp_path: Path) -> None:
             ),
         )
         paths = _paths(tmp_path, "cbl-http-rehearsal")
+        mock_readiness = d5.D5ReadinessProjection(
+            model_catalog=(runtime_model,),
+            model_path_basename=f"{runtime_model}.gguf",
+            model_path_fingerprint_sha256="a" * 64,
+            context_size=proposal["runtime"]["context_tokens"],
+            build_info="synthetic rehearsal identity; no endpoint checked",
+            total_slots=1,
+            chat_template_sha256=d4.sha256_text("synthetic-Qwen4-template"),
+            runtime_defaults_sha256="b" * 64,
+            thinking_off=True,
+            structured_output_contract="json_schema",
+        )
+        mock_authorization = replace(
+            _authorization(campaign_id=paths.campaign_id),
+            model=runtime_model,
+            sdk_max_retries=0,
+            minimum_context_size=proposal["runtime"]["context_tokens"],
+            runtime_defaults_sha256=mock_readiness.runtime_defaults_sha256,
+            endpoint_identity=mock_readiness.as_dict(),
+        )
         custody = d5.D5CampaignCustody.prepare(
             paths,
-            authorization=_authorization(campaign_id=paths.campaign_id),
-            provenance={"mock_http": True},
-            readiness=_ready().projection,
+            authorization=mock_authorization,
+            provenance={"mock_http": True, "mock_readiness": True},
+            readiness=mock_readiness,
             mode="smoke",
             logical_call_ceiling=6,
             physical_attempt_ceiling=6,
@@ -338,3 +358,4 @@ def test_cbl_engineering_notebook_http_rehearsal(tmp_path: Path) -> None:
         assert terminal["completed_turns"] == 1
         assert terminal["decision"] == "PASS"
         assert terminal["model_io_sha256"]
+        assert json.loads(paths.state.read_text())["model"] == runtime_model

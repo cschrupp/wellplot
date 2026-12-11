@@ -34,10 +34,10 @@
     "terminal_custody": {
       "decision": "PASS",
       "campaign_id": "cbl-http-rehearsal",
-      "terminal_sha256": "5efe0f293216884a5877a8438c190e76c8696a5171dcfc2b4e6e07b1d6ef66b0",
-      "summary_sha256": "d3bef9036595149930aa0595e2f4bcc8a33d9e7494642aa7d823a9d2bf9ca3f3",
-      "state_sha256": "2c404a9f69ceb24515a46f2b9c32f19e33d1bc941261ab11fe58b98664e3e163",
-      "journal_sha256": "1b85647b875d9989a55a11636d1c5ba8663baf898cff1affdf93620e5189ea30",
+      "terminal_sha256": "0374fe84cb33e9cd79b2945ae5e63255137531c7ea7644e552c9af2d55b34e17",
+      "summary_sha256": "89ec5089d26544c22c12e9aa224d93977a9b275fdbf0ff5838ee41b0424f1675",
+      "state_sha256": "69446cd42d6d5560f3a02cf4f13391619981d33338bf31322452f41f425382f6",
+      "journal_sha256": "4827c7bf1fc408b6ce01c1cee1a5dc3965590793919b8e46887ff15e32a67798",
       "evidence_sha256": "a3c3e160442f2c0431a7d850d70fbd635e918b29fd03fe4dc24f4fa4a3ca5a44",
       "model_io_sha256": "e6d0f6b1e38c6172a69303f1286e0a8aa5bb5eb9a7fd050dd1c9fc9744707a35"
     },

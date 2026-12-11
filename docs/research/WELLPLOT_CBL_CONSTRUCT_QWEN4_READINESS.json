@@ -22,20 +22,20 @@
     },
     "custody": {
       "campaign_id": "cbl-http-rehearsal",
-      "temporary_evidence_directory": "/tmp/wellplot-cbl-rehearsal-final-20261211b/test_cbl_engineering_notebook_0/evidence",
-      "terminal_sha256": "5efe0f293216884a5877a8438c190e76c8696a5171dcfc2b4e6e07b1d6ef66b0",
-      "summary_sha256": "d3bef9036595149930aa0595e2f4bcc8a33d9e7494642aa7d823a9d2bf9ca3f3",
-      "state_sha256": "2c404a9f69ceb24515a46f2b9c32f19e33d1bc941261ab11fe58b98664e3e163",
-      "journal_sha256": "1b85647b875d9989a55a11636d1c5ba8663baf898cff1affdf93620e5189ea30",
+      "temporary_evidence_directory": "/tmp/wellplot-cbl-rehearsal-final-20261211c/test_cbl_engineering_notebook_0/evidence",
+      "terminal_sha256": "0374fe84cb33e9cd79b2945ae5e63255137531c7ea7644e552c9af2d55b34e17",
+      "summary_sha256": "89ec5089d26544c22c12e9aa224d93977a9b275fdbf0ff5838ee41b0424f1675",
+      "state_sha256": "69446cd42d6d5560f3a02cf4f13391619981d33338bf31322452f41f425382f6",
+      "journal_sha256": "4827c7bf1fc408b6ce01c1cee1a5dc3965590793919b8e46887ff15e32a67798",
       "evidence_sha256": "a3c3e160442f2c0431a7d850d70fbd635e918b29fd03fe4dc24f4fa4a3ca5a44",
       "model_io_sha256": "e6d0f6b1e38c6172a69303f1286e0a8aa5bb5eb9a7fd050dd1c9fc9744707a35"
     },
     "readback_comparison": "The saved YAML was compared against the canonical persisted mapping derived from the captured private candidate. Reloaded section and track projections were compared to the seeded canonical projection to tolerate serializer defaults without masking document changes.",
-    "runtime_boundary": "Only HTTP transport was mocked. The outgoing request bodies use the proposed Qwen4 model and controls. Custody readiness metadata in this test is synthetic; no remote runtime identity was rechecked and remote structured-output/control behavior remains unqualified.",
+    "runtime_boundary": "Only HTTP transport was mocked. The outgoing request bodies and synthetic custody identity use the proposed Qwen4 model and 65,536 context. No remote runtime identity was rechecked; remote structured-output/control behavior remains unqualified.",
     "focused_validation": "1 passed in 92.05s; Ruff check, Ruff format check, and git diff --check passed",
     "preparation_head_at_test": "495fede6f3ca47a732dbd15d4be123cbeb964474",
-    "stimulus_descriptor_sha256": "139fee74381936a9b51b0dde297b5cc661771855091d54cf050e3203c823aab4",
-    "rehearsal_test_sha256": "7aafdc407de322b23e39c518a860147008aaa51117bc21acb358653166577fb7"
+    "stimulus_descriptor_sha256": "5f8c9c2eaa7ca8cc034b39a3d5ab8e08106e069de13873fb8e16e8565b247fd7",
+    "rehearsal_test_sha256": "51f35d68939529b70a4328de608beb0d4caa6d9b474a82cbd3ef6bec5a83973d"
   },
   "superseded_notebook_http_rehearsal": {
     "status": "BLOCKED_AT_CANONICAL_REQUEST_SCOPE_ADMISSION",
@@ -49,7 +49,7 @@
     "live_generation_calls": 0
   },
   "status": "MOCKED_NOTEBOOK_REHEARSAL_PASS_LIVE_SMOKE_AUTHORITY_PENDING",
-  "observed_at_local": "2026-12-11T16:44:49-04:00",
+  "observed_at_local": "2026-12-11T16:49:44-04:00",
   "canonical_checkout": "/home/user/projects/well_log_os",
   "preparation_head": "9900cd34c9ba2e742077777c55722825a7bc70db",
   "frozen_executable": "01eafbcc5f6b4ae4c044fd67db4c7057a06ead90",
@@ -148,7 +148,7 @@
     "evidence_boundary": "The focused notebook rehearsal executes the complete canonical notebook graph and verifies model-I/O bodies and D5 terminal digests; the previous direct backend test remains as complementary call-cap coverage.",
     "required_before_smoke": "No further mocked notebook rehearsal is required. A separately authorized live engineering smoke must still repeat non-generative readiness in its launch context.",
     "notebook_graph_test": "tests/test_cbl_engineering_rehearsal.py::test_cbl_engineering_notebook_http_rehearsal",
-    "notebook_terminal_sha256": "5efe0f293216884a5877a8438c190e76c8696a5171dcfc2b4e6e07b1d6ef66b0",
+    "notebook_terminal_sha256": "0374fe84cb33e9cd79b2945ae5e63255137531c7ea7644e552c9af2d55b34e17",
     "implementation_changed": true,
     "focused_test": "tests/test_nlp_d5_live_semantic_qualification.py::test_mixed_role_counting_backend_captures_canonical_provider_requests",
     "focused_validation": "Previous mixed-role selection: 13 passed. Full mocked notebook rehearsal: 1 passed in 78.52s; Ruff check, Ruff format check, and git diff --check passed."
