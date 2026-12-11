@@ -1,12 +1,15 @@
 """HTTP-only rehearsal of the proposed canonical CBL engineering smoke."""
 
 import asyncio
+import hashlib
 import json
 import tempfile
 from dataclasses import replace
 from pathlib import Path
+from unittest.mock import patch
 
 import httpx
+import yaml
 from scripts import nlp_d4_live_acceptance as d4
 from scripts import nlp_d5_live_semantic_qualification as d5
 from tests.test_nlp_d5_live_semantic_qualification import (
@@ -17,9 +20,14 @@ from tests.test_nlp_d5_live_semantic_qualification import (
     _ready,
 )
 
+from wellplot.agent.direct_notebook import _canonical_document_sha256
 from wellplot.agent.results import AuthoringResult
 from wellplot.agent.session import AgentSessionConfig
-from wellplot.mcp.service import create_logfile_draft
+from wellplot.authoring import (
+    authoring_document_to_logfile_mapping,
+    load_authoring_document,
+)
+from wellplot.mcp import service as mcp_service
 
 
 def test_cbl_engineering_notebook_http_rehearsal(tmp_path: Path) -> None:
@@ -30,21 +38,31 @@ def test_cbl_engineering_notebook_http_rehearsal(tmp_path: Path) -> None:
         ).read_text()
     )
     requests = []
+    handler_errors = []
+    publication_calls = []
+    publication_candidates = []
     with tempfile.TemporaryDirectory(prefix="cbl-rehearsal-", dir=REPO_ROOT) as directory:
         root = Path(directory)
         scaffold, output = root / "seed.log.yaml", root / "smoke.log.yaml"
         d4.D4CampaignAdapter(REPO_ROOT, root, None, None)._write_cbl_scaffold(scaffold)
 
         async def respond(request: httpx.Request) -> httpx.Response:
+            try:
+                return await make_response(request)
+            except Exception as exc:
+                handler_errors.append(repr(exc))
+                raise
+
+        async def make_response(request: httpx.Request) -> httpx.Response:
             body = json.loads(request.content)
             requests.append(body)
             name = body["response_format"]["json_schema"]["name"]
             if name == "PlannerWirePlan":
                 value = {
                     "version": "wellplot.semantic-plan.v2",
-                    "summary": "Set well and plot CBL on Main Combo; preserve Repeat.",
+                    "summary": "Set the well field and plot CBL in Main Pass on Combo.",
                     "report_task": {
-                        "goal": "Set well to CBL Engineering Smoke.",
+                        "goal": "Set the well value to CBL Engineering Smoke.",
                         "capability_ids": ["report.standard"],
                         "operations": [
                             {
@@ -65,9 +83,9 @@ def test_cbl_engineering_notebook_http_rehearsal(tmp_path: Path) -> None:
                     },
                     "section_tasks": [
                         {
-                            "goal": "Plot CBL on existing Combo track.",
+                            "goal": "Plot CBL on Combo in Main Pass.",
                             "existing_section_hint": "Main Pass",
-                            "source_hints": [],
+                            "source_hints": ["CBL_Main.dlis"],
                             "scope_ref": "main_pass",
                             "capability_ids": ["section.log_plot", "track.normal", "binding.curve"],
                             "operations": [
@@ -92,7 +110,19 @@ def test_cbl_engineering_notebook_http_rehearsal(tmp_path: Path) -> None:
                         {"slot_id": "general.well", "value": "CBL Engineering Smoke"}
                     ]
                 }
-            elif name == "ReconstructSectionAction":
+            elif name == "AddBindingAction":
+                context = json.loads(body["messages"][1]["content"])
+                contract = context["section_work_contract"]
+                (binding,) = contract["required_bindings"]
+                value = {
+                    "action": "add_binding",
+                    "target": {"handle": contract["target_handle"]},
+                    "binding": {
+                        "semantic_id": binding["handle"],
+                        "channel": "CBL",
+                    },
+                }
+            elif name in {"ReconstructSectionAction", "SectionSpecialistObservation"}:
                 context = json.loads(body["messages"][1]["content"])
                 contract = context["section_work_contract"]
                 value = {
@@ -174,27 +204,130 @@ def test_cbl_engineering_notebook_http_rehearsal(tmp_path: Path) -> None:
 
         async def execute() -> AuthoringResult:
             try:
-                return await adapter.inner.session.run(
-                    goal=proposal["stimulus"], output_logfile=output, source_logfile_path=scaffold
-                )
+                original_publish = mcp_service.persist_authoring_document
+
+                def counted_publish(document: object, *args: object, **kwargs: object) -> object:
+                    publication_calls.append(True)
+                    publication_candidates.append(document)
+                    return original_publish(document, *args, **kwargs)
+
+                with patch.object(
+                    mcp_service, "persist_authoring_document", side_effect=counted_publish
+                ):
+                    return await adapter.inner.session.run(
+                        goal=proposal["stimulus"],
+                        output_logfile=output,
+                        source_logfile_path=scaffold,
+                    )
             finally:
                 await adapter.inner.call_source.backends[0].delegate.client.close()
 
         result = asyncio.run(execute())
-        assert not result.report_facts["success"]
-        assert not result.report_facts["changed"]
-        assert result.submitted_intent is None
-        diagnostics = result.report_facts["compilation"]["diagnostics"]
-        assert [item["code"] for item in diagnostics] == ["planner.missing_requested_scope"]
-        expected = root / "expected.log.yaml"
-        create_logfile_draft(
-            str(expected), source_logfile_path=str(scaffold), overwrite=True, root=REPO_ROOT
+        assert result.report_facts["success"], json.dumps(
+            {
+                "schemas": [item["response_format"]["json_schema"]["name"] for item in requests],
+                "handler_errors": handler_errors,
+                "result": result.report_facts,
+            },
+            indent=2,
         )
-        assert output.read_bytes() == expected.read_bytes()
+        assert result.report_preview_png and result.section_preview_png
+        assert result.report_facts["host_stage_evidence"]["render"] == "PASS"
+        assert result.report_facts["host_stage_evidence"]["persistence"] == "PASS"
+        assert result.report_facts["host_stage_evidence"]["reload"] == "PASS"
+        assert publication_calls == [True]
+        saved_mapping = yaml.safe_load(output.read_text())
+        saved_document = load_authoring_document(output)
+        seed_document = load_authoring_document(scaffold)
+        (private_candidate,) = publication_candidates
+        assert (
+            _canonical_document_sha256(private_candidate)
+            == result.report_facts["private_candidate_sha256"]
+        )
+        expected_saved_mapping = authoring_document_to_logfile_mapping(private_candidate)
+        assert saved_mapping == expected_saved_mapping
+        assert result.draft_text == output.read_text()
+        saved_sections = saved_mapping["document"]["layout"]["log_sections"]
+        seed_projection = authoring_document_to_logfile_mapping(seed_document)
+        seed_sections = seed_projection["document"]["layout"]["log_sections"]
+        assert saved_sections[1] == seed_sections[1]
+        assert any(
+            item.slot_id == "general.well" and item.value.value == "CBL Engineering Smoke"
+            for item in saved_document.header.general_fields
+        )
+        main_tracks = saved_sections[0]["tracks"]
+        combo = next(track for track in main_tracks if track["title"] == "Combo")
+        seed_combo = next(
+            track for track in seed_sections[0]["tracks"] if track["title"] == "Combo"
+        )
+        assert combo == seed_combo
+        saved_combo = next(
+            track for track in saved_document.sections[0].tracks if track.title == "Combo"
+        )
+        assert [binding.channel for binding in saved_combo.bindings].count("CBL") == 1
+        (saved_cbl,) = [
+            binding
+            for binding in saved_document.sections[0].tracks[0].bindings
+            if binding.channel == "CBL"
+        ]
+        physical_ref = saved_cbl.physical_ref
+        assert physical_ref is not None
+        assert Path(physical_ref.source_id).name == "CBL_Main.dlis"
+        assert physical_ref.source_sha256 == proposal["source"]["sha256"]
+        assert (
+            physical_ref.address.channel_fingerprint
+            == proposal["source"]["physical_channel"]["object_fingerprint"]
+        )
+        assert (
+            physical_ref.address.logical_file_index
+            == proposal["source"]["physical_channel"]["logical_file_index"]
+        )
+        assert physical_ref.address.frame_fingerprint == "T.FRAME-I.60B-O.62-C.0"
+        assert len(requests) == 3
+        schemas = [item["response_format"]["json_schema"]["name"] for item in requests]
+        assert schemas == ["PlannerWirePlan", "ReportSemanticResponse", "AddBindingAction"]
+        assert all(item["model"] == proposal["runtime"]["model"] for item in requests)
+        assert all(item["temperature"] == 0 for item in requests)
+        assert all(item["max_completion_tokens"] == 4096 for item in requests)
         assert all(
-            body["response_format"]["json_schema"]["name"] == "PlannerWirePlan" for body in requests
+            item["chat_template_kwargs"] == {"enable_thinking": False}
+            and item["reasoning_effort"] == "off"
+            for item in requests
         )
-        custody.finish("FAIL", attribution="REQUEST_SCOPE_ADMISSION", rows=[])
+        roles = [call["role"] for call in custody.ledger.calls]
+        assert roles == ["planner", "report_worker", "section_worker"]
+        assert all(call["physical_attempt_count"] == 1 for call in custody.ledger.calls)
+        model_io_rows = [
+            json.loads(line) for line in paths.model_io.read_text().splitlines() if line.strip()
+        ]
+        request_rows = [row for row in model_io_rows if row.get("event") == "physical_request"]
+        response_rows = [row for row in model_io_rows if row.get("event") == "physical_response"]
+        assert len(request_rows) == len(response_rows) == 3
+        assert [row["role"] for row in request_rows] == roles
+        assert [row["role"] for row in response_rows] == roles
+        assert all(row["http_status"] == 200 for row in response_rows)
+        for request_row in request_rows:
+            captured = json.loads(request_row["request_body"])
+            assert (
+                captured["response_format"]["json_schema"]["name"]
+                == schemas[request_row["logical_call_index"] - 1]
+            )
+        turn_record = {
+            "turn_id": "engineering",
+            "outcome": "PASS",
+            "stimulus_sha256": hashlib.sha256(proposal["stimulus"].encode()).hexdigest(),
+            "logical_calls_by_role": {role: roles.count(role) for role in sorted(set(roles))},
+            "publication_count": len(publication_calls),
+            "readback": "PASS",
+            "rendering": "PASS",
+            "preservation": "PASS",
+        }
+        custody.append_turn(turn_record)
+        custody.finish(
+            "PASS",
+            attribution="PROVIDER_FREE_ENGINEERING_REHEARSAL",
+            rows=[turn_record],
+        )
         d5.verify_custody_artifacts(paths)
         terminal = json.loads(paths.terminal.read_text())
         assert (
@@ -202,3 +335,6 @@ def test_cbl_engineering_notebook_http_rehearsal(tmp_path: Path) -> None:
             == terminal["physical_generation_attempts"]
             == len(requests)
         )
+        assert terminal["completed_turns"] == 1
+        assert terminal["decision"] == "PASS"
+        assert terminal["model_io_sha256"]

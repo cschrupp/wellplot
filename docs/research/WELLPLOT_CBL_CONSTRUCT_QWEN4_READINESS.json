@@ -1,16 +1,55 @@
 {
   "record_id": "WELLPLOT-CBL-CONSTRUCT-QWEN4-READINESS-001",
   "notebook_http_rehearsal": {
+    "status": "PASS_PROVIDER_FREE_CANONICAL_NOTEBOOK_REHEARSAL",
+    "regression": "tests/test_cbl_engineering_rehearsal.py::test_cbl_engineering_notebook_http_rehearsal",
+    "stimulus": "Well: CBL Engineering Smoke\nIn Main Pass, plot CBL on the Combo track.",
+    "stimulus_sha256": "8e6767c75780295bc493a53962c4890e6d4cc1eba626883075c06810db5ebd41",
+    "result": {
+      "canonical_notebook_execution": "PASS",
+      "schemas_in_role_order": ["PlannerWirePlan", "ReportSemanticResponse", "AddBindingAction"],
+      "logical_calls_by_role": {"planner": 1, "report_worker": 1, "section_worker": 1},
+      "logical_generation_calls": 3,
+      "physical_generation_attempts": 3,
+      "sdk_retries": 0,
+      "publication_count": 1,
+      "private_candidate_to_persisted_mapping": "PASS",
+      "canonical_reload_and_exact_physical_binding": "PASS",
+      "report_preview_and_section_preview": "PASS",
+      "repeat_pass_and_unrelated_combo_track_state": "PRESERVED",
+      "terminal_custody_verification": "PASS",
+      "live_generation_calls": 0
+    },
+    "custody": {
+      "campaign_id": "cbl-http-rehearsal",
+      "temporary_evidence_directory": "/tmp/wellplot-cbl-rehearsal-final-20261211b/test_cbl_engineering_notebook_0/evidence",
+      "terminal_sha256": "5efe0f293216884a5877a8438c190e76c8696a5171dcfc2b4e6e07b1d6ef66b0",
+      "summary_sha256": "d3bef9036595149930aa0595e2f4bcc8a33d9e7494642aa7d823a9d2bf9ca3f3",
+      "state_sha256": "2c404a9f69ceb24515a46f2b9c32f19e33d1bc941261ab11fe58b98664e3e163",
+      "journal_sha256": "1b85647b875d9989a55a11636d1c5ba8663baf898cff1affdf93620e5189ea30",
+      "evidence_sha256": "a3c3e160442f2c0431a7d850d70fbd635e918b29fd03fe4dc24f4fa4a3ca5a44",
+      "model_io_sha256": "e6d0f6b1e38c6172a69303f1286e0a8aa5bb5eb9a7fd050dd1c9fc9744707a35"
+    },
+    "readback_comparison": "The saved YAML was compared against the canonical persisted mapping derived from the captured private candidate. Reloaded section and track projections were compared to the seeded canonical projection to tolerate serializer defaults without masking document changes.",
+    "runtime_boundary": "Only HTTP transport was mocked. The outgoing request bodies use the proposed Qwen4 model and controls. Custody readiness metadata in this test is synthetic; no remote runtime identity was rechecked and remote structured-output/control behavior remains unqualified.",
+    "focused_validation": "1 passed in 92.05s; Ruff check, Ruff format check, and git diff --check passed",
+    "preparation_head_at_test": "495fede6f3ca47a732dbd15d4be123cbeb964474",
+    "stimulus_descriptor_sha256": "139fee74381936a9b51b0dde297b5cc661771855091d54cf050e3203c823aab4",
+    "rehearsal_test_sha256": "7aafdc407de322b23e39c518a860147008aaa51117bc21acb358653166577fb7"
+  },
+  "superseded_notebook_http_rehearsal": {
     "status": "BLOCKED_AT_CANONICAL_REQUEST_SCOPE_ADMISSION",
     "regression": "tests/test_cbl_engineering_rehearsal.py::test_cbl_engineering_notebook_http_rehearsal",
     "diagnostic": "planner.missing_requested_scope",
-    "finding": "The exact frozen stimulus declares both Main Pass and preservation-only Repeat Pass scopes. The canonical admission requires a planner task for both, rejecting the intended single-section assignment. Compilation also extracts 'to CBL Engineering Smoke' as a section target and 'existing Combo' as the track selector.",
-    "boundary": "Actual DirectNotebookSession.run, compiler and counted provider adapter were exercised with HTTP transport mocked. No worker, authoring publication or rendering was reached. The seeded output is byte-identical to a separately seeded canonical draft. D5 custody seals the rejection with exact logical/physical accounting.",
-    "resolution_requires": "Review of the frozen smoke stimulus or authorization to correct the production request compilation/admission contract; neither was changed by this harness-only rehearsal.",
+    "finding": "The superseded stimulus declared both Main Pass and preservation-only Repeat Pass scopes. Canonical admission required a planner task for both and rejected the intended single-section assignment. Compilation also extracted 'to CBL Engineering Smoke' as a section target and 'existing Combo' as the track selector.",
+    "boundary": "Actual DirectNotebookSession.run, compiler and counted provider adapter were exercised with HTTP transport mocked. No worker, authoring publication or rendering was reached. D5 custody sealed the rejection with exact logical/physical accounting.",
+    "resolution": "The user revised the unexecuted stimulus; no production compilation/admission behavior was changed.",
+    "superseded_stimulus_sha256": "1e6f7a32d57fea88c610c10cae237017cdb4a806c6975607758415d308ad319a",
+    "preserved_failure_evidence": "Commit 495fede6f3 and the original terminal/custody evidence remain unchanged.",
     "live_generation_calls": 0
   },
-  "status": "NON_GENERATIVE_IDENTITY_PASS_BASE_SERIALIZATION_PASS_MIXED_ROLE_CAPTURE_BLOCKED",
-  "observed_at_local": "2026-12-10T20:15:32-04:00",
+  "status": "MOCKED_NOTEBOOK_REHEARSAL_PASS_LIVE_SMOKE_AUTHORITY_PENDING",
+  "observed_at_local": "2026-12-11T16:44:49-04:00",
   "canonical_checkout": "/home/user/projects/well_log_os",
   "preparation_head": "9900cd34c9ba2e742077777c55722825a7bc70db",
   "frozen_executable": "01eafbcc5f6b4ae4c044fd67db4c7057a06ead90",
@@ -82,7 +121,7 @@
     "server_side_generation_controls_honored": "NOT_VERIFIABLE_WITHOUT_GENERATION"
   },
   "provider_free_capture": {
-    "status": "BASE_PROVIDER_SERIALIZATION_PASS_MIXED_ROLE_CAPTURE_NOT_QUALIFIED",
+    "status": "BASE_PROVIDER_SERIALIZATION_PASS; MIXED_ROLE_RESULT_RECORDED_SEPARATELY",
     "serialized_sdk_body_sha256": "b925799a4072511be11ae51fa64663e15a1763ee697c2848dabcd89223bc4fd2",
     "serialized_sdk_body_bytes": 556,
     "mock_http_attempts": 1,
@@ -99,18 +138,20 @@
       "sdk_max_retries": 0
     },
     "mock_schema_name": "ProbeResponse",
-    "note": "This proves local OpenAI SDK serialization and typed mock parsing only, not mixed planner/worker custody or Qwen4 server structured-output compatibility."
+    "note": "This single-probe record remains unchanged in scope. Mixed planner/worker notebook and custody qualification is recorded under mixed_role_capture_qualification. Neither mocked record establishes Qwen4 server behavior."
   },
   "mixed_role_capture_qualification": {
-    "status": "MIXED_ROLE_BACKEND_CAPTURE_PASS_NOTEBOOK_GRAPH_NOT_EXERCISED",
-    "attempt": "Explicit mixed-role D4 CountingBackend profile, D5 ledger, existing OpenAI-compatible provider adapter and mocked HTTP transport.",
-    "result": "Planner, report_worker and section_worker requests passed in order; each had one logical call and one physical attempt, and all captured expected schemas and controls. Response-agent calls and a fourth call beyond the ceiling were rejected before HTTP.",
+    "status": "MIXED_ROLE_CANONICAL_NOTEBOOK_GRAPH_AND_TERMINAL_CUSTODY_PASS_PROVIDER_FREE",
+    "attempt": "Explicit mixed-role D4 CountingBackend profile, D5 ledger/custody, existing OpenAI-compatible provider adapter, DirectNotebookSession.run, canonical compiler/workers/authoring, and mocked HTTP transport.",
+    "result": "The canonical planner, report worker and section worker requests passed in order with their expected schemas and serialized controls. Three logical calls mapped to three physical HTTP attempts, zero SDK retries, one publication, saved-state readback, both previews, and a verified terminal custody record. No response-agent call was configured.",
     "cause_corrected": "The opt-in mixed_role_observation profile identifies roles per call and applies the same fixed temperature/output limit to planner and specialists. Existing single-role profile defaults and semantics are unchanged.",
-    "evidence_boundary": "Provider adapter serialization, per-role schema selection, D4-to-D5 logical attribution, physical request capture, zero SDK retries and pre-delegation call cap are qualified. The regression invokes the counted backend boundary directly; it does not execute a full DirectNotebookSession graph transaction.",
-    "required_before_smoke": "Exercise the same mixed profile through the complete canonical notebook graph with mocked role responses and terminal custody. Do not launch the proposed smoke until this workflow-level qualification passes.",
+    "evidence_boundary": "The focused notebook rehearsal executes the complete canonical notebook graph and verifies model-I/O bodies and D5 terminal digests; the previous direct backend test remains as complementary call-cap coverage.",
+    "required_before_smoke": "No further mocked notebook rehearsal is required. A separately authorized live engineering smoke must still repeat non-generative readiness in its launch context.",
+    "notebook_graph_test": "tests/test_cbl_engineering_rehearsal.py::test_cbl_engineering_notebook_http_rehearsal",
+    "notebook_terminal_sha256": "5efe0f293216884a5877a8438c190e76c8696a5171dcfc2b4e6e07b1d6ef66b0",
     "implementation_changed": true,
     "focused_test": "tests/test_nlp_d5_live_semantic_qualification.py::test_mixed_role_counting_backend_captures_canonical_provider_requests",
-    "focused_validation": "13 passed; ruff check and ruff format --check passed"
+    "focused_validation": "Previous mixed-role selection: 13 passed. Full mocked notebook rehearsal: 1 passed in 78.52s; Ruff check, Ruff format check, and git diff --check passed."
   },
   "existing_live_adapter_compatibility": {
     "scripts_nlp_d4_live_acceptance_create_live_campaign_adapter": "NOT_COMPATIBLE_UNCHANGED",

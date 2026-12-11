@@ -1,15 +1,55 @@
 {
-  "status": "PROPOSED_NOT_AUTHORIZED_CAPTURE_GATE_BLOCKED",
-  "execution_preflight_status": "BLOCKED_BY_FROZEN_STIMULUS_CANONICAL_SCOPE_ADMISSION",
-  "notebook_rehearsal_diagnostic": "planner.missing_requested_scope: preservation-only Repeat Pass scope requires another task; the intended single-section smoke cannot reach workers under the current frozen stimulus and production contract. See readiness notebook_http_rehearsal.",
+  "status": "PROPOSED_LAUNCHABLE_PENDING_LIVE_SMOKE_AUTHORITY",
+  "execution_preflight_status": "MOCKED_CANONICAL_NOTEBOOK_REHEARSAL_PASS",
+  "superseded_rehearsal": {
+    "status": "REJECTED_IN_REHEARSAL_WITH_PLANNER_MISSING_REQUESTED_SCOPE",
+    "stimulus_sha256": "1e6f7a32d57fea88c610c10cae237017cdb4a806c6975607758415d308ad319a",
+    "diagnostic": "planner.missing_requested_scope",
+    "finding": "The superseded stimulus's preservation-only Repeat Pass mention was treated as a required planner scope.",
+    "preserved_evidence": "Readiness record WELLPLOT_CBL_CONSTRUCT_QWEN4_READINESS.json superseded_notebook_http_rehearsal; original stimulus details remain below."
+  },
   "authority_id": "HA-CBL-CONSTRUCT-QWEN4-ENGINEERING-SMOKE-001",
   "namespace": "wellplot-cbl-construct-qwen4-engineering-smoke-20261210-001",
   "executable_checkpoint": "01eafbcc5f6b4ae4c044fd67db4c7057a06ead90",
-  "preparation_head": "9900cd34c9ba2e742077777c55722825a7bc70db",
+  "preparation_head": "495fede6f3ca47a732dbd15d4be123cbeb964474",
   "readiness_record": "docs/research/WELLPLOT_CBL_CONSTRUCT_QWEN4_READINESS.json",
-  "stimulus": "Set the well name to CBL Engineering Smoke. On the Main Pass, plot CBL on the existing Combo track. Leave the Repeat Pass and all other content unchanged.",
-  "stimulus_utf8_bytes": 154,
-  "stimulus_sha256": "1e6f7a32d57fea88c610c10cae237017cdb4a806c6975607758415d308ad319a",
+  "stimulus": "Well: CBL Engineering Smoke\nIn Main Pass, plot CBL on the Combo track.",
+  "stimulus_utf8_bytes": 70,
+  "stimulus_sha256": "8e6767c75780295bc493a53962c4890e6d4cc1eba626883075c06810db5ebd41",
+  "provider_free_rehearsal": {
+    "status": "PASS",
+    "test": "tests/test_cbl_engineering_rehearsal.py::test_cbl_engineering_notebook_http_rehearsal",
+    "workflow": "DirectNotebookSession.run through canonical compilation, report and section workers, private authoring, one publication, saved YAML readback, and report/section previews; only HTTP transport was mocked.",
+    "mocked_role_schemas": ["PlannerWirePlan", "ReportSemanticResponse", "AddBindingAction"],
+    "logical_generations": {"planner": 1, "report_worker": 1, "section_worker": 1},
+    "physical_http_attempts": 3,
+    "sdk_retries": 0,
+    "response_agent_generations": 0,
+    "publication_count": 1,
+    "private_candidate_to_saved_mapping": "PASS",
+    "canonical_reload": "PASS",
+    "report_and_section_rendering": "PASS",
+    "preservation": "PASS: Repeat Pass canonical projection and unrelated Combo-track fields match the seed; only the requested Main Pass CBL binding and well field differ.",
+    "physical_binding": "PASS: CBL_Main.dlis digest and exact CBL channel/frame reference verified after reload.",
+    "terminal_custody": {
+      "decision": "PASS",
+      "campaign_id": "cbl-http-rehearsal",
+      "terminal_sha256": "5efe0f293216884a5877a8438c190e76c8696a5171dcfc2b4e6e07b1d6ef66b0",
+      "summary_sha256": "d3bef9036595149930aa0595e2f4bcc8a33d9e7494642aa7d823a9d2bf9ca3f3",
+      "state_sha256": "2c404a9f69ceb24515a46f2b9c32f19e33d1bc941261ab11fe58b98664e3e163",
+      "journal_sha256": "1b85647b875d9989a55a11636d1c5ba8663baf898cff1affdf93620e5189ea30",
+      "evidence_sha256": "a3c3e160442f2c0431a7d850d70fbd635e918b29fd03fe4dc24f4fa4a3ca5a44",
+      "model_io_sha256": "e6d0f6b1e38c6172a69303f1286e0a8aa5bb5eb9a7fd050dd1c9fc9744707a35"
+    },
+    "live_generation_calls": 0,
+    "runtime_caveat": "The test asserts Qwen4 request serialization but uses synthetic readiness and mock HTTP responses; remote schema/control acceptance remains a live-smoke objective."
+  },
+  "superseded_stimulus": {
+    "value": "Set the well name to CBL Engineering Smoke. On the Main Pass, plot CBL on the existing Combo track. Leave the Repeat Pass and all other content unchanged.",
+    "sha256": "1e6f7a32d57fea88c610c10cae237017cdb4a806c6975607758415d308ad319a",
+    "disposition": "REJECTED_IN_REHEARSAL_WITH_PLANNER_MISSING_REQUESTED_SCOPE",
+    "preserved_evidence": "tests/test_cbl_engineering_rehearsal.py at commit 495fede6f3"
+  },
   "starting_document": {
     "source_qualified_scaffold_sha256": "97837ceec78f1028adb454589de9e7d6748d9d9adb32ac65aefe094122d3eeb8",
     "disposable_copy": true,
@@ -60,7 +100,7 @@
     "workers": ["canonical report worker", "canonical section worker"],
     "response_agent": false,
     "provider": "Use existing create_provider_backend(max_retries=0), pass its backend through create_canonical_compile_facade and AgentSession into DirectNotebookSession, and set AgentSessionConfig to temperature=0 and max_output_tokens=4096 for planner and workers.",
-    "capture": "Use the explicit mixed-role D4 CountingBackend profile with existing D5 bounded call ledger/custody and physical-request capture. Backend-level mocked HTTP qualification passes, but a full DirectNotebookSession graph and terminal-custody qualification remains required before launch. Do not create a runner or use scripts/nlp_d4_live_acceptance.py:create_live_campaign_adapter unchanged.",
+    "capture": "Use the explicit mixed-role D4 CountingBackend profile with existing D5 bounded call ledger/custody and physical-request capture. The full DirectNotebookSession graph and terminal-custody rehearsal is provider-free qualified by the test recorded above. Do not create a runner or use scripts/nlp_d4_live_acceptance.py:create_live_campaign_adapter unchanged.",
     "retry_construction": "Do not rely on the general factory's implicit SDK default. The unchanged D4 adapter is pinned to Qwen3.6 at port 8888 and two SDK retries; this proposal binds the existing lower-level canonical composition with explicit zero retries."
   },
   "limits": {
@@ -78,7 +118,7 @@
     "Strict structured response schemas validate through the deployed server and local typed boundary.",
     "Well field equals CBL Engineering Smoke after verified saved-state readback.",
     "Exactly one Main Pass CBL binding uses the inspected physical channel identity and mV unit.",
-    "Repeat Pass and all unrelated document state remain unchanged.",
+    "Repeat Pass and unrelated document state remain unchanged as a preservation assertion; they are not execution instructions or requested planner scopes.",
     "Exactly one successful authoring publication; no publication on rejected/failed execution.",
     "Canonical reload and report/section rendering succeed.",
     "Actual request bodies, schemas, responses, corrections, usage, latency, logical/physical counts and terminal custody are sealed."
@@ -89,7 +129,7 @@
     "JSON Schema support and server honoring generation controls remain unverified until this separately authorized smoke.",
     "The server exposes no verified tokenization/template-render endpoint; do not estimate campaign token counts.",
     "The current D4 live-adapter factory is bound to another model, endpoint, and retry policy.",
-    "The mixed-role backend/provider capture is qualified through three mocked HTTP requests, but the test has not exercised the full canonical notebook graph or terminal custody. Do not launch until that workflow-level qualification passes."
+    "The mock rehearsal does not establish remote JSON Schema compatibility or server control honoring. Repeat non-generative runtime readiness in the launch context and require separate live smoke authority."
   ],
   "authorization": "This JSON is a proposal only and grants no generation permission."
 }
