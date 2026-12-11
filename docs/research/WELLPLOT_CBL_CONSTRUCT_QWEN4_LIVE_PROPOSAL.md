@@ -67,11 +67,17 @@ physical attempts, one publication, and no response-agent call. It is not the
 scientific request and grants no permission to generate.
 
 The local environment and non-generative runtime identity checks passed. The
-provider-free capture selection passed 17 tests. The full readiness snapshot,
-captured control-body digest, endpoint response hashes, unverified runtime
-properties and tokenization limitation are in the linked readiness record.
-Generation remains unauthorized until the separate engineering smoke is
-explicitly authorized and independently accepted.
+17 selected provider-free tests passed, and an isolated SDK mock captured the
+requested controls. However, the full mixed planner/report/section capture and
+custody path is **not qualified**: the existing D4 `CountingBackend` stopped
+the provider-free canonical sequence at its specialist observation boundary
+before any HTTP request. The readiness record preserves this failure and
+distinguishes the isolated serialization evidence from end-to-end capture
+qualification. The engineering smoke descriptor remains blocked and must not
+be launched until the existing canonical mixed-role capture path passes
+provider-free qualification. No remote generation has occurred. The runtime
+does not expose a verified prompt-tokenization endpoint, so prompt token
+counts remain unavailable; they are not estimated from character counts.
 
 ## Scientific progression after smoke acceptance
 

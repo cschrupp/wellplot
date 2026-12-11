@@ -1,6 +1,6 @@
 {
   "record_id": "WELLPLOT-CBL-CONSTRUCT-QWEN4-READINESS-001",
-  "status": "NON_GENERATIVE_IDENTITY_PASS_PROVIDER_FREE_CAPTURE_PASS_LIVE_COMPATIBILITY_UNVERIFIED",
+  "status": "NON_GENERATIVE_IDENTITY_PASS_BASE_SERIALIZATION_PASS_MIXED_ROLE_CAPTURE_BLOCKED",
   "observed_at_local": "2026-12-10T20:15:32-04:00",
   "canonical_checkout": "/home/user/projects/well_log_os",
   "preparation_head": "9900cd34c9ba2e742077777c55722825a7bc70db",
@@ -73,7 +73,7 @@
     "server_side_generation_controls_honored": "NOT_VERIFIABLE_WITHOUT_GENERATION"
   },
   "provider_free_capture": {
-    "status": "PASS",
+    "status": "BASE_PROVIDER_SERIALIZATION_PASS_MIXED_ROLE_CAPTURE_NOT_QUALIFIED",
     "serialized_sdk_body_sha256": "b925799a4072511be11ae51fa64663e15a1763ee697c2848dabcd89223bc4fd2",
     "serialized_sdk_body_bytes": 556,
     "mock_http_attempts": 1,
@@ -90,10 +90,29 @@
       "sdk_max_retries": 0
     },
     "mock_schema_name": "ProbeResponse",
-    "note": "This proves local OpenAI SDK serialization and typed mock parsing only, not Qwen4 server structured-output compatibility."
+    "note": "This proves local OpenAI SDK serialization and typed mock parsing only, not mixed planner/worker custody or Qwen4 server structured-output compatibility."
+  },
+  "mixed_role_capture_qualification": {
+    "status": "BLOCKED",
+    "attempt": "Provider-free canonical notebook composition using the existing D4 CountingBackend and D5 logical-call ledger.",
+    "result": "The sequence stopped before provider delegation with PreflightError: specialist observation boundary mismatch; mock HTTP attempts 0; remote generations 0.",
+    "cause": "D4 CountingBackend's specialist_observation setting requires every structured response to be a specialist when enabled, but rejects specialist response models when disabled. It cannot currently attest the planner-to-report/section mixed-role composition as configured.",
+    "evidence_boundary": "The focused provider-free selection passed 17 tests and the isolated SDK body capture passed. Neither qualifies a full mixed-role capture/custody path.",
+    "required_before_smoke": "Qualify the existing canonical mixed-role composition and bounded custody path provider-free, including per-role serialized controls and zero retries. Do not use the proposed smoke descriptor to launch until this gate passes.",
+    "implementation_changed": false
+  },
+  "existing_live_adapter_compatibility": {
+    "scripts_nlp_d4_live_acceptance_create_live_campaign_adapter": "NOT_COMPATIBLE_UNCHANGED",
+    "source_facts": {
+      "model_is_pinned_to": "qwen3.6-35b-a3b",
+      "origin_is_pinned_to": "http://192.168.2.140:8888",
+      "sdk_max_retries": 2
+    },
+    "reason": "It cannot satisfy the requested Qwen4 endpoint, generation controls, or 16 physical-attempt campaign ceiling unchanged.",
+    "policy": "Do not use this adapter unchanged or change its historical defaults. Use existing create_provider_backend(max_retries=0), canonical direct-session composition, and existing bounded capture/custody components; qualify that composed path provider-free before any smoke authority is consumed."
   },
   "provider_free_tests": {
-    "status": "PASS",
+    "status": "PASS_FOR_LISTED_PROVIDER_FREE_TESTS_ONLY",
     "passed": 17,
     "failed": 0,
     "command": "PYTHONPATH=.:src .venv/bin/pytest -q tests/test_d5_single_engine_convergence.py 'tests/test_nlp_d5_live_semantic_qualification.py::test_live_wire_control_is_exact_for_each_generation_role_and_retry[planner]' 'tests/test_nlp_d5_live_semantic_qualification.py::test_live_wire_control_is_exact_for_each_generation_role_and_retry[report_worker]' 'tests/test_nlp_d5_live_semantic_qualification.py::test_live_wire_control_is_exact_for_each_generation_role_and_retry[section_worker]' tests/test_nlp_d5_live_semantic_qualification.py::test_canonical_adapter_retry_override_is_opt_in 'tests/test_nlp_d5_live_semantic_qualification.py::test_planner_only_smoke_uses_existing_custody_and_stops_at_wire[b01-approved-las-valid-wire-response]' tests/test_nlp_d5_live_semantic_qualification.py::test_provider_free_smoke_invalid_structured_response_is_inconclusive"

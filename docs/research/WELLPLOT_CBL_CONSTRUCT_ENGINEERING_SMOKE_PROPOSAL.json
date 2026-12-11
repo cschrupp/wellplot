@@ -1,5 +1,6 @@
 {
-  "status": "PROPOSED_NOT_AUTHORIZED",
+  "status": "PROPOSED_NOT_AUTHORIZED_CAPTURE_GATE_BLOCKED",
+  "execution_preflight_status": "BLOCKED_UNTIL_MIXED_ROLE_CAPTURE_QUALIFIED_PROVIDER_FREE",
   "authority_id": "HA-CBL-CONSTRUCT-QWEN4-ENGINEERING-SMOKE-001",
   "namespace": "wellplot-cbl-construct-qwen4-engineering-smoke-20261210-001",
   "executable_checkpoint": "01eafbcc5f6b4ae4c044fd67db4c7057a06ead90",
@@ -57,7 +58,9 @@
     "planner": "canonical planner; general mode, not independent-scalar opt-in",
     "workers": ["canonical report worker", "canonical section worker"],
     "response_agent": false,
-    "retry_construction": "Use existing create_provider_backend(max_retries=0) and the existing canonical compile/session composition; do not rely on the general factory's implicit SDK default."
+    "provider": "Use existing create_provider_backend(max_retries=0), pass its backend through create_canonical_compile_facade and AgentSession into DirectNotebookSession, and set AgentSessionConfig to temperature=0 and max_output_tokens=4096 for planner and workers.",
+    "capture": "Reuse existing D4 bounded call-ledger/custody components and existing physical-request capture only after mixed-role provider-free qualification. The current D4 CountingBackend role guard rejects planner-to-specialist composition before HTTP delegation; this descriptor is not launchable until that existing-path gap is qualified. Do not create a runner or use scripts/nlp_d4_live_acceptance.py:create_live_campaign_adapter unchanged.",
+    "retry_construction": "Do not rely on the general factory's implicit SDK default. The unchanged D4 adapter is pinned to Qwen3.6 at port 8888 and two SDK retries; this proposal binds the existing lower-level canonical composition with explicit zero retries."
   },
   "limits": {
     "run_invocations": 1,
@@ -83,7 +86,9 @@
   "limitations": [
     "No remote weight digest was exposed by readiness endpoints.",
     "JSON Schema support and server honoring generation controls remain unverified until this separately authorized smoke.",
-    "The server exposes no verified tokenization/template-render endpoint; do not estimate campaign token counts."
+    "The server exposes no verified tokenization/template-render endpoint; do not estimate campaign token counts.",
+    "The current D4 live-adapter factory is bound to another model, endpoint, and retry policy.",
+    "Mixed-role canonical capture/custody is not yet provider-free qualified: the attempted existing D4 CountingBackend composition rejected planner-to-specialist progression before any HTTP request. Do not launch this proposal until that gate is closed."
   ],
   "authorization": "This JSON is a proposal only and grants no generation permission."
 }
