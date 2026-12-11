@@ -1,0 +1,89 @@
+{
+  "status": "PROPOSED_NOT_AUTHORIZED",
+  "authority_id": "HA-CBL-CONSTRUCT-QWEN4-ENGINEERING-SMOKE-001",
+  "namespace": "wellplot-cbl-construct-qwen4-engineering-smoke-20261210-001",
+  "executable_checkpoint": "01eafbcc5f6b4ae4c044fd67db4c7057a06ead90",
+  "preparation_head": "9900cd34c9ba2e742077777c55722825a7bc70db",
+  "readiness_record": "docs/research/WELLPLOT_CBL_CONSTRUCT_QWEN4_READINESS.json",
+  "stimulus": "Set the well name to CBL Engineering Smoke. On the Main Pass, plot CBL on the existing Combo track. Leave the Repeat Pass and all other content unchanged.",
+  "stimulus_utf8_bytes": 154,
+  "stimulus_sha256": "1e6f7a32d57fea88c610c10cae237017cdb4a806c6975607758415d308ad319a",
+  "starting_document": {
+    "source_qualified_scaffold_sha256": "97837ceec78f1028adb454589de9e7d6748d9d9adb32ac65aefe094122d3eeb8",
+    "disposable_copy": true,
+    "location_requirement": "one directory below canonical checkout root to retain approved relative source paths",
+    "preexisting_sections": ["main_pass", "repeat_pass"],
+    "preexisting_tracks": [
+      {"section": "main_pass", "track_id": "combo", "title": "Combo", "kind": "normal", "width_mm": 50},
+      {"section": "repeat_pass", "track_id": "combo", "title": "Combo", "kind": "normal", "width_mm": 50}
+    ]
+  },
+  "source": {
+    "relative_path": "workspace/tutorials/agent_cbl_log_example_from_prompt/CBL_Main.dlis",
+    "sha256": "3ceb9100fd654d710155672a50a9e0f24ce9705db6ef8e424140f29bd02131f7",
+    "section": "main_pass",
+    "declared_source_name": "CBL_Main.dlis",
+    "physical_channel": {
+      "mnemonic": "CBL",
+      "unit": "mV",
+      "object_type": "CHANNEL",
+      "origin": 62,
+      "copy_number": 0,
+      "logical_file_index": 0,
+      "frame_indexes": [1],
+      "object_fingerprint": "T.CHANNEL-I.CBL-O.62-C.0",
+      "candidates_in_source": 1
+    }
+  },
+  "runtime": {
+    "provider": "openai_compat",
+    "base_url": "http://192.168.2.140:8080/v1",
+    "model": "qwen4-35b-a3b-ud-q4_k_xl",
+    "context_tokens": 65536,
+    "temperature": 0.0,
+    "thinking_controls": {
+      "chat_template_kwargs": {"enable_thinking": false},
+      "reasoning_effort": "off"
+    },
+    "max_output_tokens": 4096,
+    "serialized_token_limit_field": "max_completion_tokens",
+    "sdk_max_retries": 0,
+    "timeout_seconds": 900,
+    "project_config_fingerprint_sha256": "14357a627f060572e73a822ab9efe9ed3a6cca6727b7247361a2a5adfa5bd498",
+    "configuration_policy": "Pass the target origin/model/control values through existing canonical provider construction; do not edit config/wellplot.yaml or server settings."
+  },
+  "canonical_composition": {
+    "workflow": "DirectNotebookSession.run on a disposable copy of the accepted scaffold",
+    "planner": "canonical planner; general mode, not independent-scalar opt-in",
+    "workers": ["canonical report worker", "canonical section worker"],
+    "response_agent": false,
+    "retry_construction": "Use existing create_provider_backend(max_retries=0) and the existing canonical compile/session composition; do not rely on the general factory's implicit SDK default."
+  },
+  "limits": {
+    "run_invocations": 1,
+    "first_pass_generations": {"planner": 1, "report_worker": 1, "section_worker": 1},
+    "first_pass_total": 3,
+    "per_role_maximum_including_native_correction": 2,
+    "maximum_logical_generations": 6,
+    "maximum_physical_attempts": 6,
+    "sdk_retries": 0,
+    "publications_max": 1,
+    "response_agent_generations": 0
+  },
+  "acceptance": [
+    "Strict structured response schemas validate through the deployed server and local typed boundary.",
+    "Well field equals CBL Engineering Smoke after verified saved-state readback.",
+    "Exactly one Main Pass CBL binding uses the inspected physical channel identity and mV unit.",
+    "Repeat Pass and all unrelated document state remain unchanged.",
+    "Exactly one successful authoring publication; no publication on rejected/failed execution.",
+    "Canonical reload and report/section rendering succeed.",
+    "Actual request bodies, schemas, responses, corrections, usage, latency, logical/physical counts and terminal custody are sealed."
+  ],
+  "stop_rule": "Stop on runtime identity drift, structured-output rejection, control rejection, stale source/document, semantic or admission failure, publication/readback/render failure, or any budget excess. No automatic retry, replay, manual repair, or scientific campaign execution.",
+  "limitations": [
+    "No remote weight digest was exposed by readiness endpoints.",
+    "JSON Schema support and server honoring generation controls remain unverified until this separately authorized smoke.",
+    "The server exposes no verified tokenization/template-render endpoint; do not estimate campaign token counts."
+  ],
+  "authorization": "This JSON is a proposal only and grants no generation permission."
+}

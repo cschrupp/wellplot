@@ -1,0 +1,126 @@
+{
+  "record_id": "WELLPLOT-CBL-CONSTRUCT-QWEN4-READINESS-001",
+  "status": "NON_GENERATIVE_IDENTITY_PASS_PROVIDER_FREE_CAPTURE_PASS_LIVE_COMPATIBILITY_UNVERIFIED",
+  "observed_at_local": "2026-12-10T20:15:32-04:00",
+  "canonical_checkout": "/home/user/projects/well_log_os",
+  "preparation_head": "9900cd34c9ba2e742077777c55722825a7bc70db",
+  "frozen_executable": "01eafbcc5f6b4ae4c044fd67db4c7057a06ead90",
+  "production_tree_diff_from_frozen_executable": [],
+  "production_manifest_sha256": "e7d8f446c41fa4db7bdbe34f93e5da59a781e325387fa144402fc5cf7dcba213",
+  "project_configuration_fingerprint_sha256": "14357a627f060572e73a822ab9efe9ed3a6cca6727b7247361a2a5adfa5bd498",
+  "preparation_worktree_allowlist_sha256": "b0636642a9031b4c00e12459879069dbfe05310d72fd83016b3fb09f177001d2",
+  "runtime": {
+    "origin": "http://192.168.2.140:8080",
+    "openai_compatible_base_url": "http://192.168.2.140:8080/v1",
+    "service": "strata",
+    "build": "PolyStrata 0.1.66",
+    "model_id": "qwen4-35b-a3b-ud-q4_k_xl",
+    "model_alias": "qwen4-35b-a3b-ud-q4_k_xl",
+    "model_file_basename": "Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf",
+    "model_weight_digest": "NOT_EXPOSED",
+    "architecture": "NOT_EXPOSED_BY_READINESS_ENDPOINTS",
+    "quantization": "Q4_K_XL_FROM_MODEL_ALIAS_AND_FILE_BASENAME",
+    "active_context": 65536,
+    "model_context_advertised": 65536,
+    "slots": 1,
+    "health_loaded": true,
+    "runtime_generation_defaults": {
+      "temperature": 1.0,
+      "top_p": 0.95,
+      "top_k": 20,
+      "n_predict": -1
+    },
+    "chat_template_sha256": "50383841da44f207c2963a785171af043576cd160e905140878537cf72dd4e78",
+    "chat_template_controls": {
+      "enable_thinking": "SUPPORTED_AS_BOOLEAN",
+      "reasoning_effort": ["xhigh", "high", "low", "off"],
+      "reasoning_effort_none": "NOT_SUPPORTED_BY_ADVERTISED_TEMPLATE"
+    },
+    "chat_template_capabilities": {
+      "supports_tools": true,
+      "supports_tool_calls": true,
+      "supports_system_role": true,
+      "supports_parallel_tool_calls": true,
+      "supports_preserve_reasoning": true
+    }
+  },
+  "non_generative_http_observations": {
+    "redirects": 0,
+    "endpoints": {
+      "/health": {
+        "status": 200,
+        "body_bytes": 195,
+        "response_sha256": "d8d7133352b4747d8e318004219aa0ca5b77c6a930d58eb7bb423e7e13700601"
+      },
+      "/v1/models": {
+        "status": 200,
+        "body_bytes": 297,
+        "response_sha256": "6aad4443cc3ed1f4aef64c144b6333c8de6018308e64eb22f7059ed8b8c61ec9"
+      },
+      "/props": {
+        "status": 200,
+        "body_bytes": 12326,
+        "response_sha256": "85cc843b0ef409d3c16f9e867f1fd7ccf6b58419d97828eb9ca1902a58ffe745"
+      }
+    },
+    "template_or_tokenizer_routes": {
+      "POST /apply-template": 404,
+      "POST /tokenize": 404,
+      "POST /v1/apply-template": 404,
+      "POST /v1/tokenize": 404
+    },
+    "server_side_json_schema_capability": "NOT_DECLARED_BY_READINESS_ENDPOINTS",
+    "server_side_generation_controls_honored": "NOT_VERIFIABLE_WITHOUT_GENERATION"
+  },
+  "provider_free_capture": {
+    "status": "PASS",
+    "serialized_sdk_body_sha256": "b925799a4072511be11ae51fa64663e15a1763ee697c2848dabcd89223bc4fd2",
+    "serialized_sdk_body_bytes": 556,
+    "mock_http_attempts": 1,
+    "remote_generation_calls": 0,
+    "captured_controls": {
+      "model": "qwen4-35b-a3b-ud-q4_k_xl",
+      "temperature": 0.0,
+      "token_limit_field": "max_completion_tokens",
+      "max_completion_tokens": 4096,
+      "chat_template_kwargs": {"enable_thinking": false},
+      "reasoning_effort": "off",
+      "response_format": "json_schema",
+      "strict_schema": true,
+      "sdk_max_retries": 0
+    },
+    "mock_schema_name": "ProbeResponse",
+    "note": "This proves local OpenAI SDK serialization and typed mock parsing only, not Qwen4 server structured-output compatibility."
+  },
+  "provider_free_tests": {
+    "status": "PASS",
+    "passed": 17,
+    "failed": 0,
+    "command": "PYTHONPATH=.:src .venv/bin/pytest -q tests/test_d5_single_engine_convergence.py 'tests/test_nlp_d5_live_semantic_qualification.py::test_live_wire_control_is_exact_for_each_generation_role_and_retry[planner]' 'tests/test_nlp_d5_live_semantic_qualification.py::test_live_wire_control_is_exact_for_each_generation_role_and_retry[report_worker]' 'tests/test_nlp_d5_live_semantic_qualification.py::test_live_wire_control_is_exact_for_each_generation_role_and_retry[section_worker]' tests/test_nlp_d5_live_semantic_qualification.py::test_canonical_adapter_retry_override_is_opt_in 'tests/test_nlp_d5_live_semantic_qualification.py::test_planner_only_smoke_uses_existing_custody_and_stops_at_wire[b01-approved-las-valid-wire-response]' tests/test_nlp_d5_live_semantic_qualification.py::test_provider_free_smoke_invalid_structured_response_is_inconclusive"
+  },
+  "frozen_cbl_inputs": {
+    "case_id": "D4-C01:C01",
+    "request_sha256": "5ef3a1e528b2e539dcd895ec09767547151a7706eff911a99cc050c61d7d8f3c",
+    "case_file_sha256": "f710581831b29dcd7ab321dd91afc5dd2b4e40b729161f969f8802f3f7a84298",
+    "scaffold_sha256": "97837ceec78f1028adb454589de9e7d6748d9d9adb32ac65aefe094122d3eeb8",
+    "template_sha256": "ff6505241a2fe8b014396b21f1bfe1a3a6a4919f834e72b392b5fdc3e4f7c934",
+    "main_dlis_sha256": "3ceb9100fd654d710155672a50a9e0f24ce9705db6ef8e424140f29bd02131f7",
+    "repeat_dlis_sha256": "a4a2e91b495172079fc47bc2e9c936f0ab60c9845bbed8e65bf56555a5e82640",
+    "clarification_response": "Use 60B for both passes."
+  },
+  "prompt_accounting": {
+    "campaign_token_counts": "NOT_AVAILABLE_NON_GENERATIVELY",
+    "reason": "The serving layer returned 404 for its candidate template/tokenization routes. No local model/tokenizer was loaded and no completion or generation endpoint was called.",
+    "policy": "Do not infer token counts from character counts or optimize the accepted context. Record provider-reported prompt usage for each authorized generation when exposed; otherwise record NOT_EXPOSED.",
+    "context_budget": {
+      "context_tokens": 65536,
+      "input_ceiling": 60000,
+      "output_reserve": 4096,
+      "additional_margin": 1440
+    }
+  },
+  "generation_authorization": "NONE",
+  "smoke_authorization": "NOT_AUTHORIZED",
+  "scientific_campaign_authorization": "NOT_AUTHORIZED",
+  "application_or_server_configuration_changed": false
+}
