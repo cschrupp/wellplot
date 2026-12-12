@@ -1,0 +1,99 @@
+{
+  "status": "PROPOSED_NOT_AUTHORIZED",
+  "authority_id": "HA-CBL-CONSTRUCT-QWEN4-ENGINEERING-SMOKE-002",
+  "namespace": "wellplot-cbl-construct-qwen4-engineering-smoke-20261211-002",
+  "implementation_checkpoint": "9873c0aa950fa4c8399034b6ce3f4ca8724d0fbe",
+  "production_manifest_sha256": "e95b45a85cc56d1c752debefb7bd7d8dfd705672787a46c5c2ac3f0f0a1415d4",
+  "preparation_lineage": {
+    "implementation_parent": "ffe98596de1b6d4ac7b6fac1e593a0590273c8c3",
+    "later_preparation_changes": "documentation-only",
+    "launch_binding": "A future authority must bind the exact canonical executing HEAD and current worktree allowlist."
+  },
+  "preserved_smoke_001": {
+    "authority_id": "HA-CBL-CONSTRUCT-QWEN4-ENGINEERING-SMOKE-001",
+    "namespace": "wellplot-cbl-construct-qwen4-engineering-smoke-20261210-001",
+    "terminal_disposition": "INDEPENDENTLY_ACCEPTED_TERMINAL_SUBSTANTIVE_FAIL",
+    "terminal_sha256": "051375f6fe53dd4b3792f3fa421286a5c70964bbed6203bae480a6cd95dd7afa",
+    "sealed_zip_sha256": "f2ac8c2ec58b92f57cfa1f7ccc44eb4e50616fb5b2602701078ac7d4b28836a8",
+    "authority_consumed": true,
+    "preserve_without_replay": true
+  },
+  "stimulus": "Well: CBL Engineering Smoke\nIn Main Pass, plot CBL on the Combo track.",
+  "stimulus_sha256": "8e6767c75780295bc493a53962c4890e6d4cc1eba626883075c06810db5ebd41",
+  "starting_document": {
+    "source_scaffold_sha256": "97837ceec78f1028adb454589de9e7d6748d9d9adb32ac65aefe094122d3eeb8",
+    "disposable_copy": true,
+    "sections": ["main_pass", "repeat_pass"],
+    "existing_tracks": [
+      {"section": "main_pass", "id": "combo", "title": "Combo", "kind": "normal", "width_mm": 50},
+      {"section": "repeat_pass", "id": "combo", "title": "Combo", "kind": "normal", "width_mm": 50}
+    ]
+  },
+  "source": {
+    "relative_path": "workspace/tutorials/agent_cbl_log_example_from_prompt/CBL_Main.dlis",
+    "sha256": "3ceb9100fd654d710155672a50a9e0f24ce9705db6ef8e424140f29bd02131f7",
+    "physical_channel": {
+      "mnemonic": "CBL",
+      "unit": "mV",
+      "object_type": "CHANNEL",
+      "origin": 62,
+      "copy_number": 0,
+      "logical_file_index": 0,
+      "frame_indexes": [1],
+      "object_fingerprint": "T.CHANNEL-I.CBL-O.62-C.0",
+      "frame_fingerprint": "T.FRAME-I.60B-O.62-C.0"
+    }
+  },
+  "runtime": {
+    "provider": "openai_compat",
+    "base_url": "http://192.168.2.140:8080/v1",
+    "model": "qwen4-35b-a3b-ud-q4_k_xl",
+    "service_build_reference": "PolyStrata 0.1.66",
+    "context_tokens": 65536,
+    "temperature": 0.0,
+    "thinking_controls": {
+      "chat_template_kwargs": {"enable_thinking": false},
+      "reasoning_effort": "off"
+    },
+    "max_output_tokens": 4096,
+    "serialized_token_limit_field": "max_completion_tokens",
+    "sdk_max_retries": 0,
+    "timeout_seconds": 900,
+    "project_config_fingerprint_sha256": "14357a627f060572e73a822ab9efe9ed3a6cca6727b7247361a2a5adfa5bd498",
+    "policy": "Reuse the existing remote runtime and provider settings unchanged; recheck exact identity and active context in the future launch environment. Do not download weights or load the model on the development workstation."
+  },
+  "composition": {
+    "workflow": "DirectNotebookSession.run using the canonical general notebook composition",
+    "roles": ["planner", "report_worker", "section_worker"],
+    "response_agent": false,
+    "provider": "Existing OpenAI-compatible provider adapter with zero SDK retries and serialized controls above.",
+    "capture": "Existing mixed-role D5 logical ledger, HTTP request capture, and D5CampaignCustody. Reuse the already-qualified mocked notebook rehearsal; no new harness."
+  },
+  "limits": {
+    "run_invocations": 1,
+    "first_pass_generations": {"planner": 1, "report_worker": 1, "section_worker": 1},
+    "first_pass_total": 3,
+    "per_role_maximum_including_native_correction": 2,
+    "maximum_logical_generations": 6,
+    "maximum_physical_attempts": 6,
+    "sdk_retries": 0,
+    "publications_max": 1,
+    "response_agent_generations": 0
+  },
+  "acceptance": [
+    "The planner preserves both the compiled report-owned well metadata fact and the Main Pass CBL-on-Combo section objective.",
+    "If one native planner correction is needed to restore the missing report task, it adds only that task and preserves the existing section plan; the captured smoke-001 unauthorized correction remains disallowed.",
+    "Report and section workers complete the requested well value and exactly one Main Pass CBL binding.",
+    "The binding uses the inspected CBL_Main.dlis physical channel identity and mV unit.",
+    "Repeat Pass and unrelated document state are preserved; these remain acceptance assertions, not planner work instructions.",
+    "One successful publication at most, matching private-candidate persistence/readback, successful canonical reload and both renders.",
+    "All first responses, any correction, actual usage and timings, logical/physical accounting, saved document and terminal custody are sealed."
+  ],
+  "readiness_before_future_execution": [
+    "Repeat non-generative identity and active-context checks in the actual authorized launch environment.",
+    "Verify exact canonical HEAD, production manifest, project configuration, source and seed hashes, worktree allowlist, credentials, endpoint, no redirects and serialized controls.",
+    "Do not infer remote schema/control behavior from provider-free qualification."
+  ],
+  "stop_rule": "No execution without fresh Human Authority. Under future authority, stop on runtime/integrity/authority/custody failure, budget excess, semantic/admission failure, publication/readback/render failure, or any substantive failed turn. No replay or manual output repair.",
+  "authorization": "Proposal only. No generation or scientific campaign is authorized."
+}

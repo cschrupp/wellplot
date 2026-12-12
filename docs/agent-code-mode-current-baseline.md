@@ -1230,3 +1230,17 @@ of current authority.
   permits at most 106 logical generations and 106 physical attempts with zero
   SDK retries in a fresh namespace. No provider call or benchmark execution
   is authorized by this record.
+
+**CBL Qwen4 engineering smoke 001 planner corrective candidate:** At
+`9873c0aa950fa4c8399034b6ce3f4ca8724d0fbe`, complete compiled request facts
+and ownership are projected into the canonical planner context. If report
+coverage fails because `report_task` is absent, one bounded correction may add
+that task while preserving the existing section plan; the diagnostic includes
+the exact missing compiled report fact. The captured smoke-001 correction
+remains rejected because it changes section paths. Provider-free qualification
+passed; this is not live Qwen4 evidence. Smoke 001 remains a terminal
+substantive FAIL with consumed authority. Smoke 002 is only proposed in fresh
+namespace `wellplot-cbl-construct-qwen4-engineering-smoke-20261211-002` and
+requires separate Human Authority and fresh launch-context readiness. See
+`docs/research/WELLPLOT_CBL_QWEN4_SMOKE_001_PLANNER_CORRECTIVE.md` and
+`docs/research/WELLPLOT_CBL_CONSTRUCT_ENGINEERING_SMOKE_002_PROPOSAL.json`.
