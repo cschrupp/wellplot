@@ -6,7 +6,7 @@ readonly WATCHDOG_SECONDS=10800
 readonly TERMINATION_GRACE_SECONDS=10
 
 usage() {
-    printf 'Usage: %s {preflight|execute|planner-smoke} {d4|final|a10-53|h1-development|h1b-development|s03-revised-development|isolated-specialists|response-agent-development|reasoning-mode-development} AUTHORIZATION_JSON\n' "$0" >&2
+    printf 'Usage: %s {preflight|execute|planner-smoke} {d4|final|a10-53|h1-development|h1b-development|s03-revised-development|isolated-specialists|response-agent-development|reasoning-mode-development} AUTHORIZATION_JSON\n       %s notebook-smoke cbl AUTHORIZATION_JSON\n' "$0" "$0" >&2
 }
 
 if [[ $# -ne 3 ]]; then
@@ -28,19 +28,28 @@ case "$mode" in
     planner-smoke)
         runner_mode="--execute-planner-smoke"
         ;;
+    notebook-smoke)
+        if [[ "$population" != "cbl" ]]; then
+            usage
+            exit 64
+        fi
+        runner_mode="--execute-notebook-smoke"
+        ;;
     *)
         usage
         exit 64
         ;;
 esac
 
-case "$population" in
-    d4|final|a10-53|h1-development|h1b-development|s03-revised-development|isolated-specialists|response-agent-development|reasoning-mode-development) ;;
-    *)
-        usage
-        exit 64
-        ;;
-esac
+if [[ "$mode" != "notebook-smoke" ]]; then
+    case "$population" in
+        d4|final|a10-53|h1-development|h1b-development|s03-revised-development|isolated-specialists|response-agent-development|reasoning-mode-development) ;;
+        *)
+            usage
+            exit 64
+            ;;
+    esac
+fi
 
 if [[ "$authorization_path" != /* ]]; then
     authorization_path="$REPO_ROOT/$authorization_path"
@@ -58,6 +67,11 @@ if [[ "$(pwd -P)" != "$REPO_ROOT" ]] ||
 fi
 
 umask 077
+runner_args=("$runner_mode")
+if [[ "$mode" != "notebook-smoke" ]]; then
+    runner_args+=(--population "$population")
+fi
+runner_args+=(--authorization-json "$authorization_path")
 exec timeout \
     --signal=TERM \
     --kill-after="${TERMINATION_GRACE_SECONDS}s" \
@@ -65,6 +79,4 @@ exec timeout \
     env PYTHONPATH="$REPO_ROOT:$REPO_ROOT/src:$REPO_ROOT/scripts" \
     "$REPO_ROOT/.venv/bin/python" \
     -m scripts.nlp_d5_live_semantic_qualification \
-    "$runner_mode" \
-    --population "$population" \
-    --authorization-json "$authorization_path"
+    "${runner_args[@]}"
