@@ -77,6 +77,7 @@ class CompileDiagnostic(_CompileModel):
     code: str = Field(min_length=1)
     message: str = Field(min_length=1)
     physical_choices: tuple[dict[str, object], ...] = ()
+    candidate_details: tuple[dict[str, object], ...] = ()
     severity: CompileDiagnosticSeverity = CompileDiagnosticSeverity.ERROR
     failure_owner: (
         Literal[
@@ -462,6 +463,7 @@ def _enrichment_diagnostic(error: SemanticEnrichmentError) -> CompileDiagnostic:
         stage="enrichment",
         code=f"enrichment.{error.code.value}",
         message=str(error),
+        candidate_details=error.candidate_details,
         failure_owner="inspection",
     )
 

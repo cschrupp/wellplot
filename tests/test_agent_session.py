@@ -254,6 +254,38 @@ def test_failed_compilation_projects_without_intent() -> None:
     assert result.metrics.failed_workers == 1
 
 
+def test_safe_source_candidate_diagnostics_reach_public_session_result() -> None:
+    """Enrichment ambiguity details survive the public diagnostic projection."""
+    details = (
+        {
+            "candidate_id": "source-1",
+            "source_basename": "CBL_Main.dlis",
+            "source_format": "dlis",
+            "inspection_state": "not_inspected",
+            "declared_section_ids": ["main_pass"],
+        },
+    )
+    diagnostic = CompileDiagnostic(
+        stage="enrichment",
+        code="enrichment.source_ambiguous",
+        message="Multiple explicit source candidates require a source hint.",
+        candidate_details=details,
+        failure_owner="inspection",
+    )
+    compiler = _Compiler(
+        CodeModeCompileResult(
+            success=False,
+            diagnostics=(diagnostic,),
+            metrics=_metrics(workers=0),
+        )
+    )
+
+    result = _run(AgentSession(compiler=compiler).build(request="Build.", document=_document()))
+
+    assert result.diagnostics[0].candidate_details == details
+    assert "/" not in json.dumps(result.diagnostics[0].candidate_details)
+
+
 def test_session_configuration_rejects_invalid_limits() -> None:
     """Public execution limits follow the provider request validation rules."""
     with pytest.raises(ValueError):

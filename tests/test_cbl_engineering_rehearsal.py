@@ -33,9 +33,19 @@ def test_cbl_engineering_notebook_http_rehearsal(tmp_path: Path) -> None:
     """Run real compilation, publication, previews and custody with HTTP mocked."""
     proposal = json.loads(
         (
-            REPO_ROOT / "docs/research/WELLPLOT_CBL_CONSTRUCT_ENGINEERING_SMOKE_PROPOSAL.json"
+            REPO_ROOT / "docs/research/WELLPLOT_CBL_CONSTRUCT_ENGINEERING_SMOKE_002_PROPOSAL.json"
         ).read_text()
     )
+    captured_planner_response = (
+        (REPO_ROOT / "tests/fixtures/cbl_engineering_smoke_002_planner_response.json")
+        .read_text(encoding="utf-8")
+        .strip()
+    )
+    assert hashlib.sha256(captured_planner_response.encode("utf-8")).hexdigest() == (
+        "d448f9c09e9a9bccfde357329cd2f7f44179df8ac8310f459ec3510de2f600b9"
+    )
+    planner_plan = json.loads(captured_planner_response)
+    assert all("source_hints" not in task for task in planner_plan["section_tasks"])
     runtime_model = proposal["runtime"]["model"]
     requests = []
     handler_errors = []
@@ -58,52 +68,7 @@ def test_cbl_engineering_notebook_http_rehearsal(tmp_path: Path) -> None:
             requests.append(body)
             name = body["response_format"]["json_schema"]["name"]
             if name == "PlannerWirePlan":
-                value = {
-                    "version": "wellplot.semantic-plan.v2",
-                    "summary": "Set the well field and plot CBL in Main Pass on Combo.",
-                    "report_task": {
-                        "goal": "Set the well value to CBL Engineering Smoke.",
-                        "capability_ids": ["report.standard"],
-                        "operations": [
-                            {
-                                "local_ref": "well",
-                                "scope_ref": "report",
-                                "verb": "SET",
-                                "object_kind": "report_field",
-                                "target_clue": "well",
-                                "field_values": [
-                                    {
-                                        "field": "metadata",
-                                        "state": "SET",
-                                        "value": "CBL Engineering Smoke",
-                                    }
-                                ],
-                            }
-                        ],
-                    },
-                    "section_tasks": [
-                        {
-                            "goal": "Plot CBL on Combo in Main Pass.",
-                            "existing_section_hint": "Main Pass",
-                            "source_hints": ["CBL_Main.dlis"],
-                            "scope_ref": "main_pass",
-                            "capability_ids": ["section.log_plot", "track.normal", "binding.curve"],
-                            "operations": [
-                                {
-                                    "local_ref": "cbl",
-                                    "scope_ref": "main_pass",
-                                    "verb": "CREATE",
-                                    "object_kind": "binding",
-                                    "semantic_ref": "cbl",
-                                    "target_clue": "Combo",
-                                    "field_values": [
-                                        {"field": "channel", "state": "SET", "value": "CBL"}
-                                    ],
-                                }
-                            ],
-                        }
-                    ],
-                }
+                value = json.loads(captured_planner_response)
             elif name == "ReportSemanticResponse":
                 value = {
                     "general_fields": [
@@ -306,6 +271,16 @@ def test_cbl_engineering_notebook_http_rehearsal(tmp_path: Path) -> None:
         assert len(requests) == 3
         schemas = [item["response_format"]["json_schema"]["name"] for item in requests]
         assert schemas == ["PlannerWirePlan", "ReportSemanticResponse", "AddBindingAction"]
+        section_request = json.loads(requests[2]["messages"][1]["content"])
+        source_facts = section_request["section_work_contract"]["source_facts"]
+        assert [source["handle"] for source in source_facts] == ["source-1"]
+        assert [source["name"] for source in source_facts] == ["CBL_Main.dlis"]
+        assert any(
+            channel["mnemonic"] == "CBL" and channel["unit"] == "mV"
+            for source in source_facts
+            for channel in source["channels"]
+        )
+        assert "CBL_Repeat.dlis" not in [source["name"] for source in source_facts]
         planner_prompt = requests[0]["messages"][1]["content"]
         compiled_context = json.loads(
             planner_prompt.split("COMPILED REQUEST FACTS (authoritative):\n", 1)[1]

@@ -243,6 +243,7 @@ class EnrichmentErrorCode(StrEnum):
     SOURCE_FORMAT_UNKNOWN = "source_format_unknown"
     SOURCE_FORMAT_CONFLICT = "source_format_conflict"
     SOURCE_AMBIGUOUS = "source_ambiguous"
+    SOURCE_SECTION_MISMATCH = "source_section_mismatch"
     SOURCE_LOAD_FAILED = "source_load_failed"
     SOURCE_INSPECTION_BUSY = "source_inspection_busy"
     SOURCE_INSPECTION_INCOMPLETE = "source_inspection_incomplete"
@@ -266,12 +267,15 @@ class SemanticEnrichmentError(ValueError):
         task_index: int | None = None,
         candidate_id: str | None = None,
         candidates: tuple[str, ...] = (),
+        candidate_details: tuple[dict[str, object], ...] = (),
     ) -> None:
         """Create an error without retaining raw paths or parser exceptions."""
         self.code = code
+        self.safe_message = message
         self.task_index = task_index
         self.candidate_id = candidate_id
         self.candidates = candidates
+        self.candidate_details = candidate_details
         super().__init__(message)
 
 
@@ -371,8 +375,15 @@ class SemanticEnricher:
         resolved_sources: dict[int, tuple[SourceContext, ...]] = {}
 
         for task_index, task in enumerate(plan.section_tasks):
+            section_id = resolved_section_ids[task_index]
             selected = (
-                _select_sources(task, candidates, task_index=task_index)
+                _select_sources(
+                    task,
+                    candidates,
+                    task_index=task_index,
+                    section_id=section_id,
+                    document=document,
+                )
                 if _task_requires_source_inspection(task)
                 else ()
             )
@@ -630,6 +641,7 @@ class _NormalizedCandidate:
     labels: tuple[str, ...]
     expected_revision_token: str | None = None
     declared_section_ids: tuple[str, ...] = ()
+    source_basename: str | None = None
 
 
 def _existing_curves(
@@ -803,6 +815,9 @@ def _normalize_candidates(
                     source_format=_source_format_hint(candidate, path),
                     inspection_state="unavailable",
                     labels=tuple(dict.fromkeys((*candidate.labels, path.name, path.stem))),
+                    expected_revision_token=candidate.expected_revision_token,
+                    declared_section_ids=candidate.declared_section_ids,
+                    source_basename=path.name,
                 )
             )
             continue
@@ -833,6 +848,7 @@ def _normalize_candidates(
                 labels=tuple(candidate.labels),
                 expected_revision_token=candidate.expected_revision_token,
                 declared_section_ids=candidate.declared_section_ids,
+                source_basename=canonical_path.name,
             )
         )
     ordered = sorted(normalized, key=lambda item: (item.candidate_id.casefold(), item.candidate_id))
@@ -846,6 +862,7 @@ def _normalize_candidates(
             labels=item.labels,
             expected_revision_token=item.expected_revision_token,
             declared_section_ids=item.declared_section_ids,
+            source_basename=item.source_basename,
         )
         for index, item in enumerate(ordered)
     )
@@ -898,19 +915,79 @@ def _select_sources(
     candidates: Sequence[_NormalizedCandidate],
     *,
     task_index: int,
+    section_id: str | None,
+    document: AuthoringDocumentSpec,
 ) -> tuple[_NormalizedCandidate, ...]:
-    """Select only bounded candidates using conservative lexical matching."""
-    if not task.source_hints:
-        if len(candidates) == 1:
-            return (candidates[0],)
-        if len(candidates) > 1:
+    """Select an explicit source or inherit the resolved section's source."""
+    section_owns_source = _section_owns_source(document, section_id)
+    owned_candidates = tuple(
+        candidate
+        for candidate in candidates
+        if section_id is not None and section_id in candidate.declared_section_ids
+    )
+
+    if task.source_hints:
+        selected = _select_sources_by_hint(task, candidates, task_index=task_index)
+        if section_owns_source:
+            if not owned_candidates:
+                raise SemanticEnrichmentError(
+                    EnrichmentErrorCode.SOURCE_MISSING,
+                    "The resolved section's declared source is not in the available candidates.",
+                    task_index=task_index,
+                    candidates=tuple(_safe_candidate_id(item) for item in candidates),
+                    candidate_details=_candidate_details(candidates),
+                )
+            if any(item not in owned_candidates for item in selected):
+                raise SemanticEnrichmentError(
+                    EnrichmentErrorCode.SOURCE_SECTION_MISMATCH,
+                    "The explicit source selection conflicts with the resolved section's source.",
+                    task_index=task_index,
+                    candidates=tuple(
+                        _safe_candidate_id(item) for item in (*selected, *owned_candidates)
+                    ),
+                    candidate_details=_candidate_details((*selected, *owned_candidates)),
+                )
+        return selected
+
+    if section_id is not None and section_owns_source:
+        if not owned_candidates:
+            raise SemanticEnrichmentError(
+                EnrichmentErrorCode.SOURCE_MISSING,
+                "The resolved section's declared source is not in the available candidates.",
+                task_index=task_index,
+                candidates=tuple(_safe_candidate_id(item) for item in candidates),
+                candidate_details=_candidate_details(candidates),
+            )
+        if len(owned_candidates) > 1:
             raise SemanticEnrichmentError(
                 EnrichmentErrorCode.SOURCE_AMBIGUOUS,
-                "Multiple explicit source candidates require a source hint.",
+                "Multiple source candidates are declared for the resolved section.",
                 task_index=task_index,
-                candidates=tuple(candidate.candidate_id for candidate in candidates),
+                candidates=tuple(_safe_candidate_id(item) for item in owned_candidates),
+                candidate_details=_candidate_details(owned_candidates),
             )
-        return ()
+        return owned_candidates
+
+    if len(candidates) == 1:
+        return (candidates[0],)
+    if len(candidates) > 1:
+        raise SemanticEnrichmentError(
+            EnrichmentErrorCode.SOURCE_AMBIGUOUS,
+            "Multiple explicit source candidates require a source hint.",
+            task_index=task_index,
+            candidates=tuple(_safe_candidate_id(candidate) for candidate in candidates),
+            candidate_details=_candidate_details(candidates),
+        )
+    return ()
+
+
+def _select_sources_by_hint(
+    task: SectionTask,
+    candidates: Sequence[_NormalizedCandidate],
+    *,
+    task_index: int,
+) -> tuple[_NormalizedCandidate, ...]:
+    """Resolve each explicit source hint against the bounded candidate set."""
     selected: dict[str, _NormalizedCandidate] = {}
     for hint in task.source_hints:
         normalized_hint = _normalize_lexical(hint)
@@ -926,16 +1003,51 @@ def _select_sources(
                 EnrichmentErrorCode.SOURCE_MISSING,
                 "A source hint did not match an explicit host candidate.",
                 task_index=task_index,
+                candidates=tuple(_safe_candidate_id(item) for item in candidates),
+                candidate_details=_candidate_details(candidates),
             )
         if len(matches) > 1:
             raise SemanticEnrichmentError(
                 EnrichmentErrorCode.SOURCE_AMBIGUOUS,
                 "A source hint matched multiple explicit host candidates.",
                 task_index=task_index,
-                candidates=tuple(item.candidate_id for item in matches),
+                candidates=tuple(_safe_candidate_id(item) for item in matches),
+                candidate_details=_candidate_details(matches),
             )
         selected[matches[0].candidate_id] = matches[0]
     return tuple(sorted(selected.values(), key=lambda item: item.candidate_id.casefold()))
+
+
+def _section_owns_source(document: AuthoringDocumentSpec, section_id: str | None) -> bool:
+    """Return whether the resolved existing section has canonical source routing."""
+    if section_id is None:
+        return False
+    section = next((item for item in document.sections if item.id == section_id), None)
+    return section is not None and section.data_source is not None
+
+
+def _safe_candidate_id(candidate: _NormalizedCandidate) -> str:
+    """Keep path-like host IDs out of public diagnostics."""
+    value = candidate.candidate_id
+    if Path(value).name != value or "/" in value or "\\" in value:
+        return candidate.handle
+    return value
+
+
+def _candidate_details(
+    candidates: Sequence[_NormalizedCandidate],
+) -> tuple[dict[str, object], ...]:
+    """Project distinguishing source metadata without exposing filesystem paths."""
+    return tuple(
+        {
+            "candidate_id": _safe_candidate_id(candidate),
+            "source_basename": candidate.source_basename,
+            "source_format": candidate.source_format,
+            "inspection_state": candidate.inspection_state,
+            "declared_section_ids": list(candidate.declared_section_ids),
+        }
+        for candidate in candidates
+    )
 
 
 def _candidate_labels(candidate: _NormalizedCandidate) -> tuple[str, ...]:

@@ -490,7 +490,17 @@ def test_enrichment_failure_emits_stage_trace_and_propagates() -> None:
             raise SemanticEnrichmentError(
                 EnrichmentErrorCode.SOURCE_MISSING,
                 "bounded missing source",
-                task_index=0,
+                task_index=1,
+                candidates=("source-1",),
+                candidate_details=(
+                    {
+                        "candidate_id": "source-1",
+                        "source_basename": "CBL_Main.dlis",
+                        "source_format": "dlis",
+                        "inspection_state": "not_inspected",
+                        "declared_section_ids": ["main_pass"],
+                    },
+                ),
             )
 
     plan = SemanticPlan(
@@ -512,6 +522,17 @@ def test_enrichment_failure_emits_stage_trace_and_propagates() -> None:
     failure = next(event for event in events if event["event"] == "ENRICHMENT_FAIL")
     assert failure["code"] == EnrichmentErrorCode.SOURCE_MISSING
     assert failure["exception_type"] == "SemanticEnrichmentError"
+    assert failure["task_index"] == 1
+    assert failure["candidates"] == ["source-1"]
+    assert failure["candidate_details"] == [
+        {
+            "candidate_id": "source-1",
+            "source_basename": "CBL_Main.dlis",
+            "source_format": "dlis",
+            "inspection_state": "not_inspected",
+            "declared_section_ids": ["main_pass"],
+        }
+    ]
 
 
 def test_c2_graph_rejects_attached_plan_before_dispatch() -> None:

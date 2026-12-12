@@ -27,6 +27,7 @@ from wellplot.agent.code_mode.planner import (
     _attach_compiled_requirements,
 )
 from wellplot.authoring_context import resolve_authoring_context
+from wellplot.file_revision import file_revision_token
 from wellplot.model.authoring import AuthoringDocumentSpec
 from wellplot.model.intent import AuthoringDocumentIntent
 from wellplot.semantic_catalog import ExpectedSemanticBinding
@@ -157,6 +158,8 @@ def _candidate(
     *,
     name: str = "main.las",
     labels: tuple[str, ...] = ("main",),
+    declared_section_ids: tuple[str, ...] = (),
+    expected_revision_token: str | None = None,
 ) -> SourceCandidate:
     """Create one explicit candidate under the test root."""
     return SourceCandidate(
@@ -164,7 +167,17 @@ def _candidate(
         root_id="input",
         path=name,
         labels=labels,
+        declared_section_ids=declared_section_ids,
+        expected_revision_token=expected_revision_token,
     )
+
+
+def _document_with_declared_sources() -> AuthoringDocumentSpec:
+    """Assign each existing pass its canonical section-local LAS source."""
+    payload = _document().model_dump(mode="json")
+    for section, source in zip(payload["sections"], ("main.las", "repeat.las"), strict=True):
+        section["data_source"] = {"source_path": source, "source_format": "las"}
+    return AuthoringDocumentSpec.model_validate(payload)
 
 
 def _enricher(root: Path, loader: _Loader | None = None) -> tuple[SemanticEnricher, _Loader]:
@@ -257,6 +270,162 @@ def test_single_explicit_source_is_selected_without_a_source_hint(tmp_path: Path
     assert len(loader.calls) == 1
 
 
+@pytest.mark.parametrize(
+    ("section_title", "section_id", "source_name"),
+    (
+        ("Main Pass", "main", "main.las"),
+        ("Repeat Pass", "repeat", "repeat.las"),
+    ),
+)
+def test_resolved_section_inherits_its_declared_source_without_a_hint(
+    tmp_path: Path,
+    section_title: str,
+    section_id: str,
+    source_name: str,
+) -> None:
+    """Resolved existing sections select their source from canonical ownership."""
+    main_path = tmp_path / "main.las"
+    repeat_path = tmp_path / "repeat.las"
+    main_path.write_text("main", encoding="utf-8")
+    repeat_path.write_text("repeat", encoding="utf-8")
+    enricher, loader = _enricher(tmp_path)
+
+    result = enricher.enrich(
+        plan=_plan(hint=section_title),
+        document=_document_with_declared_sources(),
+        source_candidates=(
+            _candidate(
+                tmp_path,
+                name="main.las",
+                labels=("main",),
+                declared_section_ids=("main",),
+                expected_revision_token=file_revision_token(main_path),
+            ),
+            _candidate(
+                tmp_path,
+                name="repeat.las",
+                labels=("repeat",),
+                declared_section_ids=("repeat",),
+                expected_revision_token=file_revision_token(repeat_path),
+            ),
+        ),
+    )
+
+    (source,) = result.sections[0].sources
+    expected_path = tmp_path / source_name
+    expected_revision = file_revision_token(expected_path)
+    assert source.candidate_id == source_name
+    assert source.canonical_path == str(expected_path.resolve())
+    assert source.revision_token == expected_revision
+    assert source.declared_section_ids == (section_id,)
+    assert loader.calls == [(expected_path.resolve(), "las")]
+
+
+def test_explicit_source_hint_is_preserved_when_it_matches_section_ownership(
+    tmp_path: Path,
+) -> None:
+    """A matching explicit selector follows the same canonical source custody."""
+    (tmp_path / "main.las").write_text("main", encoding="utf-8")
+    (tmp_path / "repeat.las").write_text("repeat", encoding="utf-8")
+    enricher, loader = _enricher(tmp_path)
+    candidates = (
+        _candidate(
+            tmp_path,
+            name="main.las",
+            labels=("main",),
+            declared_section_ids=("main",),
+        ),
+        _candidate(
+            tmp_path,
+            name="repeat.las",
+            labels=("repeat",),
+            declared_section_ids=("repeat",),
+        ),
+    )
+
+    result = enricher.enrich(
+        plan=_plan(hint="Main Pass", source_hints=("main.las",)),
+        document=_document_with_declared_sources(),
+        source_candidates=candidates,
+    )
+
+    assert [source.candidate_id for source in result.sections[0].sources] == ["main.las"]
+    assert loader.calls == [(tmp_path / "main.las", "las")]
+
+
+def test_explicit_source_hint_conflicting_with_section_ownership_fails_closed(
+    tmp_path: Path,
+) -> None:
+    """A planner cannot redirect an existing section away from its source."""
+    (tmp_path / "main.las").write_text("main", encoding="utf-8")
+    (tmp_path / "repeat.las").write_text("repeat", encoding="utf-8")
+    enricher, loader = _enricher(tmp_path)
+    candidates = (
+        _candidate(
+            tmp_path,
+            name="main.las",
+            labels=("main",),
+            declared_section_ids=("main",),
+        ),
+        _candidate(
+            tmp_path,
+            name="repeat.las",
+            labels=("repeat",),
+            declared_section_ids=("repeat",),
+        ),
+    )
+
+    with pytest.raises(SemanticEnrichmentError) as caught:
+        enricher.enrich(
+            plan=_plan(hint="Main Pass", source_hints=("repeat.las",)),
+            document=_document_with_declared_sources(),
+            source_candidates=candidates,
+        )
+
+    assert caught.value.code is EnrichmentErrorCode.SOURCE_SECTION_MISMATCH
+    assert {item["source_basename"] for item in caught.value.candidate_details} == {
+        "main.las",
+        "repeat.las",
+    }
+    assert str(tmp_path) not in repr(caught.value.candidate_details)
+    assert loader.calls == []
+
+
+def test_multiple_sources_for_one_section_remain_ambiguous_with_safe_details(
+    tmp_path: Path,
+) -> None:
+    """Canonical ownership narrows source choices but never hides true ambiguity."""
+    (tmp_path / "main-a.las").write_text("main a", encoding="utf-8")
+    (tmp_path / "main-b.las").write_text("main b", encoding="utf-8")
+    enricher, loader = _enricher(tmp_path)
+
+    with pytest.raises(SemanticEnrichmentError) as caught:
+        enricher.enrich(
+            plan=_plan(hint="Main Pass"),
+            document=_document_with_declared_sources(),
+            source_candidates=(
+                _candidate(
+                    tmp_path,
+                    name="main-a.las",
+                    declared_section_ids=("main",),
+                ),
+                _candidate(
+                    tmp_path,
+                    name="main-b.las",
+                    declared_section_ids=("main",),
+                ),
+            ),
+        )
+
+    assert caught.value.code is EnrichmentErrorCode.SOURCE_AMBIGUOUS
+    assert {item["source_basename"] for item in caught.value.candidate_details} == {
+        "main-a.las",
+        "main-b.las",
+    }
+    assert str(tmp_path) not in repr(caught.value.candidate_details)
+    assert loader.calls == []
+
+
 def test_multiple_explicit_sources_without_a_hint_fail_as_ambiguous(tmp_path: Path) -> None:
     """Host code never guesses among multiple candidates without a semantic hint."""
     (tmp_path / "main.las").write_text("source", encoding="utf-8")
@@ -275,6 +444,11 @@ def test_multiple_explicit_sources_without_a_hint_fail_as_ambiguous(tmp_path: Pa
 
     assert caught.value.code is EnrichmentErrorCode.SOURCE_AMBIGUOUS
     assert caught.value.candidates == ("main.las", "repeat.las")
+    assert {item["source_basename"] for item in caught.value.candidate_details} == {
+        "main.las",
+        "repeat.las",
+    }
+    assert str(tmp_path) not in repr(caught.value.candidate_details)
     assert loader.calls == []
 
 

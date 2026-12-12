@@ -99,6 +99,17 @@ def _trace_failure(error: Exception) -> dict[str, object]:
         value = getattr(error, attribute, None)
         if isinstance(value, str):
             result[attribute] = value
+    task_index = getattr(error, "task_index", None)
+    if isinstance(task_index, int) and not isinstance(task_index, bool):
+        result["task_index"] = task_index
+    candidates = getattr(error, "candidates", None)
+    if isinstance(candidates, tuple) and all(isinstance(item, str) for item in candidates):
+        result["candidates"] = list(candidates)
+    candidate_details = getattr(error, "candidate_details", None)
+    if isinstance(candidate_details, tuple) and all(
+        isinstance(item, Mapping) for item in candidate_details
+    ):
+        result["candidate_details"] = [dict(item) for item in candidate_details]
     affected_paths = getattr(error, "affected_paths", None)
     if isinstance(affected_paths, tuple) and all(isinstance(path, str) for path in affected_paths):
         result["affected_paths"] = list(affected_paths)
