@@ -6193,7 +6193,7 @@ def execute_live_campaign(
         repo_root=repo_root,
         authorization=authorization,
         paths=paths,
-        readiness=readiness.projection,
+        readiness=readiness,
         provenance={
             "authorization_id": authorization.authorization_id,
             "implementation_checkpoint": authorization.implementation_checkpoint,
@@ -6637,6 +6637,8 @@ def execute_live_notebook_smoke(
         return {"status": "SMOKE_HARNESS_FAIL", "terminal": terminal}
     if not readiness.live or len(adapter.inner.call_source.backends) != 1:
         raise D5StaticPreflightError("notebook-smoke provider topology is invalid")
+    if not adapter.observes_physical_attempts:
+        raise D5StaticPreflightError("notebook-smoke requires physical HTTP observation")
     from wellplot.agent.direct_notebook import DirectNotebookSession
 
     notebook_session = adapter.inner.session
@@ -6695,6 +6697,7 @@ def execute_live_notebook_smoke(
         physical_attempt_ceiling=CBL_NOTEBOOK_SMOKE_PHYSICAL_ATTEMPT_CEILING,
         role_call_limits=CBL_NOTEBOOK_SMOKE_ROLE_LIMITS,
     )
+    custody.require_physical_observer = True
     custody.begin_turn(turn_id)
     adapter.set_active_turn(turn_id)
     adapter.bind_call_started(custody.record_call_started)
@@ -6709,6 +6712,8 @@ def execute_live_notebook_smoke(
     result: object | None = None
     postconditions: dict[str, Any] = {"status": "NOT_REACHED"}
     notebook_run_invocations = 0
+    cleanup_error: Exception | None = None
+    client_closed = False
     try:
         with tempfile_module.TemporaryDirectory(
             prefix="cbl-engineering-smoke-", dir=repo_root
@@ -6795,11 +6800,39 @@ def execute_live_notebook_smoke(
         attribution = "CANONICAL_NOTEBOOK_EXECUTION_EXCEPTION"
         custody.record_campaign_exception(error, active_turn=turn_id, completed_worker_outcomes=())
     finally:
-        close = getattr(delegate.client, "close", None)
-        if callable(close):
-            closed = close()
-            if inspect.isawaitable(closed):
-                asyncio.run(closed)
+        try:
+            close = getattr(delegate.client, "close", None)
+            if callable(close):
+                closed = close()
+                if inspect.isawaitable(closed):
+                    asyncio.run(closed)
+                client_closed = True
+        except Exception as error:
+            cleanup_error = error
+
+    cleanup_record: dict[str, str] = {"status": "CLOSED" if client_closed else "NOT_CLOSED"}
+    custody.state["client_closed"] = client_closed
+    if cleanup_error is not None:
+        cleanup_record.update(
+            {
+                "status": "FAILED",
+                "exception_type": type(cleanup_error).__name__,
+                "exception_module": type(cleanup_error).__module__,
+            }
+        )
+        _append_jsonl(
+            paths.journal,
+            {
+                "event": "client_cleanup_failure",
+                "experiment_version": D5_EXPERIMENT_VERSION,
+                "campaign_id": custody.campaign_id,
+                "authorization_id": custody.authorization_id,
+                "exception_type": type(cleanup_error).__name__,
+                "exception_module": type(cleanup_error).__module__,
+                "primary_transaction_decision": decision,
+            },
+        )
+    custody.state["client_cleanup"] = cleanup_record
 
     for event in adapter._trace_events:
         row = {
@@ -6833,6 +6866,7 @@ def execute_live_notebook_smoke(
         "effective_provider_controls": effective_provider_controls,
         "publication_count": publication_count,
         "transaction_postconditions": postconditions,
+        "client_cleanup": cleanup_record,
         "saved_document_sha256": (
             _sha256_file(paths.notebook_saved_document)
             if paths.notebook_saved_document.is_file()
@@ -6865,6 +6899,7 @@ def execute_live_notebook_smoke(
         "effective_provider_controls": effective_provider_controls,
         "campaign_consumed": custody.started,
         "transaction_postconditions": postconditions,
+        "client_cleanup": cleanup_record,
     }
 
 

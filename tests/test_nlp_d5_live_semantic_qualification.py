@@ -3801,10 +3801,24 @@ def test_integrated_retry_observer_keeps_one_logical_id(tmp_path: Path) -> None:
     assert journal["journal_sha256"]
 
 
-def test_execute_live_wiring_is_provider_free_with_injected_doubles(tmp_path: Path) -> None:
-    """The explicit live command wires readiness and STARTED without network calls."""
+def test_execute_live_wiring_is_provider_free_with_injected_doubles(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The public campaign entrypoint hands full readiness to its canonical runner."""
     endpoint_calls: list[str] = []
     provider_calls: list[str] = []
+    runner_readiness: list[d5.D5OperationalReadiness] = []
+
+    canonical_runner = d5.D5CampaignRunner
+
+    class ReadinessCheckingCampaignRunner(canonical_runner):
+        def __init__(self, *, readiness: d5.D5OperationalReadiness, **kwargs: object) -> None:
+            assert isinstance(readiness, d5.D5OperationalReadiness)
+            runner_readiness.append(readiness)
+            super().__init__(readiness=readiness, **kwargs)
+
+    monkeypatch.setattr(d5, "D5CampaignRunner", ReadinessCheckingCampaignRunner)
 
     def endpoint_get(url: str, token: str) -> object:
         assert token == "secret-token"
@@ -3832,6 +3846,9 @@ def test_execute_live_wiring_is_provider_free_with_injected_doubles(tmp_path: Pa
     assert result["provider_calls"] == result["model_calls"] == 9
     assert result["endpoint_calls"] == 2
     assert result["terminal"]["provider_calls"] == 9
+    assert len(runner_readiness) == 1
+    assert runner_readiness[0].live is True
+    assert runner_readiness[0].endpoint_calls == ("/v1/models", "/props")
 
 
 def test_execute_live_rejects_artifact_root_relocation_before_readiness(tmp_path: Path) -> None:

@@ -312,6 +312,7 @@ def test_cbl_engineering_notebook_smoke_uses_canonical_runner_and_custody(
     }
     assert result["publication_count"] == 1
     assert result["campaign_consumed"] is True
+    assert result["client_cleanup"] == {"status": "CLOSED"}
     assert result["transaction_postconditions"]["status"] == "PASS"
     assert result["transaction_postconditions"]["failures"] == []
     assert result["_test_readiness_urls"] == [
@@ -420,9 +421,73 @@ def test_cbl_engineering_notebook_smoke_uses_canonical_runner_and_custody(
     assert terminal["logical_generation_calls"] == terminal["physical_generation_attempts"] == 3
     assert state["logical_call_ceiling"] == 6
     assert state["physical_attempt_upper_bound"] == 6
+    assert state["client_closed"] is True
+    assert state["client_cleanup"] == {"status": "CLOSED"}
     assert terminal["decision"] == "PASS"
     assert terminal["campaign_consumed"] is True
     assert state["model"] == proposal["runtime"]["model"]
+
+
+def test_notebook_smoke_fails_closed_without_physical_attempt_observation(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A completed logical call cannot synthesize an unobserved HTTP attempt."""
+    monkeypatch.setattr(
+        d5.D5CampaignCustody,
+        "record_physical_attempt",
+        lambda _self, _index=None: None,
+    )
+    result, paths, requests, run_calls = _run_notebook_smoke(tmp_path=tmp_path)
+
+    assert run_calls == [True]
+    assert len(requests) == 1
+    assert result["status"] == "SMOKE_HARNESS_FAIL"
+    assert result["logical_generation_calls"] == 1
+    assert result["physical_generation_attempts"] == 0
+    terminal = json.loads(paths.terminal.read_text(encoding="utf-8"))
+    assert terminal["decision"] == "FAIL"
+    assert terminal["logical_generation_calls"] == 1
+    assert terminal["physical_generation_attempts"] == 0
+    assert d5.verify_custody_artifacts(paths)["journal_sha256"]
+
+
+def test_notebook_smoke_cleanup_failure_preserves_terminal_outcome(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A close error is sealed separately without replacing a successful transaction."""
+    from openai import AsyncOpenAI
+
+    original_close = AsyncOpenAI.close
+
+    async def close_then_fail(client: AsyncOpenAI) -> None:
+        await original_close(client)
+        raise RuntimeError("synthetic close failure")
+
+    monkeypatch.setattr(AsyncOpenAI, "close", close_then_fail)
+    result, paths, requests, run_calls = _run_notebook_smoke(tmp_path=tmp_path)
+
+    assert run_calls == [True]
+    assert len(requests) == 3
+    assert result["status"] == "SMOKE_PASS"
+    assert result["transaction_postconditions"]["status"] == "PASS"
+    assert result["client_cleanup"] == {
+        "status": "FAILED",
+        "exception_type": "RuntimeError",
+        "exception_module": "builtins",
+    }
+    terminal = json.loads(paths.terminal.read_text(encoding="utf-8"))
+    state = json.loads(paths.state.read_text(encoding="utf-8"))
+    assert terminal["decision"] == "PASS"
+    assert terminal["physical_generation_attempts"] == 3
+    assert state["client_closed"] is False
+    assert state["client_cleanup"] == result["client_cleanup"]
+    journal = [json.loads(line) for line in paths.journal.read_text().splitlines()]
+    cleanup_events = [row for row in journal if row.get("event") == "client_cleanup_failure"]
+    assert len(cleanup_events) == 1
+    assert cleanup_events[0]["primary_transaction_decision"] == "PASS"
+    assert d5.verify_custody_artifacts(paths)["journal_sha256"]
 
 
 def test_cbl_notebook_smoke_failed_transaction_is_sealed_and_consumed(
