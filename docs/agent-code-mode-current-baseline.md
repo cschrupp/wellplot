@@ -75,6 +75,53 @@ inference settings were unchanged. G03 preserved the existing ILD binding.
 This is bounded development evidence, not generalized scientific competence.
 S06 stays open; no dependency, routing or C2 change follows from acceptance.
 
+**S06 independent scalar `add_track` implementation accepted:** SOL accepted
+the provider-free extension at `882a0b5906a78c6f03b214e419e549a2ead805b8`.
+It reuses the existing planner, generic section specialist, action admission,
+lowering, authoring, verification and publication path; the opt-in permits one
+normal track with one requested physical scalar binding. The first live
+add-track smoke at that checkpoint is preserved as
+`INCONCLUSIVE / PLANNER_ADMISSION_FAILURE`, not as implementation acceptance
+or successful execution. Its first planner response passed the advertised
+schema but failed local typed validation; the native correction passed local
+typing but was rejected with `planner.scalar_intent_not_authorized`. No
+specialist, mutation, publication or rendering was reached. The detailed
+transaction evidence is appended to the
+[scalar qualification record](research/WELLPLOT_V2_S06_SCALAR_VERTICAL_SLICE_QUALIFICATION.md).
+S06 remains open; no production activation or dependency change follows.
+
+**S06 bounded scalar milestone closed (EMPIRICALLY_SUPPORTED):** SOL accepted
+the response-only corrective at `ce62be8a1f508e224300aec74c3b1603dbf5fe33`
+provider-free. Historical live evidence remains canonical authoring 4/4 and
+idempotency 2/2, with response fidelity 2/4; it is not a complete conversational
+PASS. For a fully resolved, verified no-op, the canonical response projection
+acknowledges the existing saved state without response generation, after the
+existing freshness checks. Preserve this behavior and keep model responses
+for turns requiring them. Do not rerun scalar experiments to close this
+milestone. Slice 4 LAS-REVISE is next; broader S06 and CBL-CONSTRUCT remain
+open, and C2 remains non-executing. See the
+[qualification record](research/WELLPLOT_V2_S06_SCALAR_VERTICAL_SLICE_QUALIFICATION.md).
+
+**Slice 4 LAS-REVISE accepted provider-free (EMPIRICALLY_SUPPORTED):** SOL
+accepted `08e86f4bac1d292c6287c3226802f54d0795fc64`. Blank section labels
+cannot ground a hint, and compiled report metadata remains authoritative
+in a mixed request. The general direct notebook composition qualified the
+sparse header, existing physical scale, refreshed standalone baseline split,
+and mixed edit sequence; a rejected mixed edit publishes neither half.
+Retain these checks, scalar acceptance and C2 containment. Live qualification
+requires the separate general-composition engineering smoke and independent
+acceptance; the previous scalar smoke does not qualify this composition.
+
+**Slice 4 planner and collector corrective accepted provider-free
+(EMPIRICALLY_SUPPORTED):** SOL accepted
+`fb8fa080258f18585ed249bfb4e867a664b9e8dd`. Preserve compiled header and
+scale facts in planner context, model interpretation for the independently
+uncompiled source selector, and accurate terminal accounting on early
+rejection. The failed engineering smoke 001 remains immutable. The next
+gate is fresh Human Authority confirmation for mixed engineering smoke 002,
+followed by readiness and independent review of its sealed result. The
+scientific T1-T4 campaign remains gated; C2 stays non-executing.
+
 **Slice 4 Qwen4 diagnostic closed (EMPIRICALLY_SUPPORTED; decision ADAPT):**
 The alternate Ollama runtime exercised the existing OpenAI-compatible
 planner transport, but both replies failed local typing and no worker or
@@ -84,6 +131,17 @@ report/scale projection using request-owned source provenance and existing
 scope, source and operation contracts. Other requests retain planner
 interpretation. The corrective candidate awaits review; no live replay,
 scientific T1-T4 execution or C2 activation is authorized.
+
+**Slice 4 bounded projection accepted provider-free
+(EMPIRICALLY_SUPPORTED):** SOL accepted
+`2ef22b1758efd4a4bfdd2902bd1e5b487fef3cac`. Fully recognized, dependency-free
+well-header and existing-curve scale objectives use compiled source and
+operation authority before inference; other requests retain model
+interpretation. Retain fail-closed projection and physical source grounding.
+The next gate is separately authorized Qwen4 mixed engineering smoke 002
+with matching runtime readiness. The scientific panel is not authorized;
+any successor proposal must bind engineering acceptance and the 10
+first-pass / 16 maximum budget. Historical failures remain unchanged.
 
 **Slice 4 Qwen4 engineering smoke 002 independently adjudicated
 (EMPIRICALLY_SUPPORTED):** At `2ef22b1758efd4a4bfdd2902bd1e5b487fef3cac`,
@@ -95,16 +153,56 @@ authoring, projects actual saved header values and acknowledges fully
 verified sparse revisions without inference. Independent provider-free
 review is next; no live replay or scientific campaign is authorized.
 
+**Slice 4 response corrective accepted provider-free
+(EMPIRICALLY_SUPPORTED):** SOL accepted
+`7556d53b97d7a7649536111864f4c081d9a55de6`. Keep the historical live
+canonical authoring acceptance and response completeness result of 1/2.
+Fully verified sparse revisions acknowledge saved values without response
+generation; existing eligible fallback and freshness safeguards remain.
+The next gate is fresh Human Authority confirmation and matching readiness
+for Qwen4 engineering smoke 003. Scientific T1-T4 execution is not authorized.
+
+**Slice 4 Qwen4 engineering smoke 003 independently accepted
+(EMPIRICALLY_SUPPORTED):** At `7556d53b97d7a7649536111864f4c081d9a55de6`,
+canonical authoring and complete truthful deterministic acknowledgement
+passed 2/2. The exact executable and Qwen4 Ollama runtime passed K-06
+engineering qualification at 8,192 active context tokens. Preserve consumed
+authority and all historical dispositions, including smoke 002 response
+completeness 1/2. A separate successor proposal retains frozen T1-T4 inputs
+and uses 7/13/16 budgets; scientific execution requires explicit Human
+Authority confirmation and fresh matching readiness. C2 stays non-executing.
+
 **Slice 4 Qwen4 scientific campaign 001 adjudicated
 (EMPIRICALLY_SUPPORTED; decision ADAPT):** SOL accepted T1 header and T2
 scale, including their deterministic acknowledgements, at
 `7556d53b97d7a7649536111864f4c081d9a55de6`. Preserve the campaign FAILED
 disposition: T3 failed planner validation without changing T2's saved bytes;
-T4 was not run. The proposed corrective reuses the full-input standalone
+T4 was not run. SOL independently accepted the provider-free corrective at
+`dd63d9da06edfe0f913a4c1d77ad2b09500d0a94`. It reuses the full-input standalone
 baseline-split facts, existing physical target resolution and saved-state
-verification. It is provider-free only pending independent review. Preserve
-T2 as the candidate seed for separately authorized T3 engineering work;
-no replay, scientific execution, or C2 activation is authorized.
+verification. Preserve the exact accepted T2 saved bytes as the seed for
+the separately authorized T3 engineering smoke. Neither a smoke replay,
+scientific execution, nor C2 activation is authorized by this acceptance.
+
+**Slice 4 T3 engineering smoke 003 independently accepted
+(EMPIRICALLY_SUPPORTED):** SOL accepted `5958a49395b869a94095306d900eebdd35908a45`
+with the qualified Qwen4 Ollama runtime at 8,192 active context tokens.
+One specialist call and one verified publication added only the requested
+baseline-zero GR fill and delivered a complete deterministic acknowledgement.
+Preserve all prior failed attempts and consumed authorities. The successor
+scientific proposal retains the original T1-T4 objectives with 5/10/14 limits
+and requires explicit execution authorization and matching fresh readiness.
+C2 remains non-executing.
+
+**Slice 4 LAS-REVISE closed (EMPIRICALLY_SUPPORTED):** SOL independently
+accepted scientific campaign 002, 4/4 turns, at
+`5958a49395b869a94095306d900eebdd35908a45`. Five first-pass calls, four
+verified publications and four truthful deterministic acknowledgements;
+T4 preserved the exact T3 fill while changing only the well value and
+two GR scale bounds. Campaign authority is consumed. Preserve historical
+failures and do not repeat LAS-REVISE. Slice 5 CBL-CONSTRUCT gap review is
+next; broader S06 stays open. No Slice 5 implementation or inference
+follows from this closeout.
 
 This document is the concise current baseline for the agent/Code-Mode semantic
 boundary. It promotes accepted CM/TW/D5 knowledge into current project
@@ -1239,8 +1337,71 @@ that task while preserving the existing section plan; the diagnostic includes
 the exact missing compiled report fact. The captured smoke-001 correction
 remains rejected because it changes section paths. Provider-free qualification
 passed; this is not live Qwen4 evidence. Smoke 001 remains a terminal
-substantive FAIL with consumed authority. Smoke 002 is only proposed in fresh
-namespace `wellplot-cbl-construct-qwen4-engineering-smoke-20261211-002` and
-requires separate Human Authority and fresh launch-context readiness. See
-`docs/research/WELLPLOT_CBL_QWEN4_SMOKE_001_PLANNER_CORRECTIVE.md` and
-`docs/research/WELLPLOT_CBL_CONSTRUCT_ENGINEERING_SMOKE_002_PROPOSAL.json`.
+substantive FAIL with consumed authority. Smoke 002 was subsequently executed
+and independently accepted as a terminal substantive FAIL with consumed
+authority; it is no longer a proposal. See
+`docs/research/WELLPLOT_CBL_QWEN4_SMOKE_001_PLANNER_CORRECTIVE.md` and the
+preserved Smoke 002 proposal and execution evidence.
+
+**CBL Smoke 001 and 002 disposition (EMPIRICALLY_SUPPORTED):** Preserve both
+engineering smokes as terminal substantive failures with consumed authorities;
+neither is eligible for replay. Smoke 001 archive SHA-256 is
+`f2ac8c2ec58b92f57cfa1f7ccc44eb4e50616fb5b2602701078ac7d4b28836a8` and
+terminal SHA-256 is
+`051375f6fe53dd4b3792f3fa421286a5c70964bbed6203bae480a6cd95dd7afa`. Smoke
+002 archive SHA-256 is
+`db4cb3c5866b292e1f4958e651fa3f9a9649e27b48617e31bc09417ec00446ca` and
+terminal SHA-256 is
+`40d9691d8bfa5e38cec33e71ee4ffc684825a583ee3efe873e1c3aff8cb8ee13`.
+Smoke 002 achieved successful first-pass planner coverage: it selected the
+existing Main Pass section and omitted `source_hints`, correctly delegating
+source custody to the canonical document. The substantive failure occurred
+later in deterministic source enrichment, before worker execution or
+publication. `SemanticEnricher` called `_select_sources` without considering
+the resolved existing section's canonical `data_source`, and returned
+`source_ambiguous` despite the scaffold assigning `CBL_Main.dlis` to Main
+Pass.
+
+**Accepted source-enrichment corrective (EMPIRICALLY_SUPPORTED):** SOL accepted
+implementation `0069be39fb7ac360a8e7c353900b8b30f2ea13bb` and qualification
+record `257892cd7b1356d9324e14bbae1fc5b64f643c40`, bounded to the canonical
+notebook source-enrichment path. When an existing section is explicitly
+resolved and has canonical source ownership, enrichment inherits that source
+if no alternative source is requested. Explicit selectors remain checked
+against section ownership; conflicting selectors fail closed. Multiple
+eligible candidates remain ambiguous when ownership does not uniquely resolve
+them, including multiple sources assigned to one section. Existing source
+custody and revision-pin validation remain in force. Enrichment diagnostics
+retain safe candidate-level details without absolute filesystem paths.
+
+The full HTTP-mocked notebook regression uses the exact captured Smoke 002
+planner response (without adding `source_hints`) and verifies report/section
+worker execution, one publication, canonical readback, exact physical CBL
+identity, and both renders. The focused suite passed 80 tests; scoped Ruff,
+format, compilation and diff checks passed; D5 production attestation passed;
+single-engine reachability passed for 98 canonical components with no
+forbidden modules or retired compiler violations. No live inference was
+performed by this corrective.
+
+**IMPLEMENTATION_REQUIREMENT — canonical section source inheritance:** In the
+existing notebook enrichment path, use the source assigned by the resolved
+existing section when a source selector is omitted. Do not require the planner
+to restate canonical document ownership. Preserve explicit selector
+validation, source custody, freshness pins and fail-closed ambiguity.
+
+**REGRESSION_REQUIREMENT — source selection and custody:** Retain regressions
+for Main and Repeat inheritance; matching explicit selectors; conflicting
+explicit selectors; unowned and same-section multiple-source ambiguity; safe
+candidate diagnostics; and the exact captured Smoke 002 response through the
+full mocked notebook workflow, including physical binding, publication,
+readback and rendering.
+
+**Next proposed engineering smoke — CBL Smoke 003:** SOL accepts
+`docs/research/WELLPLOT_CBL_CONSTRUCT_ENGINEERING_SMOKE_003_PROPOSAL.json` as
+the next bounded experiment, not as execution authority. It is bound to
+implementation `0069be39fb7ac360a8e7c353900b8b30f2ea13bb` and preserves the
+Smoke 002 stimulus, seed, source identity, Qwen4 runtime, inference controls,
+and six-generation/six-HTTP-attempt ceiling. Live execution requires separate
+Human Authority and fresh runtime/readiness checks in the actual execution
+context. No live inference or Smoke 003 authority consumption is established
+by this Knowledge Delta.
