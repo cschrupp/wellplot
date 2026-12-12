@@ -5186,7 +5186,8 @@ def prepare_readiness(
         return endpoint_get(url, token)
 
     try:
-        catalog = _project_model_catalog(get(catalog_url), authorization.model)
+        # Keep the established two-GET sequence; exact identity is checked below.
+        catalog = _project_model_catalog(get(catalog_url), "")
         props = _project_props(get(runtime_props_url), authorization.structured_output_contract)
         observed = {"model_catalog": catalog, **props}
         projection = validate_readiness_projection(observed, authorization)

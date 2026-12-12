@@ -1405,3 +1405,42 @@ and six-generation/six-HTTP-attempt ceiling. Live execution requires separate
 Human Authority and fresh runtime/readiness checks in the actual execution
 context. No live inference or Smoke 003 authority consumption is established
 by this Knowledge Delta.
+
+**CBL notebook-smoke launch integration R1 differential closure
+(EMPIRICALLY_SUPPORTED):** SOL independently closed IR-01 through IR-03 at
+`8eeb9ef203cde0f75e30a045b9b97c452dad7557`. Nine previously failing D5 test
+nodes were compared against pre-integration baseline
+`a4fcc7162d366bf7a3d6f4045d84dca9f1a336ee` in an isolated detached worktree,
+using the same project virtualenv and provider-free fixtures. Eight failures
+are inherited: four `test_first_pass_campaign_captures_one_response_per_case`
+specialist/reasoning parameterizations, two
+`test_reasoning_mode_panel_runs_through_canonical_mock_campaign`
+parameterizations, and two
+`test_reasoning_mode_smoke_uses_role_schema_and_one_mock_call`
+section-smoke parameterizations. Both revisions fail at the same frozen input
+custody checks or the same serialized request-body hash assertion; those
+fixtures and assertions remain unchanged. No environmental difference or
+unresolved classification was found.
+
+The ninth node, `test_identity_mismatch_is_bounded_after_two_gets`, passed on
+the baseline but initially failed on R1 because catalog parsing rejected a
+wrong model after the first GET. `prepare_readiness()` now parses the catalog
+without early model rejection, performs the existing `/props` GET, then uses
+`validate_readiness_projection()` to enforce the exact authorized catalog and
+runtime identity. The regression passes with two ordered GETs; notebook-smoke
+readiness uses this same strict final identity validation. The complete
+notebook-smoke rehearsal passes 12/12, and affected readiness and public
+campaign-entrypoint tests pass. Its verifier retains one publication,
+private-candidate-to-saved mapping parity, the requested well metadata,
+exactly one Main Pass CBL binding on Combo with its inspected physical source
+and frame identity, the inspected CBL `mV` unit, exact Repeat Pass preservation,
+canonical reload, and both rendered previews.
+
+The production manifest is unchanged at SHA-256
+`d1c861b532a111e0e194df88c1ec82c5b8b203cd7a94e94f75d947e5f74e8365`; the
+Smoke 003 proposal is unchanged at SHA-256
+`ca08359f2c393266dc9f86d8b2b9e8c98c3613fca0e106bb29bf2f18808bf798`.
+Smoke 003 remains unconsumed, with no execution namespace created and no live
+endpoint or credential access. Before any later launch, inspect the actual
+remaining local modifications and bind a reviewed allowlist; a worktree
+porcelain digest alone does not establish file contents.
