@@ -1,0 +1,18 @@
+{
+  "campaign_id": "wellplot-cbl-construct-qwen4-engineering-smoke-20261210-001",
+  "stimulus": "Well: CBL Engineering Smoke\nIn Main Pass, plot CBL on the Combo track.",
+  "exchanges": [
+    {
+      "request_sha256": "b7ef435a8d215af309aa22c2b7709ac5ca51c2bbf4fff43a015f963d24f9bb8f",
+      "response_sha256": "0d3c86e3af44926e82bf1713e16904d4d77db433ef3e9b600d2e57cdb4d913e1",
+      "response_content_sha256": "7dc6418522c13c4640f279164e76a80d1260bf6296af20415afb3d2c1a7d8a96",
+      "response_content": "{\"version\":\"wellplot.semantic-plan.v2\",\"summary\":\"Plot CBL on the Combo track in Main Pass.\",\"section_tasks\":[{\"goal\":\"Plot CBL on the Combo track in Main Pass.\",\"existing_section_hint\":\"Main Pass\",\"scalar_intent\":{\"action\":\"plot_curve\",\"channel_kind\":\"physical\",\"channel_clue\":\"CBL\",\"target_clue\":\"Combo\"}}]}"
+    },
+    {
+      "request_sha256": "424cc563ba124ba460513cd2fab99523240feb9a8d175079b15d14d0c546ee82",
+      "response_sha256": "fa0bdeb0e98c8381daea9d1bcfba2e3783c6836b07152f1b782b10f238096662",
+      "response_content_sha256": "e0eace8df2c8c10690e0dcd03375c1230915b57b32a236a48047f2daa03d663f",
+      "response_content": "{\"version\":\"wellplot.semantic-plan.v2\",\"summary\":\"Plot CBL on the Combo track in Main Pass.\",\"section_tasks\":[{\"goal\":\"Plot CBL on the Combo track in Main Pass.\",\"existing_section_hint\":\"Main Pass\",\"source_hints\":[\"main_pass\",\"CBL_Main.dlis\"],\"scope_ref\":\"host-section-1\",\"capability_ids\":[\"section.log_plot\",\"binding.curve\"],\"operations\":[{\"local_ref\":\"add-cbl-binding\",\"scope_ref\":\"host-section-1\",\"verb\":\"CREATE\",\"object_kind\":\"binding\",\"semantic_ref\":\"cbl-binding\",\"parent_ref\":null,\"target_clue\":\"Combo\",\"field_values\":[{\"field\":\"channel\",\"state\":\"SET\",\"value\":\"CBL\"}]}]}]}"
+    }
+  ]
+}

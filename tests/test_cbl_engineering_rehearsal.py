@@ -306,6 +306,31 @@ def test_cbl_engineering_notebook_http_rehearsal(tmp_path: Path) -> None:
         assert len(requests) == 3
         schemas = [item["response_format"]["json_schema"]["name"] for item in requests]
         assert schemas == ["PlannerWirePlan", "ReportSemanticResponse", "AddBindingAction"]
+        planner_prompt = requests[0]["messages"][1]["content"]
+        compiled_context = json.loads(
+            planner_prompt.split("COMPILED REQUEST FACTS (authoritative):\n", 1)[1]
+        )
+        compiled_facts = compiled_context["facts"]
+        assert any(
+            fact["planner_task"] == "report_task"
+            and fact["owner_ref"] == "well"
+            and fact["field"] == "metadata"
+            and fact["value"] == "CBL Engineering Smoke"
+            for fact in compiled_facts
+        )
+        assert any(
+            fact["planner_task"] == "section_tasks"
+            and fact["owner_kind"] == "section"
+            and fact["owner_ref"] == "Main Pass"
+            for fact in compiled_facts
+        )
+        assert any(
+            fact["planner_task"] == "section_tasks"
+            and fact["owner_kind"] == "track"
+            and fact["owner_ref"] == "Combo"
+            for fact in compiled_facts
+        )
+        assert "both report_task and the matching section_tasks" in compiled_context["guidance"]
         assert all(item["model"] == proposal["runtime"]["model"] for item in requests)
         assert all(item["temperature"] == 0 for item in requests)
         assert all(item["max_completion_tokens"] == 4096 for item in requests)

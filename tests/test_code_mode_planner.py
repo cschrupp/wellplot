@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import inspect
 import json
 from dataclasses import dataclass, field
@@ -183,6 +184,136 @@ def _plan_payload() -> dict[str, object]:
         ),
         "unresolved_requirements": (),
     }
+
+
+def _cbl_smoke_001_planner_responses() -> tuple[str, dict[str, object], dict[str, object]]:
+    """Load the exact initial and corrective planner bodies from smoke 001."""
+    evidence = json.loads(
+        (
+            Path(__file__).parent / "fixtures/cbl_engineering_smoke_001_planner_responses.json"
+        ).read_text()
+    )
+    exchanges = evidence["exchanges"]
+    for exchange in exchanges:
+        assert (
+            hashlib.sha256(exchange["response_content"].encode()).hexdigest()
+            == (exchange["response_content_sha256"])
+        )
+    initial, correction = (json.loads(exchange["response_content"]) for exchange in exchanges)
+    return evidence["stimulus"], initial, correction
+
+
+def test_cbl_smoke_001_compiled_mixed_facts_are_in_planner_request() -> None:
+    """The planner receives established report and section ownership before generation."""
+    request, initial, captured_correction = _cbl_smoke_001_planner_responses()
+    backend = _SequenceBackend(responses=[initial, captured_correction])
+    planner = SemanticPlanner(backend=backend, registry=create_builtin_registry())
+
+    with pytest.raises(PlannerSemanticFailure):
+        asyncio.run(planner.plan(request=request, mode="reconstruct", timeout_seconds=5))
+
+    prompt = backend.requests[0].user_prompt
+    compiled_block = prompt.split("COMPILED REQUEST FACTS (authoritative):\n", 1)[1]
+    compiled = json.loads(compiled_block)
+    facts = compiled["facts"]
+    report_fact = next(
+        fact for fact in facts if fact["owner_kind"] == "report" and fact["field"] == "metadata"
+    )
+    assert report_fact == {
+        "planner_task": "report_task",
+        "owner_kind": "report",
+        "owner_ref": "well",
+        "field": "metadata",
+        "state": "SET",
+        "value": "CBL Engineering Smoke",
+        "scope": "task",
+    }
+    assert any(
+        fact["owner_kind"] == "section" and fact["owner_ref"] == "Main Pass" for fact in facts
+    )
+    assert any(fact["owner_kind"] == "track" and fact["owner_ref"] == "Combo" for fact in facts)
+    assert any(fact["owner_kind"] == "binding" and fact["value"] == "CBL" for fact in facts)
+    assert "include both report_task and the matching section_tasks" in compiled["guidance"]
+    assert not {"requirement_id", "request_sha256", "provenance", "scope_key"}.intersection(
+        set().union(*(fact.keys() for fact in facts))
+    )
+
+
+def test_cbl_smoke_001_captured_correction_cannot_change_section_plan() -> None:
+    """The actual out-of-scope response stays rejected under task-creation scope."""
+    request, initial, captured_correction = _cbl_smoke_001_planner_responses()
+    backend = _SequenceBackend(responses=[initial, captured_correction])
+    planner = SemanticPlanner(backend=backend, registry=create_builtin_registry())
+
+    with pytest.raises(PlannerSemanticFailure) as caught:
+        asyncio.run(planner.plan(request=request, mode="reconstruct", timeout_seconds=5))
+
+    assert caught.value.code == "unauthorized_correction_change"
+    correction_context = json.loads(
+        backend.requests[1].user_prompt.split("Correction context:\n", 1)[1]
+    )
+    diagnostic = correction_context["diagnostic"]
+    assert diagnostic["repair_contract"] == "create_missing_report_task"
+    assert diagnostic["authorized_repair_scope"] == ["/report_task"]
+    assert diagnostic["missing_compiled_requirements"] == [
+        {
+            "planner_task": "report_task",
+            "owner_kind": "report",
+            "owner_ref": "well",
+            "field": "metadata",
+            "state": "SET",
+            "value": "CBL Engineering Smoke",
+            "scope": "task",
+        }
+    ]
+    assert "Preserve summary, section_tasks, and unresolved_semantics exactly" in (
+        backend.requests[1].user_prompt
+    )
+
+
+def test_cbl_smoke_001_valid_report_repair_preserves_section_plan() -> None:
+    """One missing report task can be added without changing its valid section sibling."""
+    request, initial, _ = _cbl_smoke_001_planner_responses()
+    corrected = json.loads(json.dumps(initial))
+    corrected["report_task"] = {
+        "goal": "Set the well metadata to CBL Engineering Smoke.",
+        "capability_ids": ["report.standard"],
+        "operations": [
+            {
+                "local_ref": "set-well-metadata",
+                "scope_ref": "report",
+                "verb": "SET",
+                "object_kind": "report_field",
+                "target_clue": "well",
+                "field_values": [
+                    {
+                        "field": "metadata",
+                        "state": "SET",
+                        "value": "CBL Engineering Smoke",
+                    }
+                ],
+            }
+        ],
+    }
+    backend = _SequenceBackend(responses=[initial, corrected])
+    planner = SemanticPlanner(backend=backend, registry=create_builtin_registry())
+
+    plan = asyncio.run(planner.plan(request=request, mode="reconstruct", timeout_seconds=5))
+
+    assert len(backend.requests) == 2
+    assert plan.report_task is not None
+    assert plan.report_task.obligations
+    assert plan.requirement_compilation is not None
+    assert [item.model_dump(mode="json") for item in plan.report_task.obligations] == [
+        item.model_dump(mode="json")
+        for item in plan.requirement_compilation.requirements.requirements
+        if item.owner_kind is planner_module.OwnerKind.REPORT
+    ]
+    assert len(plan.section_tasks) == 1
+    section = plan.section_tasks[0]
+    assert section.goal == initial["section_tasks"][0]["goal"]
+    assert any(operation.target_clue == "Combo" for operation in section.operations)
+    assert any(fact.field == "channel" and fact.value == "CBL" for fact in section.obligations)
 
 
 def _captured_duplicate_scope_plan() -> dict[str, object]:
@@ -2192,8 +2323,10 @@ def test_schema_validation_uses_a_bounded_schema_correction_request() -> None:
     assert initial.timeout_seconds == retry.timeout_seconds == 7.0
     assert initial.temperature == retry.temperature == 0.0
     assert initial.max_output_tokens == retry.max_output_tokens == 2048
-    request, instructions, document, sources, catalog = initial.user_prompt.split("\n\n")
+    blocks = initial.user_prompt.split("\n\n")
+    request, instructions, document, sources, catalog = blocks[:5]
     assert instructions.startswith("TASK INSTRUCTIONS:\nMode: revise.")
+    compiled_block = json.loads(blocks[5].removeprefix("COMPILED REQUEST FACTS (authoritative):\n"))
     initial_context = {
         "request": json.loads(request.removeprefix("USER REQUEST:\n")),
         "mode": "revise",
@@ -2202,6 +2335,8 @@ def test_schema_validation_uses_a_bounded_schema_correction_request() -> None:
             sources.removeprefix("SOURCE CONTEXT (see inspection_state):\n")
         ),
         "capabilities": json.loads(catalog.removeprefix("PERMITTED CAPABILITIES:\n")),
+        "compiled_request_facts": compiled_block["facts"],
+        "compiled_request_guidance": compiled_block["guidance"],
     }
     retry_context = json.loads(retry.user_prompt.split("Schema correction context:\n", 1)[1])
     assert retry_context["context"] == initial_context
