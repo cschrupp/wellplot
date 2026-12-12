@@ -85,3 +85,60 @@ were not changed, and no live generation was made for this corrective.
 The implementation and qualification record were pushed on
 `design/planner-worker-responsibility-realignment`. Beads task
 `well_log_os-bdn.7.2` tracks this bounded correction. DRIFT_CHECK: PASS.
+
+## Smoke 002 Source-Enrichment Corrective
+
+Engineering smoke 002 remains an independently accepted terminal substantive
+failure with successful first-pass planner coverage. Its authority is consumed
+and its evidence remains unchanged:
+
+- Terminal SHA-256:
+  `40d9691d8bfa5e38cec33e71ee4ffc684825a583ee3efe873e1c3aff8cb8ee13`
+- Sealed archive:
+  `workspace/evaluations/.archive-staging/wellplot-cbl-construct-qwen4-engineering-smoke-20261211-002-review.tar.gz`
+- Archive SHA-256:
+  `db4cb3c5866b292e1f4958e651fa3f9a9649e27b48617e31bc09417ec00446ca`
+
+The captured planner response, SHA-256
+`d448f9c09e9a9bccfde357329cd2f7f44179df8ac8310f459ec3510de2f600b9`, correctly
+selected the existing Main Pass section and omitted `source_hints`. The
+canonical scaffold already assigned `CBL_Main.dlis` to that section. The
+enricher nevertheless treated both inspected section sources as unresolved
+choices and stopped before worker dispatch.
+
+Corrective implementation checkpoint: `0069be39fb` (parent
+`bb1017cf7b919df2e77d0ced08388b5bc78b5bb3`). Source selection now inherits a
+resolved existing section's canonical source when no source selector is
+provided. An explicit selector remains authoritative only when consistent
+with that section; conflicting selectors fail closed. Unowned multiple-source
+requests and multiple sources declared for one section remain ambiguous.
+Source candidate revision pins and source custody validation remain in the
+existing enrichment path. Safe candidate diagnostics now preserve source
+basename, format, inspection state, and declared section ownership without
+exposing filesystem paths.
+
+The full HTTP-mocked notebook rehearsal uses the exact captured planner
+response as its provider response; it does not add `source_hints`. It verifies
+report and section worker progression, publication, canonical readback, exact
+physical CBL binding, and both renders. Focused regressions cover Main Pass and
+Repeat Pass inheritance, matching and conflicting explicit source selectors,
+genuine ambiguity, safe candidate diagnostics, and public diagnostic
+projection.
+
+Validation at the implementation checkpoint:
+
+- `PYTHONPATH=.:src uv run --no-sync pytest -q tests/test_code_mode_enrichment.py tests/test_code_mode_workflow.py tests/test_agent_session.py tests/test_cbl_engineering_rehearsal.py` — 80 passed.
+- Scoped Ruff check and format check — passed.
+- Scoped Python compilation and `git diff --check` — passed.
+- D5 single-engine manifest attestation — passed.
+- Single-engine reachability — PASS, 98 canonical components, no forbidden modules or retired-compiler violations.
+
+No live inference was performed for this corrective.
+
+The non-authorizing Smoke 003 successor proposal is
+`docs/research/WELLPLOT_CBL_CONSTRUCT_ENGINEERING_SMOKE_003_PROPOSAL.json`.
+It binds executable `0069be39fb7ac360a8e7c353900b8b30f2ea13bb`, retains the
+Smoke 002 stimulus, seed, source, Qwen4 runtime, controls, and six-generation /
+six-attempt ceiling, and records Smoke 002 as a preserved consumed terminal
+failure. The proposal is not a live authority; fresh launch-context readiness
+and separate Human Authority are required before any generation.
