@@ -13,6 +13,7 @@ from pydantic import BaseModel, TypeAdapter, ValidationError
 from wellplot.agent.code_mode.enrichment import (
     ChannelContext,
     ExistingCurveContext,
+    ExistingTrackContext,
     ResolvedSectionContext,
     SourceContext,
 )
@@ -102,6 +103,129 @@ def _contract(
         obligations=compilation.requirements.requirements,
     )
     return build_section_work_contract(task, context or _context())
+
+
+def test_add_binding_worker_uses_nondefault_host_assigned_identity() -> None:
+    """The generic section contract binds the response ID to its assigned slot."""
+    request_text = "Plot BI."
+    obligations = compile_request_contract(request_text).requirements.requirements
+    operation = {
+        "local_ref": "add_bi",
+        "scope_ref": "main",
+        "verb": "CREATE",
+        "object_kind": "binding",
+        "target_clue": "Gamma Ray",
+        "semantic_ref": "bi_binding",
+        "field_values": [{"field": "channel", "state": "SET", "value": "BI"}],
+    }
+    task = SectionTask(
+        goal="Plot the requested physical channel.",
+        capability_ids=("section.log_plot", "track.normal", "binding.curve"),
+        existing_section_hint="Main Log",
+        scope_ref="main",
+        operations=(operation,),
+        obligations=obligations,
+    )
+    section_context = _context().model_copy(
+        update={
+            "snapshot_id": "snapshot-nondefault-binding",
+            "existing_tracks": (
+                ExistingTrackContext(
+                    handle="track-handle-z",
+                    track_id="host-track-id",
+                    title="Gamma Ray",
+                    kind="normal",
+                ),
+            ),
+        }
+    )
+    built_contract = build_section_work_contract(task, section_context)
+    assigned_handle = "binding-slot-nondefault-7"
+    assigned_binding = built_contract.required_bindings[0].model_copy(
+        update={"handle": assigned_handle}
+    )
+    work_contract = built_contract.model_copy(update={"required_bindings": (assigned_binding,)})
+    operation_contract = build_section_operation_contract(task, section_context)
+    response = {
+        "action": "add_binding",
+        "target": {"handle": "track-handle-z"},
+        "binding": {"semantic_id": assigned_handle, "channel": "BI"},
+    }
+
+    class _Backend:
+        requests: list[StructuredGenerationRequest] = []
+
+        async def generate_structured(
+            self,
+            generation_request: StructuredGenerationRequest,
+            *,
+            response_model: type[BaseModel],
+        ) -> SimpleNamespace:
+            self.requests.append(generation_request)
+            return SimpleNamespace(
+                value=response_model.model_validate(response), logical_call_index=1
+            )
+
+    backend = _Backend()
+    document = AuthoringDocumentSpec.model_validate(
+        {
+            "name": "nondefault-binding-identity",
+            "sections": [
+                {
+                    "id": "main",
+                    "title": "Main Log",
+                    "data_source": {"source_path": "fixture.las", "source_format": "las"},
+                    "tracks": [
+                        {
+                            "id": "host-track-id",
+                            "kind": "normal",
+                            "title": "Gamma Ray",
+                            "width_mm": 25,
+                            "bindings": [
+                                {
+                                    "kind": "curve",
+                                    "binding_id": "host-binding-id",
+                                    "channel": "GR",
+                                }
+                            ],
+                        }
+                    ],
+                }
+            ],
+        }
+    )
+    worker_context = SimpleNamespace(
+        plan=SimpleNamespace(section_tasks=(task,)), sections=(section_context,)
+    )
+
+    result = asyncio.run(
+        CanonicalSectionWorker(backend).compile(
+            task_index=0,
+            context=worker_context,
+            document=document,
+            authoritative_request=request_text,
+            work_contract=work_contract,
+            operation_contract=operation_contract,
+            timeout_seconds=1,
+        )
+    )
+
+    assert result.success is True, result.diagnostics
+    assert result.intent_fragment is not None
+    (binding_intent,) = result.intent_fragment.curve_bindings
+    assert binding_intent.binding_id == assigned_binding.host_binding_id
+    assert binding_intent.channel == "BI"
+    system_prompt = backend.requests[0].system_prompt
+    assert "required_bindings[].handle verbatim" in system_prompt
+    assert "source_handle and the channel mnemonic are not binding identities" in system_prompt
+    payload = json.loads(backend.requests[0].user_prompt)
+    identity_rule = payload["authority_rules"]["binding_identity"]
+    assert "source_handle identifies a source only" in identity_rule
+    (projected_binding,) = payload["section_work_contract"]["required_bindings"]
+    assert projected_binding["handle"] == assigned_handle
+    assert "host_binding_id" not in projected_binding
+    assert payload["section_work_contract"]["source_handle"] != assigned_handle
+    assert payload["section_work_contract"]["required_bindings"][0]["channel"] == "BI"
 
 
 def _scale_update_contract_inputs(

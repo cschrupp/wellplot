@@ -29,7 +29,7 @@
     "src/wellplot/agent/code_mode/source_inspection_child.py": "72870743128b80beeefff7189e34d617c4c58b8be107b8e850794e836a81b33a",
     "src/wellplot/agent/code_mode/source_loader.py": "98a4ab014c77d172139e53db4c7929fd3a7637354fa41f97d13b86383da20728",
     "src/wellplot/agent/code_mode/state.py": "0739b8dc8d949c1273894d7e783a7842f47f3cb938bc5b50418a1a0566d80cd1",
-    "src/wellplot/agent/code_mode/typed_section_worker.py": "1d80579c59053b2631dc5c0540043f7a24b59287365fb721609c191229d72e2f",
+    "src/wellplot/agent/code_mode/typed_section_worker.py": "b4dade4a5ea0e547abadee6ba156872f9a414c2a77c636e15a7644f32c5c1364",
     "src/wellplot/agent/code_mode/worker_contracts.py": "113ac0d0d7ccf030cd8454c0224bf84f18d9d882003e0fea95aa43c35217b927",
     "src/wellplot/agent/code_mode/workflow.py": "e6e0dd46f86d3f0cdc84cc7be79026103369a2ca26b1d30d0dc03603c490bbd6",
     "src/wellplot/agent/composition.py": "61bca090ec3cd897b897fe8142c2a182ce31dd4442e24ef20f5622ad34589293",

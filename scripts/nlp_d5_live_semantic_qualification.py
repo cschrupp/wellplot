@@ -94,10 +94,10 @@ SMOKE_PLANNER_TURN_ID = "A10-SEM-02-PLANNER-SMOKE"
 SMOKE_SCHEMA_PROBE_KIND = "schema_behavior_probe"
 SMOKE_SCHEMA_PROBE_TURN_ID = "A10-SEM-ADAPT-01-SCHEMA-PROBE"
 CBL_NOTEBOOK_SMOKE_MODE = "cbl_construct_engineering"
-CBL_NOTEBOOK_SMOKE_AUTHORIZATION_ID = "HA-CBL-CONSTRUCT-QWEN4-ENGINEERING-SMOKE-004"
-CBL_NOTEBOOK_SMOKE_CAMPAIGN_ID = "wellplot-cbl-construct-qwen4-engineering-smoke-20261212-004"
+CBL_NOTEBOOK_SMOKE_AUTHORIZATION_ID = "HA-CBL-CONSTRUCT-QWEN4-ENGINEERING-SMOKE-005"
+CBL_NOTEBOOK_SMOKE_CAMPAIGN_ID = "wellplot-cbl-construct-qwen4-engineering-smoke-20261213-005"
 CBL_NOTEBOOK_SMOKE_PROPOSAL_PATH = Path(
-    "docs/research/WELLPLOT_CBL_CONSTRUCT_ENGINEERING_SMOKE_004_PROPOSAL.json"
+    "docs/research/WELLPLOT_CBL_CONSTRUCT_ENGINEERING_SMOKE_005_PROPOSAL.json"
 )
 CBL_NOTEBOOK_SMOKE_SEED_PATH = Path(
     "tests/fixtures/cbl_engineering_smoke_003_starting_scaffold.log.yaml"
@@ -6460,21 +6460,36 @@ def execute_live_smoke(
 
 def _notebook_result_diagnostics(result: object) -> list[dict[str, Any]]:
     """Project only stable, non-sensitive diagnostic identity fields."""
+    report_facts = getattr(result, "report_facts", None)
+    compilation = report_facts.get("compilation") if isinstance(report_facts, Mapping) else None
+    raw_diagnostics = (
+        compilation.get("diagnostics", ())
+        if isinstance(compilation, Mapping)
+        else getattr(result, "diagnostics", ())
+    )
+    if not isinstance(raw_diagnostics, Sequence) or isinstance(raw_diagnostics, (str, bytes)):
+        return []
+
     diagnostics: list[dict[str, Any]] = []
-    for item in getattr(result, "diagnostics", ()) or ():
+    string_fields = ("stage", "code", "severity", "failure_owner", "worker_kind")
+
+    def diagnostic_value(item: object, key: str) -> object:
+        if isinstance(item, Mapping):
+            return item.get(key)
+        return getattr(item, key, None)
+
+    for item in raw_diagnostics:
         row = {
             key: value
-            for key in (
-                "stage",
-                "code",
-                "severity",
-                "failure_owner",
-                "worker_kind",
-                "plan_order",
-                "retryable",
-            )
-            if (value := getattr(item, key, None)) is not None
+            for key in string_fields
+            if isinstance((value := diagnostic_value(item, key)), str)
         }
+        plan_order = diagnostic_value(item, "plan_order")
+        if isinstance(plan_order, int) and not isinstance(plan_order, bool):
+            row["plan_order"] = plan_order
+        retryable = diagnostic_value(item, "retryable")
+        if isinstance(retryable, bool):
+            row["retryable"] = retryable
         if row:
             diagnostics.append(row)
     return diagnostics
@@ -6500,6 +6515,15 @@ def _verify_cbl_notebook_smoke_result(
 
     failures: list[str] = []
     facts = getattr(result, "report_facts", {})
+    diagnostics = _notebook_result_diagnostics(result)
+    failed_stage = next(
+        (
+            item["stage"]
+            for item in diagnostics
+            if item.get("severity") == "error" and isinstance(item.get("stage"), str)
+        ),
+        None,
+    )
     if not isinstance(facts, Mapping) or facts.get("success") is not True:
         failures.append("canonical_notebook_transaction_not_successful")
     if publication_count != 1 or len(publication_candidates) != 1:
@@ -6520,7 +6544,8 @@ def _verify_cbl_notebook_smoke_result(
         return {
             "status": "FAIL",
             "failures": failures,
-            "diagnostics": _notebook_result_diagnostics(result),
+            "diagnostics": diagnostics,
+            "failed_stage": failed_stage,
         }
 
     seed_mapping = yaml.safe_load(scaffold_path.read_text(encoding="utf-8"))
@@ -6540,7 +6565,8 @@ def _verify_cbl_notebook_smoke_result(
         return {
             "status": "FAIL",
             "failures": failures,
-            "diagnostics": _notebook_result_diagnostics(result),
+            "diagnostics": diagnostics,
+            "failed_stage": failed_stage,
         }
 
     seed_doc = load_authoring_document(scaffold_path)
@@ -6598,7 +6624,8 @@ def _verify_cbl_notebook_smoke_result(
     return {
         "status": "PASS" if not failures else "FAIL",
         "failures": failures,
-        "diagnostics": _notebook_result_diagnostics(result),
+        "diagnostics": diagnostics,
+        "failed_stage": failed_stage,
         "host_stage_evidence": {
             str(key): str(value) for key, value in host_stages.items() if isinstance(value, str)
         }
@@ -6835,13 +6862,24 @@ def execute_live_notebook_smoke(
             ):
 
                 async def invoke_once() -> object:
-                    nonlocal notebook_run_invocations
+                    nonlocal notebook_run_invocations, cleanup_error, client_closed
                     notebook_run_invocations += 1
-                    return await notebook_session.run(
-                        goal=str(proposal["stimulus"]),
-                        output_logfile=saved_path,
-                        source_logfile_path=scaffold_path,
-                    )
+                    try:
+                        return await notebook_session.run(
+                            goal=str(proposal["stimulus"]),
+                            output_logfile=saved_path,
+                            source_logfile_path=scaffold_path,
+                        )
+                    finally:
+                        try:
+                            close = getattr(delegate.client, "close", None)
+                            if callable(close):
+                                closed = close()
+                                if inspect.isawaitable(closed):
+                                    await closed
+                                client_closed = True
+                        except Exception as error:
+                            cleanup_error = error
 
                 result = asyncio.run(invoke_once())
 
@@ -6887,16 +6925,6 @@ def execute_live_notebook_smoke(
         status = "SMOKE_HARNESS_FAIL"
         attribution = "CANONICAL_NOTEBOOK_EXECUTION_EXCEPTION"
         custody.record_campaign_exception(error, active_turn=turn_id, completed_worker_outcomes=())
-    finally:
-        try:
-            close = getattr(delegate.client, "close", None)
-            if callable(close):
-                closed = close()
-                if inspect.isawaitable(closed):
-                    asyncio.run(closed)
-                client_closed = True
-        except Exception as error:
-            cleanup_error = error
 
     cleanup_record: dict[str, str] = {"status": "CLOSED" if client_closed else "NOT_CLOSED"}
     custody.state["client_closed"] = client_closed

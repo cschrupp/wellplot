@@ -1499,3 +1499,82 @@ generation activity is authorized by this corrective. The production manifest
 remains unchanged at SHA-256
 `d1c861b532a111e0e194df88c1ec82c5b8b203cd7a94e94f75d947e5f74e8365`.
 `well_log_os-bdn.7` remains in progress.
+
+### CBL Smoke 004 specialist identity corrective and Smoke 005 proposal
+
+**Smoke 004 terminal disposition (EMPIRICALLY_SUPPORTED):** Preserve the
+independently accepted `SUBSTANTIVE FAIL` at executing checkpoint
+`30a039069dfa3339f92e37f47e1c28236bb92a35`. Its immutable archive SHA-256 is
+`6231a9a14e00f6b3b5f4c551952db98e9fd0e2c6b2d0c3e2b877942e21d7a0f4` and
+terminal SHA-256 is
+`0802e81b0f115149dc56810f440b0ecf246ef4dc1091ee47aa107a3c1d58c0a9`.
+Runtime readiness, first-pass planner coverage of both objectives, source
+enrichment, mixed report/section dispatch, report value, correct section
+action/target/channel, and observed call accounting passed. The section worker
+used `source-1.CBL` rather than its assigned request-local binding handle;
+there was no publication, canonical readback, or rendering. The authority is
+consumed and namespace terminal; preserve the archive and terminal record.
+
+**IMPLEMENTATION_REQUIREMENT — specialist identity ownership:** Apply the
+accepted scalar specialist rule from `da2c001fe70c390564f59bec8b57b2d5cc39e0e7`
+to the general `CanonicalSectionWorker` add-binding projection. The response
+`binding.semantic_id` must copy the matching host-issued
+`required_bindings[].handle` verbatim. Keep source handle, mnemonic, target
+handle, request-local binding handle, and private canonical identity distinct.
+Do not derive an identity from source, mnemonic, title, or arbitrary name.
+Admission, schemas, correction budget, lowering, and publication checks are
+unchanged.
+
+**Diagnostic and cleanup custody (EMPIRICALLY_SUPPORTED):** The existing
+`AuthoringResult` carries compilation diagnostics in
+`report_facts["compilation"]["diagnostics"]`; the D5 result projection now
+retains only typed safe diagnostic identity fields and the failed stage, so an
+early worker-contract rejection is not recorded as an empty transaction.
+Notebook execution and asynchronous provider-client close now share one
+event-loop lifetime. Cleanup errors remain separately reported and cannot
+replace the transaction disposition. No new runner or evidence mechanism was
+introduced.
+
+**Provider-free qualification:** Exact Smoke 004 planner, report, and section
+assistant contents are pinned in
+`tests/fixtures/cbl_engineering_smoke_004_responses.json`; the section bytes
+retain SHA-256
+`d8479ddbfa87a6a3ca865e7212174b3fa37ea866c20f7351b3a09a0a4023925d`. The
+unchanged captured response replays through the canonical notebook and is
+rejected as `worker_contract_binding_mismatch` with zero publication, typed
+diagnostic, and `semantic_worker` failure stage. A separately labeled
+synthetic response changing only `binding.semantic_id` to the assigned handle
+passes the same notebook workflow, publication, readback, postconditions, and
+rendering. A generic BI fixture with a non-default host handle confirms the
+rule is not fixture-specific. The full CBL notebook rehearsal passed 16 tests;
+focused host-identity and existing wrong-channel/contract tests passed 3.
+
+The eight previously established D5 failures remain inherited and unchanged:
+the four specialist/reasoning parameterizations of
+`test_first_pass_campaign_captures_one_response_per_case`, both
+`test_reasoning_mode_panel_runs_through_canonical_mock_campaign`
+parameterizations, and both section parameterizations of
+`test_reasoning_mode_smoke_uses_role_schema_and_one_mock_call`. They fail at
+the same frozen-input custody or serialized-body hash assertions as the
+accepted baseline. The broader adjacent worker/scalar/workflow selection also
+reported the parent-reproduced
+`test_canonical_worker_accepts_two_operation_bound_sparse_additions`
+(`worker_correction_scope_violation`), an unrelated static-example key
+expectation, and a source-freshness assertion in the pre-existing scalar test
+file; none was changed in this corrective and they are not included in the
+accepted eight-failure classification.
+
+**Next proposed engineering smoke — CBL Smoke 005:**
+`docs/research/WELLPLOT_CBL_CONSTRUCT_ENGINEERING_SMOKE_005_PROPOSAL.json` is
+fresh and `PROPOSED_NOT_AUTHORIZED`, preserving the exact Smoke 004 stimulus,
+scaffold, source and physical identity, Qwen4 runtime controls, six-generation
+and six-attempt ceilings, one-invocation and publication limits, and acceptance
+criteria. It references Smoke 004 as a consumed terminal failure and does not
+reuse its namespace. No endpoint, credential, or generation request occurred
+during this corrective. Smoke 005 still requires independent review and fresh
+Human Authority before any execution.
+
+The production manifest SHA-256 is
+`74078e39fe015ae41aef033a0003bae56d18f6620a5cb3f47e0e2f52f1c0eaee`; only the
+authorized typed section worker identity instruction changed in that
+manifest. `well_log_os-bdn.7` remains in progress.

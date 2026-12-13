@@ -553,6 +553,14 @@ class CanonicalSectionWorker:
                 },
             }
             action = work_contract.required_action
+            if action == "add_binding":
+                payload["authority_rules"]["binding_identity"] = (
+                    "Copy the matching required_bindings[].handle verbatim into the response's "
+                    "binding.semantic_id. The response target.handle must equal target_handle. "
+                    "source_handle identifies a source only; channel is only a mnemonic. Neither "
+                    "is a binding identity. Do not derive the binding identifier from a source, "
+                    "mnemonic, title, arbitrary name, or private canonical host identity."
+                )
             baseline_split = (
                 action == "add_fill"
                 and (work_contract.required_fill or {}).get("kind") == "baseline_split"
@@ -568,7 +576,11 @@ class CanonicalSectionWorker:
                 "JSON object satisfying the supplied action-specific response schema. "
                 "When an operation contract is supplied, emit exactly its authorized operation "
                 "refs and bind each patch to that operation's target. Represent every required "
-                "object exactly once and copy request-local handles exactly. Preserve required "
+                "object exactly once and copy request-local handles exactly. For add_binding, "
+                "binding.semantic_id must be the matching required_bindings[].handle verbatim; "
+                "target.handle must be target_handle. source_handle and the channel mnemonic are "
+                "not binding identities, and private canonical IDs must never be emitted. "
+                "Preserve required "
                 "values and use only supplied source/channel facts. "
                 "Do not omit or invent objects. The example demonstrates structure only; its "
                 "values are not authoritative. Never emit canonical host IDs, filesystem paths, "

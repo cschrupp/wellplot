@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import json
 import subprocess
@@ -24,6 +25,19 @@ from wellplot.authoring import authoring_document_to_logfile_mapping, load_autho
 def _proposal() -> dict[str, object]:
     """Load the frozen smoke stimulus without changing its authority status."""
     return json.loads((REPO_ROOT / d5.CBL_NOTEBOOK_SMOKE_PROPOSAL_PATH).read_text())
+
+
+def _smoke_004_responses() -> dict[str, str]:
+    """Load exact assistant content retained from the terminal Smoke 004 archive."""
+    fixture = json.loads(
+        (REPO_ROOT / "tests/fixtures/cbl_engineering_smoke_004_responses.json").read_text(
+            encoding="utf-8"
+        )
+    )
+    responses = {role: value["content"] for role, value in fixture["responses"].items()}
+    for role, value in fixture["responses"].items():
+        assert hashlib.sha256(responses[role].encode("utf-8")).hexdigest() == value["sha256"]
+    return responses
 
 
 def _build_smoke_context(
@@ -95,6 +109,8 @@ def _mock_generation_transport(
     requests: list[dict[str, object]],
     handler_errors: list[str],
     reject_planner: bool = False,
+    captured_responses: dict[str, str] | None = None,
+    correct_section_binding_identity: bool = False,
 ) -> object:
     """Build only the provider HTTP transport; all notebook work stays real."""
 
@@ -103,27 +119,43 @@ def _mock_generation_transport(
             body = json.loads(request.content)
             requests.append(body)
             schema = body["response_format"]["json_schema"]["name"]
+            content: str | None = None
             if schema == "PlannerWirePlan":
-                value = (
-                    {"invalid": "planner"}
-                    if reject_planner
-                    else json.loads(captured_planner_response)
-                )
+                if captured_responses is not None and not reject_planner:
+                    content = captured_responses["planner"]
+                else:
+                    value = (
+                        {"invalid": "planner"}
+                        if reject_planner
+                        else json.loads(captured_planner_response)
+                    )
             elif schema == "ReportSemanticResponse":
-                value = {
-                    "general_fields": [
-                        {"slot_id": "general.well", "value": "CBL Engineering Smoke"}
-                    ]
-                }
+                if captured_responses is not None:
+                    content = captured_responses["report_worker"]
+                else:
+                    value = {
+                        "general_fields": [
+                            {"slot_id": "general.well", "value": "CBL Engineering Smoke"}
+                        ]
+                    }
             elif schema == "AddBindingAction":
                 context = json.loads(body["messages"][1]["content"])
                 contract = context["section_work_contract"]
                 (binding,) = contract["required_bindings"]
-                value = {
-                    "action": "add_binding",
-                    "target": {"handle": contract["target_handle"]},
-                    "binding": {"semantic_id": binding["handle"], "channel": "CBL"},
-                }
+                if captured_responses is not None:
+                    content = captured_responses["section_worker"]
+                    if correct_section_binding_identity:
+                        old = '"semantic_id":"source-1.CBL"'
+                        new = f'"semantic_id":{json.dumps(binding["handle"])}'
+                        if content.count(old) != 1:
+                            raise AssertionError("captured section response identity changed")
+                        content = content.replace(old, new, 1)
+                else:
+                    value = {
+                        "action": "add_binding",
+                        "target": {"handle": contract["target_handle"]},
+                        "binding": {"semantic_id": binding["handle"], "channel": "CBL"},
+                    }
             elif schema in {"ReconstructSectionAction", "SectionSpecialistObservation"}:
                 context = json.loads(body["messages"][1]["content"])
                 contract = context["section_work_contract"]
@@ -152,7 +184,7 @@ def _mock_generation_transport(
                         {
                             "message": {
                                 "role": "assistant",
-                                "content": json.dumps(value),
+                                "content": content if content is not None else json.dumps(value),
                             },
                             "finish_reason": "stop",
                         }
@@ -186,6 +218,8 @@ def _run_notebook_smoke(
     readiness_failure: bool = False,
     static_failure: bool = False,
     consumed_namespace: bool = False,
+    captured_responses: dict[str, str] | None = None,
+    correct_section_binding_identity: bool = False,
 ) -> tuple[dict[str, object], d5.EvidencePaths, list[dict[str, object]], list[bool]]:
     proposal = _proposal()
     planner_response = (
@@ -213,6 +247,8 @@ def _run_notebook_smoke(
         requests=requests,
         handler_errors=handler_errors,
         reject_planner=reject_planner,
+        captured_responses=captured_responses,
+        correct_section_binding_identity=correct_section_binding_identity,
     )
     adapters: list[object] = []
 
@@ -434,6 +470,93 @@ def test_cbl_engineering_notebook_smoke_uses_canonical_runner_and_custody(
     assert state["model"] == proposal["runtime"]["model"]
 
 
+@pytest.mark.parametrize("correct_binding_identity", [False, True])
+def test_smoke_004_captured_responses_replay_through_canonical_notebook(
+    tmp_path: Path,
+    correct_binding_identity: bool,
+) -> None:
+    """Preserve the live failure and isolate only its host-handle mismatch."""
+    captured = _smoke_004_responses()
+    original_section = captured["section_worker"]
+    result, paths, requests, run_calls = _run_notebook_smoke(
+        tmp_path=tmp_path,
+        captured_responses=captured,
+        correct_section_binding_identity=correct_binding_identity,
+    )
+
+    assert run_calls == [True]
+    assert result["notebook_run_invocations"] == 1
+    assert result["logical_generation_calls"] <= 6
+    assert result["physical_generation_attempts"] <= 6
+    assert len(requests) == result["logical_generation_calls"]
+    assert result["campaign_consumed"] is True
+    assert result["_test_handler_errors"] == []
+    assert [request["response_format"]["json_schema"]["name"] for request in requests[:3]] == [
+        "PlannerWirePlan",
+        "ReportSemanticResponse",
+        "AddBindingAction",
+    ]
+    section_context = json.loads(requests[2]["messages"][1]["content"])
+    contract = section_context["section_work_contract"]
+    (required_binding,) = contract["required_bindings"]
+    assert required_binding["handle"] != contract["source_handle"]
+    assert required_binding["channel"] == "CBL"
+    system_prompt = requests[2]["messages"][0]["content"]
+    assert "required_bindings[].handle verbatim" in system_prompt
+    assert "source_handle and the channel mnemonic are not binding identities" in system_prompt
+    assert (
+        "source_handle identifies a source only"
+        in section_context["authority_rules"]["binding_identity"]
+    )
+    assert "source-1.CBL" not in system_prompt
+    assert "request.binding.1" not in system_prompt
+
+    model_io_rows = [
+        json.loads(line) for line in paths.model_io.read_text(encoding="utf-8").splitlines()
+    ]
+    section_response = next(
+        row["response_json"]["choices"][0]["message"]["content"]
+        for row in model_io_rows
+        if row.get("event") == "physical_response" and row.get("role") == "section_worker"
+    )
+    if not correct_binding_identity:
+        assert section_response == original_section
+        assert result["status"] == "SMOKE_FAIL"
+        assert result["publication_count"] == 0
+        assert result["transaction_postconditions"]["diagnostics"]
+        (diagnostic,) = result["transaction_postconditions"]["diagnostics"]
+        assert diagnostic["code"] == "worker_contract_binding_mismatch"
+        assert diagnostic["worker_kind"] == "section"
+        assert result["transaction_postconditions"]["failed_stage"] == diagnostic["stage"]
+        assert result["transaction_postconditions"]["failed_stage"] is not None
+        turn_record = json.loads(paths.evidence.read_text(encoding="utf-8").splitlines()[-1])
+        assert turn_record["transaction_postconditions"]["diagnostics"] == [diagnostic]
+        assert turn_record["transaction_postconditions"]["failed_stage"] == diagnostic["stage"]
+    else:
+        expected_corrected = original_section.replace(
+            '"semantic_id":"source-1.CBL"',
+            f'"semantic_id":{json.dumps(required_binding["handle"])}',
+            1,
+        )
+        assert section_response == expected_corrected
+        assert json.loads(section_response)["binding"]["semantic_id"] == required_binding["handle"]
+        assert result["status"] == "SMOKE_PASS", json.dumps(result, indent=2)
+        assert result["publication_count"] == 1
+        assert result["transaction_postconditions"]["status"] == "PASS"
+        assert result["transaction_postconditions"]["failures"] == []
+        assert paths.notebook_saved_document.is_file()
+        assert paths.notebook_report_preview.is_file()
+        assert paths.notebook_section_preview.is_file()
+
+
+def test_smoke_004_fixture_retains_exact_captured_assistant_content() -> None:
+    """The regression fixture pins all three assistant strings independently."""
+    responses = _smoke_004_responses()
+    assert hashlib.sha256(responses["section_worker"].encode("utf-8")).hexdigest() == (
+        "d8479ddbfa87a6a3ca865e7212174b3fa37ea866c20f7351b3a09a0a4023925d"
+    )
+
+
 def test_notebook_smoke_fails_closed_without_physical_attempt_observation(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -494,6 +617,40 @@ def test_notebook_smoke_cleanup_failure_preserves_terminal_outcome(
     assert len(cleanup_events) == 1
     assert cleanup_events[0]["primary_transaction_decision"] == "PASS"
     assert d5.verify_custody_artifacts(paths)["journal_sha256"]
+
+
+def test_notebook_smoke_closes_client_in_generation_event_loop(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Async client cleanup remains on the loop that performed its HTTP calls."""
+    from openai import AsyncOpenAI
+
+    original_request = AsyncOpenAI.request
+    original_close = AsyncOpenAI.close
+    request_loops: list[asyncio.AbstractEventLoop] = []
+
+    async def record_request_loop(client: AsyncOpenAI, *args: object, **kwargs: object) -> object:
+        request_loops.append(asyncio.get_running_loop())
+        return await original_request(client, *args, **kwargs)
+
+    async def require_same_loop(client: AsyncOpenAI) -> None:
+        assert request_loops
+        assert asyncio.get_running_loop() is request_loops[0]
+        await original_close(client)
+
+    monkeypatch.setattr(AsyncOpenAI, "request", record_request_loop)
+    monkeypatch.setattr(AsyncOpenAI, "close", require_same_loop)
+    result, paths, requests, run_calls = _run_notebook_smoke(tmp_path=tmp_path)
+
+    assert result["status"] == "SMOKE_PASS", json.dumps(result, indent=2)
+    assert len(request_loops) == len(requests) == 3
+    assert all(loop is request_loops[0] for loop in request_loops)
+    assert result["client_cleanup"] == {"status": "CLOSED"}
+    assert result["transaction_postconditions"]["status"] == "PASS"
+    assert run_calls == [True]
+    state = json.loads(paths.state.read_text(encoding="utf-8"))
+    assert state["client_closed"] is True
 
 
 def test_cbl_notebook_smoke_failed_transaction_is_sealed_and_consumed(

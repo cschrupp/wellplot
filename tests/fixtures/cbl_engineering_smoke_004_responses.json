@@ -1,0 +1,21 @@
+{
+  "source": {
+    "campaign": "wellplot-cbl-construct-qwen4-engineering-smoke-20261212-004",
+    "archive_sha256": "6231a9a14e00f6b3b5f4c551952db98e9fd0e2c6b2d0c3e2b877942e21d7a0f4",
+    "terminal_sha256": "0802e81b0f115149dc56810f440b0ecf246ef4dc1091ee47aa107a3c1d58c0a9"
+  },
+  "responses": {
+    "planner": {
+      "sha256": "096ccd828531222c1b6012134f375869a5a13272c2694cbcafc8fe19932840dd",
+      "content": "{\"version\":\"wellplot.semantic-plan.v2\",\"summary\":\"Set well metadata to 'CBL Engineering Smoke' and plot CBL on the Combo track in Main Pass.\",\"report_task\":{\"goal\":\"Set the well metadata to 'CBL Engineering Smoke'.\",\"capability_ids\":[\"report.standard\"],\"operations\":[{\"local_ref\":\"set-well\",\"scope_ref\":\"report\",\"verb\":\"SET\",\"object_kind\":\"report_field\",\"target_clue\":\"the well metadata\",\"field_values\":[{\"field\":\"metadata\",\"state\":\"SET\",\"value\":\"CBL Engineering Smoke\"}]}]},\"section_tasks\":[{\"goal\":\"Plot CBL on the Combo track in Main Pass.\",\"existing_section_hint\":\"Main Pass\",\"scalar_intent\":{\"action\":\"plot_curve\",\"channel_kind\":\"physical\",\"channel_clue\":\"CBL\",\"target_clue\":\"Combo\"}}]}"
+    },
+    "report_worker": {
+      "sha256": "2a9738097419f9ce83650ec2253af5aff41150bd7a248697d4b51617c66aaa5d",
+      "content": "{\"general_fields\":[{\"slot_id\":\"general.well\",\"value\":\"CBL Engineering Smoke\"}]}"
+    },
+    "section_worker": {
+      "sha256": "d8479ddbfa87a6a3ca865e7212174b3fa37ea866c20f7351b3a09a0a4023925d",
+      "content": "{\"action\":\"add_binding\",\"target\":{\"handle\":\"track-1\"},\"binding\":{\"kind\":\"curve\",\"semantic_id\":\"source-1.CBL\",\"channel\":\"CBL\",\"label\":null,\"scale\":null,\"style\":null}}"
+    }
+  }
+}
