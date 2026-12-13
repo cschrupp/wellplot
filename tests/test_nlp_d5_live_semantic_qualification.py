@@ -2522,6 +2522,150 @@ def test_two_get_readiness_order_and_sanitized_projection() -> None:
     assert result.provider_calls == result.model_calls == 0
 
 
+def test_runtime_defaults_flat_and_observed_wrapper_share_independent_fingerprint() -> None:
+    """The observed wrapper normalizes to the independently pinned accepted map."""
+    fixture = json.loads(
+        (REPO_ROOT / "tests/fixtures/cbl_runtime_defaults_diagnostic.json").read_text(
+            encoding="utf-8"
+        )
+    )
+    expected = "2e086e33a95c7d0b2077a1ffc7185fc47e261cec3ec4b23e637722892bc68b4e"
+    assert fixture["accepted_canonical_sha256"] == expected
+    assert (
+        fixture["raw_sha256"] == "4210fedd54a82560ffbd96cc6dafd653aa6ef2ff00c4ad2f3eaf0f4b6e4fc159"
+    )
+
+    common_props = _props()
+    for settings in (
+        fixture["canonical_default_generation_settings"],
+        fixture["raw_default_generation_settings"],
+    ):
+        payload = {**common_props, "default_generation_settings": settings}
+        projected = d5._project_props(payload, "json_schema")
+        assert projected["runtime_defaults_sha256"] == expected
+        assert projected["context_size"] == 65536
+
+    normalized = d5._normalize_runtime_defaults(fixture["raw_default_generation_settings"])
+    assert normalized == fixture["canonical_default_generation_settings"]
+    assert type(normalized["n_ctx"]) is int
+    assert type(normalized["n_predict"]) is int
+    assert type(normalized["temperature"]) is float
+    assert type(normalized["top_k"]) is int
+    assert type(normalized["top_p"]) is float
+
+
+@pytest.mark.parametrize(
+    "malformed",
+    [
+        {"n_ctx": 65536, "params": "not-an-object"},
+        {"n_ctx": 65536, "params": {"n_ctx": 65536, "top_p": 0.95}},
+        {"n_ctx": 65536, "params": {"params": {"top_p": 0.95}}},
+    ],
+)
+def test_runtime_defaults_wrapper_rejects_malformed_or_colliding_fields(
+    malformed: dict[str, object],
+) -> None:
+    """Malformed wrappers and ambiguous duplicate keys fail closed."""
+    payload = {
+        **_props(),
+        "default_generation_settings": malformed,
+    }
+    with pytest.raises(d5.D5ReadinessError, match="endpoint_identity_mismatch"):
+        d5._project_props(payload, "json_schema")
+
+
+def test_runtime_defaults_pin_is_validated_before_credential_or_endpoint_access() -> None:
+    """Malformed and inconsistent authorization pins fail before readiness I/O."""
+    malformed_smoke003_pin = "2e086e33a95c7d0b2077a1ffc7185fc47e261cec4b23e637722892bc68b4e"
+    assert len(malformed_smoke003_pin) == 61
+    for invalid_pin in (malformed_smoke003_pin, "A" * 64):
+        payload = _authorization_payload()
+        payload["runtime_defaults_sha256"] = invalid_pin
+        with pytest.raises(
+            d5.D5StaticPreflightError,
+            match="fingerprint must be 64 lowercase hex characters",
+        ):
+            d5.D5Authorization.from_mapping(payload)
+
+    authorization = _authorization()
+    with pytest.raises(d5.D5StaticPreflightError, match="fingerprints disagree"):
+        replace(authorization, runtime_defaults_sha256="c" * 64)
+    malformed_endpoint = dict(authorization.endpoint_identity)
+    malformed_endpoint["runtime_defaults_sha256"] = None
+    with pytest.raises(
+        d5.D5StaticPreflightError,
+        match="endpoint runtime-default fingerprint must be 64 lowercase hex characters",
+    ):
+        replace(authorization, endpoint_identity=malformed_endpoint)
+
+    missing_pin = replace(authorization, runtime_defaults_sha256="")
+    calls: list[str] = []
+    with pytest.raises(
+        d5.D5ReadinessError,
+        match="runtime_defaults_authorization_invalid",
+    ):
+        d5.prepare_readiness(
+            authorization=missing_pin,
+            project_config=PROJECT_CONFIG,
+            api_key_loader=lambda: calls.append("credential") or "synthetic-token",
+            endpoint_get=lambda url, _token: calls.append(url),
+            static_preflight={"status": "PASS"},
+        )
+    assert calls == []
+
+
+@pytest.mark.parametrize(
+    "mutation",
+    ["value", "additional", "missing"],
+)
+def test_wrapped_runtime_parameter_drift_fails_after_two_gets(mutation: str) -> None:
+    """Changed, added, or omitted parameters cannot match the pinned identity."""
+    fixture = json.loads(
+        (REPO_ROOT / "tests/fixtures/cbl_runtime_defaults_diagnostic.json").read_text(
+            encoding="utf-8"
+        )
+    )
+    expected = "2e086e33a95c7d0b2077a1ffc7185fc47e261cec3ec4b23e637722892bc68b4e"
+    base = _authorization()
+    endpoint_identity = dict(base.endpoint_identity)
+    endpoint_identity.update(context_size=65536, runtime_defaults_sha256=expected)
+    authorization = replace(
+        base,
+        minimum_context_size=65536,
+        runtime_defaults_sha256=expected,
+        endpoint_identity=endpoint_identity,
+    )
+    settings = json.loads(json.dumps(fixture["raw_default_generation_settings"]))
+    if mutation == "value":
+        settings["params"]["top_p"] = 0.9
+    elif mutation == "additional":
+        settings["params"]["top_k_extra"] = 21
+    else:
+        settings["params"].pop("top_k")
+    props = {
+        **_props(),
+        "default_generation_settings": settings,
+    }
+    calls: list[str] = []
+
+    def endpoint_get(url: str, _token: str) -> object:
+        calls.append(url)
+        if url == PROJECT_CONFIG.model_catalog_url:
+            return {"data": [{"id": d5.EXPECTED_MODEL}]}
+        return props
+
+    with pytest.raises(d5.D5ReadinessError, match="runtime_defaults_mismatch") as raised:
+        d5.prepare_readiness(
+            authorization=authorization,
+            project_config=PROJECT_CONFIG,
+            api_key_loader=lambda: "synthetic-token",
+            endpoint_get=endpoint_get,
+            static_preflight={"status": "PASS"},
+        )
+    assert raised.value.endpoint_calls == 2
+    assert calls == [PROJECT_CONFIG.model_catalog_url, PROJECT_CONFIG.props_url]
+
+
 def test_chat_template_fingerprint_preserves_exact_utf8_bytes() -> None:
     """Whitespace changes in the returned template produce different hashes."""
     first = d5._project_props(_props(chat_template="qwen3\n"), "json_schema")

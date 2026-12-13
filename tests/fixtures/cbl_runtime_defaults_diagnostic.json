@@ -1,0 +1,20 @@
+{
+  "raw_default_generation_settings": {
+    "n_ctx": 65536,
+    "params": {
+      "n_predict": -1,
+      "temperature": 1.0,
+      "top_k": 20,
+      "top_p": 0.95
+    }
+  },
+  "canonical_default_generation_settings": {
+    "n_ctx": 65536,
+    "n_predict": -1,
+    "temperature": 1.0,
+    "top_k": 20,
+    "top_p": 0.95
+  },
+  "raw_sha256": "4210fedd54a82560ffbd96cc6dafd653aa6ef2ff00c4ad2f3eaf0f4b6e4fc159",
+  "accepted_canonical_sha256": "2e086e33a95c7d0b2077a1ffc7185fc47e261cec3ec4b23e637722892bc68b4e"
+}

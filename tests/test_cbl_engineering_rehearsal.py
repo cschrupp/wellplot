@@ -29,29 +29,35 @@ def _proposal() -> dict[str, object]:
 def _build_smoke_context(
     proposal: dict[str, object], artifact_root: Path
 ) -> tuple[d5.D5Authorization, dict[str, object]]:
-    """Create a provider-free copy of the explicit Smoke 003 descriptor."""
+    """Create a provider-free copy of the explicit Smoke 004 proposal."""
     runtime = proposal["runtime"]
-    runtime_defaults = {
-        "n_ctx": runtime["context_tokens"],
-        "temperature": 1.0,
-        "top_p": 0.95,
-        "top_k": 20,
-        "n_predict": -1,
-    }
+    runtime_fixture = json.loads(
+        (REPO_ROOT / "tests/fixtures/cbl_runtime_defaults_diagnostic.json").read_text(
+            encoding="utf-8"
+        )
+    )
+    model_path = "/srv/models/Qwen4-35B-A3B-UD-Q4_K_XL.gguf"
+    chat_template = "synthetic-Qwen4-template"
     props = {
-        "model_path": "/srv/models/Qwen4-35B-A3B-UD-Q4_K_XL.gguf",
-        "default_generation_settings": runtime_defaults,
+        "model_path": model_path,
+        "default_generation_settings": runtime_fixture["raw_default_generation_settings"],
         "build_info": runtime["service_build_reference"],
         "total_slots": 1,
-        "chat_template": "synthetic-Qwen4-template",
+        "chat_template": chat_template,
         "gguf_byte_identity": "NOT_AVAILABLE",
     }
-    observed = {
-        "model_catalog": (runtime["model"],),
-        **d5._project_props(props, "json_schema"),
-    }
+    runtime_defaults_sha256 = str(runtime["runtime_defaults_sha256"])
     endpoint_identity = {
-        key: list(value) if isinstance(value, tuple) else value for key, value in observed.items()
+        "model_catalog": [runtime["model"]],
+        "model_path_basename": "Qwen4-35B-A3B-UD-Q4_K_XL.gguf",
+        "model_path_fingerprint_sha256": hashlib.sha256(model_path.encode("utf-8")).hexdigest(),
+        "context_size": 65536,
+        "build_info": runtime["service_build_reference"],
+        "total_slots": 1,
+        "chat_template_sha256": hashlib.sha256(chat_template.encode("utf-8")).hexdigest(),
+        "runtime_defaults_sha256": runtime_defaults_sha256,
+        "structured_output_contract": "json_schema",
+        "gguf_byte_identity": "NOT_AVAILABLE",
     }
     authorization = replace(
         _authorization(
@@ -65,7 +71,7 @@ def _build_smoke_context(
         thinking_control_options_sha256=d5._sha256_json(runtime["thinking_controls"]),
         sdk_max_retries=0,
         minimum_context_size=int(runtime["context_tokens"]),
-        runtime_defaults_sha256=str(observed["runtime_defaults_sha256"]),
+        runtime_defaults_sha256=runtime_defaults_sha256,
         endpoint_identity=endpoint_identity,
         notebook_smoke_mode=d5.CBL_NOTEBOOK_SMOKE_MODE,
         notebook_smoke_proposal_sha256=d5._sha256_file(
@@ -562,6 +568,13 @@ def test_cbl_default_static_preflight_uses_the_bound_worktree_allowlist() -> Non
     assert result["status"] == "PASS"
     assert result["scientific_population_loaded"] is False
     assert result["scientific_campaign_started"] is False
+    assert (
+        result["thinking_control_options_sha256"] == authorization.thinking_control_options_sha256
+    )
+    assert result["thinking_control_options_sha256"] == d5._sha256_json(
+        d5.CBL_NOTEBOOK_SMOKE_THINKING_CONTROLS
+    )
+    assert result["thinking_control_options_sha256"] != d5.THINKING_CONTROL_OPTIONS_SHA256
     assert not artifact_root.exists()
 
 

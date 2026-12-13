@@ -94,10 +94,10 @@ SMOKE_PLANNER_TURN_ID = "A10-SEM-02-PLANNER-SMOKE"
 SMOKE_SCHEMA_PROBE_KIND = "schema_behavior_probe"
 SMOKE_SCHEMA_PROBE_TURN_ID = "A10-SEM-ADAPT-01-SCHEMA-PROBE"
 CBL_NOTEBOOK_SMOKE_MODE = "cbl_construct_engineering"
-CBL_NOTEBOOK_SMOKE_AUTHORIZATION_ID = "HA-CBL-CONSTRUCT-QWEN4-ENGINEERING-SMOKE-003"
-CBL_NOTEBOOK_SMOKE_CAMPAIGN_ID = "wellplot-cbl-construct-qwen4-engineering-smoke-20261212-003"
+CBL_NOTEBOOK_SMOKE_AUTHORIZATION_ID = "HA-CBL-CONSTRUCT-QWEN4-ENGINEERING-SMOKE-004"
+CBL_NOTEBOOK_SMOKE_CAMPAIGN_ID = "wellplot-cbl-construct-qwen4-engineering-smoke-20261212-004"
 CBL_NOTEBOOK_SMOKE_PROPOSAL_PATH = Path(
-    "docs/research/WELLPLOT_CBL_CONSTRUCT_ENGINEERING_SMOKE_003_PROPOSAL.json"
+    "docs/research/WELLPLOT_CBL_CONSTRUCT_ENGINEERING_SMOKE_004_PROPOSAL.json"
 )
 CBL_NOTEBOOK_SMOKE_SEED_PATH = Path(
     "tests/fixtures/cbl_engineering_smoke_003_starting_scaffold.log.yaml"
@@ -876,6 +876,38 @@ SMOKE_SCHEMA_SHA256 = "1559e2f0e9da487297424da1fd94d65c877ce4c0a26b21658daed90c4
 TERMINAL_DECISIONS = frozenset({"PASS", "FAIL", "INCONCLUSIVE", "ARCHITECTURAL_ESCALATION"})
 
 
+def _validate_runtime_defaults_pins(
+    runtime_defaults_sha256: str,
+    endpoint_identity: Mapping[str, Any],
+    *,
+    required: bool,
+) -> None:
+    """Validate external runtime-default fingerprints before readiness I/O."""
+    if not isinstance(endpoint_identity, Mapping):
+        raise D5StaticPreflightError("authorized endpoint identity must be an object")
+
+    endpoint_has_pin = "runtime_defaults_sha256" in endpoint_identity
+    endpoint_pin = endpoint_identity.get("runtime_defaults_sha256")
+    if runtime_defaults_sha256 and (
+        not isinstance(runtime_defaults_sha256, str)
+        or not re.fullmatch(r"[0-9a-f]{64}", runtime_defaults_sha256)
+    ):
+        raise D5StaticPreflightError(
+            "runtime-default fingerprint must be 64 lowercase hex characters"
+        )
+    if endpoint_has_pin and (
+        not isinstance(endpoint_pin, str) or not re.fullmatch(r"[0-9a-f]{64}", endpoint_pin)
+    ):
+        raise D5StaticPreflightError(
+            "endpoint runtime-default fingerprint must be 64 lowercase hex characters"
+        )
+
+    if required and not runtime_defaults_sha256:
+        raise D5StaticPreflightError("authorized runtime-default fingerprint is missing")
+    if endpoint_has_pin and runtime_defaults_sha256 and endpoint_pin != runtime_defaults_sha256:
+        raise D5StaticPreflightError("runtime-default fingerprints disagree")
+
+
 @dataclass(frozen=True, slots=True)
 class D5Authorization:
     """External facts required to qualify one exact harness checkout."""
@@ -935,6 +967,11 @@ class D5Authorization:
 
     def __post_init__(self) -> None:
         """Require pinned controls when first-pass development is selected."""
+        _validate_runtime_defaults_pins(
+            self.runtime_defaults_sha256,
+            self.endpoint_identity,
+            required=bool(self.notebook_smoke_mode),
+        )
         notebook_smoke_fields = (
             self.notebook_smoke_proposal_sha256,
             self.notebook_smoke_harness_sha256,
@@ -1081,6 +1118,9 @@ class D5Authorization:
         notebook_role_limits = value.get("notebook_smoke_role_call_limits", {})
         if not isinstance(notebook_role_limits, Mapping):
             raise D5StaticPreflightError("notebook-smoke role limits must be an object")
+        endpoint_identity = value.get("endpoint_identity", {})
+        if not isinstance(endpoint_identity, Mapping):
+            raise D5StaticPreflightError("authorized endpoint identity must be an object")
         return cls(
             implementation_checkpoint=str(value["implementation_checkpoint"]),
             authorization_id=str(value["authorization_id"]),
@@ -1100,7 +1140,7 @@ class D5Authorization:
             ),
             provider=str(value.get("provider", EXPECTED_PROVIDER)),
             model=str(value.get("model", EXPECTED_MODEL)),
-            endpoint_identity=dict(value.get("endpoint_identity", {})),
+            endpoint_identity=dict(endpoint_identity),
             source_sha256=dict(value.get("source_sha256", FROZEN_SOURCE_SHA256)),
             cases_sha256=str(value.get("cases_sha256", d4.FROZEN_CASES_SHA256)),
             gold_sha256=str(value.get("gold_sha256", d4.FROZEN_GOLD_SHA256)),
@@ -1518,6 +1558,12 @@ def _default_smoke_static_checks(
     expected_sdk_max_retries: int = EXPECTED_SDK_MAX_RETRIES,
 ) -> dict[str, Any]:
     """Validate smoke custody without loading scientific cases or sources."""
+    if mode == CBL_NOTEBOOK_SMOKE_MODE:
+        _validate_runtime_defaults_pins(
+            authorization.runtime_defaults_sha256,
+            authorization.endpoint_identity,
+            required=True,
+        )
     current = _git(repo_root, "rev-parse", "HEAD")
     if current != authorization.implementation_checkpoint:
         raise D5StaticPreflightError("implementation checkpoint mismatch")
@@ -1626,7 +1672,11 @@ def _default_smoke_static_checks(
         "effective_sdk_max_retries": authorization.sdk_max_retries,
         "structured_output_contract": authorization.structured_output_contract,
         "thinking_control_mechanism": THINKING_CONTROL_MECHANISM,
-        "thinking_control_options_sha256": THINKING_CONTROL_OPTIONS_SHA256,
+        "thinking_control_options_sha256": (
+            authorization.thinking_control_options_sha256
+            if mode == CBL_NOTEBOOK_SMOKE_MODE
+            else THINKING_CONTROL_OPTIONS_SHA256
+        ),
         "smoke_schema_sha256": expected_schema_sha256,
         "scientific_population_loaded": False,
         "scientific_campaign_started": False,
@@ -1714,6 +1764,8 @@ def _load_cbl_notebook_smoke_proposal(
     proposal = json.loads(proposal_path.read_text(encoding="utf-8"))
     if not isinstance(proposal, dict) or proposal.get("status") != "PROPOSED_NOT_AUTHORIZED":
         raise D5StaticPreflightError("CBL notebook-smoke proposal status drifted")
+    if proposal.get("qualified_harness_sha256") != authorization.notebook_smoke_harness_sha256:
+        raise D5StaticPreflightError("CBL notebook-smoke proposal harness pin mismatch")
     if (
         proposal.get("authority_id") != authorization.authorization_id
         or proposal.get("namespace") != authorization.campaign_id
@@ -1736,6 +1788,7 @@ def _load_cbl_notebook_smoke_proposal(
         "provider": authorization.provider,
         "model": authorization.model,
         "project_config_fingerprint_sha256": authorization.project_config_fingerprint_sha256,
+        "runtime_defaults_sha256": authorization.runtime_defaults_sha256,
         "sdk_max_retries": authorization.sdk_max_retries,
         "thinking_controls": dict(authorization.thinking_control_options),
     }
@@ -5059,9 +5112,6 @@ def _project_props(payload: object, expected_contract: str) -> dict[str, Any]:
         not isinstance(path, str)
         or not path.strip()
         or not isinstance(generation, Mapping)
-        or not isinstance(generation.get("n_ctx"), int)
-        or isinstance(generation.get("n_ctx"), bool)
-        or generation["n_ctx"] <= 0
         or not isinstance(build_info, str)
         or not build_info.strip()
         or not isinstance(slots, int)
@@ -5073,13 +5123,16 @@ def _project_props(payload: object, expected_contract: str) -> dict[str, Any]:
         raise D5ReadinessError("endpoint_identity_mismatch", 2)
     if expected_contract != "json_schema":
         raise D5ReadinessError("endpoint_identity_mismatch", 2)
+    runtime_defaults = _normalize_runtime_defaults(generation)
+    context_size = runtime_defaults.get("n_ctx")
+    if not isinstance(context_size, int) or isinstance(context_size, bool) or context_size <= 0:
+        raise D5ReadinessError("endpoint_identity_mismatch", 2)
     normalized_path = path.strip()
     basename = Path(normalized_path).name
-    runtime_defaults = dict(generation)
     return {
         "model_path_basename": basename,
         "model_path_fingerprint_sha256": d4.sha256_text(normalized_path),
-        "context_size": generation["n_ctx"],
+        "context_size": context_size,
         "build_info": build_info.strip(),
         "total_slots": slots,
         "chat_template_sha256": hashlib.sha256(chat_template.encode("utf-8")).hexdigest(),
@@ -5089,11 +5142,37 @@ def _project_props(payload: object, expected_contract: str) -> dict[str, Any]:
     }
 
 
+def _normalize_runtime_defaults(generation: Mapping[str, Any]) -> dict[str, Any]:
+    """Flatten the one supported top-level params wrapper without losing facts."""
+    if any(not isinstance(key, str) for key in generation):
+        raise D5ReadinessError("endpoint_identity_mismatch", 2)
+    outer = dict(generation)
+    if "params" not in outer:
+        return outer
+
+    nested = outer.pop("params")
+    if not isinstance(nested, Mapping) or any(not isinstance(key, str) for key in nested):
+        raise D5ReadinessError("endpoint_identity_mismatch", 2)
+    inner = dict(nested)
+    if "params" in inner or set(outer).intersection(inner):
+        raise D5ReadinessError("endpoint_identity_mismatch", 2)
+    outer.update(inner)
+    return outer
+
+
 def validate_readiness_projection(
     observed: Mapping[str, Any],
     authorization: D5Authorization,
 ) -> D5ReadinessProjection:
     """Require runtime identity plus the statically authorized request control."""
+    try:
+        _validate_runtime_defaults_pins(
+            authorization.runtime_defaults_sha256,
+            authorization.endpoint_identity,
+            required=True,
+        )
+    except D5StaticPreflightError as error:
+        raise D5ReadinessError("runtime_defaults_authorization_invalid", 0) from error
     required = {
         "model_catalog",
         "model_path_basename",
@@ -5170,6 +5249,14 @@ def prepare_readiness(
     """Perform exactly two injectable identity observations after static checks."""
     if static_preflight.get("status") != "PASS":
         raise D5ReadinessError("static_preflight_failed", 0)
+    try:
+        _validate_runtime_defaults_pins(
+            authorization.runtime_defaults_sha256,
+            authorization.endpoint_identity,
+            required=True,
+        )
+    except D5StaticPreflightError as error:
+        raise D5ReadinessError("runtime_defaults_authorization_invalid", 0) from error
     _validate_project_config(project_config)
     try:
         token = api_key_loader()

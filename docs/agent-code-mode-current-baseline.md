@@ -1440,7 +1440,62 @@ The production manifest is unchanged at SHA-256
 `d1c861b532a111e0e194df88c1ec82c5b8b203cd7a94e94f75d947e5f74e8365`; the
 Smoke 003 proposal is unchanged at SHA-256
 `ca08359f2c393266dc9f86d8b2b9e8c98c3613fca0e106bb29bf2f18808bf798`.
-Smoke 003 remains unconsumed, with no execution namespace created and no live
-endpoint or credential access. Before any later launch, inspect the actual
-remaining local modifications and bind a reviewed allowlist; a worktree
-porcelain digest alone does not establish file contents.
+At the time of this earlier Knowledge Delta, Smoke 003 was proposal-only. Its
+later terminal readiness disposition and the separately authorized
+non-generative runtime diagnostic are recorded below. Before any later launch,
+inspect the actual remaining local modifications and bind a reviewed allowlist;
+a worktree porcelain digest alone does not establish file contents.
+
+### CBL Smoke 003 runtime-readiness adjudication and Smoke 004 proposal
+
+**Diagnostic disposition (EMPIRICALLY_SUPPORTED):** Smoke 003 is terminal
+`SMOKE_NOT_READY`, not an executed model outcome. Preserve its archive
+(`e78321acb7faa4cf120cd5a19bb1808be8c7ac4f0ff6e9e06fe3f295caf97719`) and
+terminal record (`548a5cee6fa9fdbe8eccef8eff3599b3c7ca7479ca0a0273fea8fc99581fda24`)
+unchanged. The generation authority was not consumed, but the namespace is
+terminal and must not be reused. The separately sealed, read-only two-GET
+diagnostic is JSON SHA-256
+`e7a7d863034c8a57fa11ab7d0d3707ad57d86eaa2dc2f59c430129d05dfdf320` and
+archive SHA-256
+`69d4e60803228824a787c96403ffcb871078f70dfda8d7b6871914d5284add84`.
+
+The diagnostic establishes no remote runtime-default drift. The server's
+wrapped generation settings normalize to the previously accepted flat map
+with SHA-256
+`2e086e33a95c7d0b2077a1ffc7185fc47e261cec3ec4b23e637722892bc68b4e`; the
+unflattened map hashes to
+`4210fedd54a82560ffbd96cc6dafd653aa6ef2ff00c4ad2f3eaf0f4b6e4fc159`.
+Readiness failed for two independent harness/descriptor reasons: the current
+projection hashed the wrapper as-is, and the Smoke 003 authorization descriptor
+contained the malformed 61-character pin
+`2e086e33a95c7d0b2077a1ffc7185fc47e261cec4b23e637722892bc68b4e`. Other
+observed runtime identity fields matched the accepted record.
+
+**IMPLEMENTATION_REQUIREMENT — runtime identity normalization and custody:**
+At the existing D5 `/props` projection, flatten only the supported top-level
+`params` wrapper, preserving flat mappings, every value/type, and additional
+keys; reject malformed wrappers and collisions. Validate required runtime
+fingerprints as exactly 64 lowercase hexadecimal characters and require the
+top-level authorization and endpoint-identity pins to agree when both exist.
+Perform these checks before credential or endpoint access. Preserve exact
+runtime identity checks and the established ordered two-GET readiness path.
+
+**REGRESSION_REQUIREMENT — readiness oracle:** Keep a sanitized fixture from
+the observed diagnostic and pin the expected canonical fingerprint as an
+independent literal. Verify flat/wrapped equivalence, value/additional/missing
+parameter drift, malformed wrappers/collisions, malformed authorization
+before I/O, and the two-GET identity-mismatch behavior. Notebook static evidence
+must report the authorization's actual thinking-control digest, not a generic
+legacy digest.
+
+**Next proposed engineering smoke — CBL Smoke 004:** The new proposal is
+`docs/research/WELLPLOT_CBL_CONSTRUCT_ENGINEERING_SMOKE_004_PROPOSAL.json`.
+It supersedes Smoke 003 with a fresh authority and namespace while retaining
+the exact stimulus, scaffold, physical source, Qwen4 runtime, controls,
+acceptance criteria, one invocation, and six-generation/six-attempt ceilings.
+Smoke 003 remains immutable and its namespace is not reusable. Smoke 004 is
+proposal-only; it is not execution authority. No live endpoint, credential, or
+generation activity is authorized by this corrective. The production manifest
+remains unchanged at SHA-256
+`d1c861b532a111e0e194df88c1ec82c5b8b203cd7a94e94f75d947e5f74e8365`.
+`well_log_os-bdn.7` remains in progress.
