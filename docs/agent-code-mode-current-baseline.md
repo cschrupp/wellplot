@@ -1577,4 +1577,10 @@ Human Authority before any execution.
 The production manifest SHA-256 is
 `74078e39fe015ae41aef033a0003bae56d18f6620a5cb3f47e0e2f52f1c0eaee`; only the
 authorized typed section worker identity instruction changed in that
-manifest. `well_log_os-bdn.7` remains in progress.
+manifest. Corrective candidate `dd4185bbeab8d2c094fd10ca6cca8732567f9b27`
+binds Smoke 005's proposal-only executable. The Smoke 005 proposal SHA-256 is
+`6059a42ed137128d74cc2b0456d781ec7ed092ab4c8704939e18c9cfe7cf3dea`; its
+qualified notebook-smoke harness SHA-256 is
+`0a28f2bd39e5ed3a2e56d1bd8476f504817a58055483e14b94a931a3d32f1c2a`. The
+proposal remains `PROPOSED_NOT_AUTHORIZED`, and its namespace remains absent.
+`well_log_os-bdn.7` remains in progress.

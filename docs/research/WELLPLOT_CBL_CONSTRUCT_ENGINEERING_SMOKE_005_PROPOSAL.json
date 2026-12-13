@@ -2,7 +2,7 @@
   "status": "PROPOSED_NOT_AUTHORIZED",
   "authority_id": "HA-CBL-CONSTRUCT-QWEN4-ENGINEERING-SMOKE-005",
   "namespace": "wellplot-cbl-construct-qwen4-engineering-smoke-20261213-005",
-  "implementation_checkpoint": "30a039069dfa3339f92e37f47e1c28236bb92a35",
+  "implementation_checkpoint": "dd4185bbeab8d2c094fd10ca6cca8732567f9b27",
   "production_manifest_sha256": "74078e39fe015ae41aef033a0003bae56d18f6620a5cb3f47e0e2f52f1c0eaee",
   "qualified_harness_sha256": "0a28f2bd39e5ed3a2e56d1bd8476f504817a58055483e14b94a931a3d32f1c2a",
   "preparation_lineage": {
