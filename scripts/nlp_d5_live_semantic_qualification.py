@@ -148,6 +148,21 @@ CBL_SCIENTIFIC_ROLE_CALL_LIMITS = {
     "section_worker": 8,
     "response_agent": 0,
 }
+CBL_SCIENTIFIC_COMPILATION_ROLE_CALL_LIMITS = {
+    "planner": 2,
+    "report_worker": 2,
+    "section_worker": 4,
+    "response_agent": 0,
+}
+CBL_SCIENTIFIC_PROPOSAL_PATH = Path(
+    "docs/research/WELLPLOT_CBL_CONSTRUCT_QWEN4_SCIENTIFIC_PROPOSAL.md"
+)
+CBL_SCIENTIFIC_HARNESS_PATHS = (
+    Path("scripts/nlp_d4_live_acceptance.py"),
+    Path("scripts/nlp_d5_live_semantic_qualification.py"),
+    Path("scripts/run_d5_live_campaign.sh"),
+    Path("tests/test_cbl_scientific_campaign_rehearsal.py"),
+)
 CBL_SCIENTIFIC_ENDPOINT_IDENTITY = {
     "model_catalog": [CBL_SCIENTIFIC_MODEL],
     "model_path_basename": CBL_SCIENTIFIC_MODEL_PATH_BASENAME,
@@ -1022,6 +1037,8 @@ class D5Authorization:
     cbl_scientific_logical_call_ceiling: int | None = None
     cbl_scientific_physical_attempt_ceiling: int | None = None
     cbl_scientific_role_call_limits: Mapping[str, int] = field(default_factory=dict)
+    cbl_scientific_proposal_sha256: str = ""
+    cbl_scientific_harness_sha256: str = ""
 
     def __post_init__(self) -> None:
         """Require pinned controls when first-pass development is selected."""
@@ -1086,6 +1103,8 @@ class D5Authorization:
                 self.cbl_scientific_logical_call_ceiling is not None,
                 self.cbl_scientific_physical_attempt_ceiling is not None,
                 bool(self.cbl_scientific_role_call_limits),
+                self.cbl_scientific_proposal_sha256,
+                self.cbl_scientific_harness_sha256,
             )
         )
         if self.cbl_scientific_mode:
@@ -1116,6 +1135,8 @@ class D5Authorization:
                 or type(self.cbl_scientific_physical_attempt_ceiling) is not int
                 or self.cbl_scientific_physical_attempt_ceiling
                 != CBL_SCIENTIFIC_PHYSICAL_ATTEMPT_CEILING
+                or not re.fullmatch(r"[0-9a-f]{64}", self.cbl_scientific_proposal_sha256)
+                or not re.fullmatch(r"[0-9a-f]{64}", self.cbl_scientific_harness_sha256)
                 or set(self.cbl_scientific_role_call_limits) != set(CBL_SCIENTIFIC_ROLE_CALL_LIMITS)
                 or any(
                     type(value) is not int
@@ -1362,6 +1383,8 @@ class D5Authorization:
                 "cbl_scientific_physical_attempt_ceiling"
             ),
             cbl_scientific_role_call_limits=dict(cbl_scientific_role_limits),
+            cbl_scientific_proposal_sha256=str(value.get("cbl_scientific_proposal_sha256", "")),
+            cbl_scientific_harness_sha256=str(value.get("cbl_scientific_harness_sha256", "")),
         )
 
 
@@ -1921,6 +1944,23 @@ def _notebook_smoke_harness_sha256(repo_root: Path) -> str:
     if len(identities) != len(paths):
         raise D5StaticPreflightError("notebook-smoke harness component is missing")
     return _sha256_json(identities)
+
+
+def _cbl_scientific_harness_components(repo_root: Path) -> dict[str, str]:
+    """Return exact identities for the launcher, adapters, and qualification test."""
+    identities = {
+        path.as_posix(): _sha256_file(repo_root / path)
+        for path in CBL_SCIENTIFIC_HARNESS_PATHS
+        if (repo_root / path).is_file()
+    }
+    if len(identities) != len(CBL_SCIENTIFIC_HARNESS_PATHS):
+        raise D5StaticPreflightError("CBL scientific harness component is missing")
+    return identities
+
+
+def _cbl_scientific_harness_sha256(repo_root: Path) -> str:
+    """Fingerprint the exact scientific harness component identity mapping."""
+    return _sha256_json(_cbl_scientific_harness_components(repo_root))
 
 
 def _load_cbl_notebook_smoke_proposal(
@@ -4435,6 +4475,9 @@ class D5LogicalCallLedger:
     response_agent_first_pass: bool = False
     reasoning_mode_first_pass: bool = False
     role_call_limits: Mapping[str, int] = field(default_factory=dict)
+    compilation_role_call_limits: Mapping[str, int] = field(default_factory=dict)
+    compilation_role_counts: dict[str, dict[str, int]] = field(default_factory=dict)
+    active_compilation_phase: str | None = None
 
     @property
     def calls_by_role(self) -> dict[str, int]:
@@ -4449,11 +4492,43 @@ class D5LogicalCallLedger:
         """Reset per-turn role accounting at the frozen turn boundary."""
         self.active_turn_id = str(turn_id)
         self.turn_role_counts = {}
+        self.active_compilation_phase = None
+        if self.compilation_role_call_limits:
+            self.compilation_role_counts = {
+                phase: dict.fromkeys(self.compilation_role_call_limits, 0)
+                for phase in ("initial", "continuation")
+            }
 
-    def reserve(self, role: str) -> int:
+    @property
+    def logical_calls_by_compilation(self) -> dict[str, dict[str, int]]:
+        """Return phase-specific role counts without losing configured zeroes."""
+        return {phase: dict(counts) for phase, counts in self.compilation_role_counts.items()}
+
+    def reserve(self, role: str, *, compilation_phase: object = None) -> int:
         """Reserve a role-tagged logical call before provider delegation."""
         if role not in {"planner", "report_worker", "section_worker", "response_agent"}:
             raise D5HarnessError("unknown generation role")
+        selected_phase: str | None = None
+        if self.compilation_role_call_limits:
+            if compilation_phase not in {"initial", "continuation"}:
+                raise D5HarnessError("CBL logical call is missing its compilation phase")
+            selected_phase = str(compilation_phase)
+            if self.active_compilation_phase is None:
+                if selected_phase != "initial":
+                    raise D5HarnessError("CBL continuation preceded initial compilation")
+                self.active_compilation_phase = selected_phase
+            elif selected_phase != self.active_compilation_phase:
+                if self.active_compilation_phase != "initial" or selected_phase != "continuation":
+                    raise D5HarnessError("CBL compilation phase order drifted")
+                self.active_compilation_phase = selected_phase
+            phase_counts = self.compilation_role_counts[selected_phase]
+            phase_used = phase_counts.get(role, 0)
+            phase_limit = self.compilation_role_call_limits.get(role, 0)
+            if phase_used >= phase_limit:
+                raise D5CallCapExceeded(
+                    f"{role} logical call limit {phase_limit} exceeded for "
+                    f"{selected_phase} compilation"
+                )
         if self.active_turn_id is not None:
             used = self.turn_role_counts.get(role, 0)
             limit = self.role_call_limits.get(
@@ -4490,10 +4565,13 @@ class D5LogicalCallLedger:
             {
                 "logical_call_index": next_index,
                 "role": role,
+                "compilation_phase": selected_phase,
                 "physical_attempt_count": 0,
                 "outcome": "reserved",
             }
         )
+        if selected_phase is not None:
+            phase_counts[role] = phase_counts.get(role, 0) + 1
         if self.active_turn_id is not None:
             self.turn_role_counts[role] = self.turn_role_counts.get(role, 0) + 1
         return next_index
@@ -4557,7 +4635,7 @@ class D5LogicalCallLedger:
         index = int(event.get("index", 0))
         role = str(event.get("generation_role", ""))
         if event_name == "logical_call_started":
-            expected = self.reserve(role)
+            expected = self.reserve(role, compilation_phase=event.get("compilation_phase"))
             if expected != index:
                 raise D5HarnessError("D4/D5 logical call index drift")
         elif event_name == "logical_call_completed":
@@ -4609,6 +4687,7 @@ class D5CampaignCustody:
         logical_call_ceiling: int | None = None,
         physical_attempt_ceiling: int | None = None,
         role_call_limits: Mapping[str, int] | None = None,
+        compilation_role_call_limits: Mapping[str, int] | None = None,
     ) -> D5CampaignCustody:
         """Prepare custody without consuming it before the first generation."""
         ensure_fresh_namespace(paths)
@@ -4627,6 +4706,16 @@ class D5CampaignCustody:
             for role, limit in selected_role_limits.items()
         ):
             raise D5HarnessError("campaign role limits are invalid")
+        selected_compilation_limits = dict(compilation_role_call_limits or {})
+        if selected_compilation_limits and (
+            set(selected_compilation_limits) != allowed_roles
+            or any(
+                type(limit) is not int or limit < 0
+                for limit in selected_compilation_limits.values()
+            )
+            or not selected_role_limits
+        ):
+            raise D5HarnessError("campaign compilation role limits are invalid")
         state = {
             "experiment_version": D5_EXPERIMENT_VERSION,
             "mode": mode,
@@ -4652,6 +4741,8 @@ class D5CampaignCustody:
         }
         if selected_role_limits:
             state["role_logical_call_limits"] = selected_role_limits
+        if selected_compilation_limits:
+            state["compilation_role_logical_call_limits"] = selected_compilation_limits
         first_pass = authorization.planner_first_pass_max_output_tokens is not None
         if first_pass:
             state["planner_first_pass_max_output_tokens"] = (
@@ -4675,6 +4766,7 @@ class D5CampaignCustody:
                     authorization.planner_population == REASONING_MODE_POPULATION
                 ),
                 role_call_limits=selected_role_limits,
+                compilation_role_call_limits=selected_compilation_limits,
             ),
             authorization_id=authorization.authorization_id,
             mode=mode,
@@ -4748,8 +4840,8 @@ class D5CampaignCustody:
 
     def record_call_started(self, event: Mapping[str, Any]) -> None:
         """Persist one role-aware logical call before delegation."""
-        self._activate()
         self.ledger.record_d4_event(event)
+        self._activate()
         self._active_logical_index = int(event["index"])
         self.state["logical_generation_calls"] = self.ledger.logical_calls
         self.state["physical_generation_attempts"] = self.ledger.physical_attempts
@@ -4764,6 +4856,8 @@ class D5CampaignCustody:
             "provider": event.get("provider"),
             "model": event.get("model"),
         }
+        if event.get("compilation_phase") is not None:
+            bounded["compilation_phase"] = event["compilation_phase"]
         _append_jsonl(self.paths.journal, bounded)
 
     def record_call_completed(self, event: Mapping[str, Any]) -> None:
@@ -5148,6 +5242,8 @@ class D5CampaignCustody:
         )
         if self.ledger.role_call_limits:
             self.state["logical_calls_by_role"] = dict(self.ledger.calls_by_role)
+        if self.ledger.compilation_role_call_limits:
+            self.state["logical_calls_by_compilation"] = self.ledger.logical_calls_by_compilation
         _atomic_json(self.paths.state, self.state)
         planner_observability_digests: dict[str, str] = {}
         if self.mode == "planner_only":
@@ -5192,6 +5288,8 @@ class D5CampaignCustody:
         }
         if self.ledger.role_call_limits:
             terminal["logical_calls_by_role"] = dict(self.ledger.calls_by_role)
+        if self.ledger.compilation_role_call_limits:
+            terminal["logical_calls_by_compilation"] = self.ledger.logical_calls_by_compilation
         if isinstance(self.state.get("client_cleanup"), Mapping):
             terminal["client_cleanup"] = dict(self.state["client_cleanup"])
         if model_io_digest is not None:
@@ -6578,6 +6676,16 @@ def execute_live_campaign(
         provenance={
             "authorization_id": authorization.authorization_id,
             "implementation_checkpoint": authorization.implementation_checkpoint,
+            **(
+                {
+                    "cbl_scientific_proposal_sha256": (
+                        authorization.cbl_scientific_proposal_sha256
+                    ),
+                    "cbl_scientific_harness_sha256": (authorization.cbl_scientific_harness_sha256),
+                }
+                if cbl_scientific
+                else {}
+            ),
             **(
                 {
                     "specialist_panel_sha256": SPECIALIST_PANEL_SHA256,
@@ -8773,6 +8881,9 @@ def _bounded_turn_row(
         "logical_generation_calls": call_count,
         "physical_attempts": physical_attempt_count,
         "logical_calls_by_role": dict(projected_actual.get("logical_calls_by_role", {})),
+        "logical_calls_by_compilation": dict(
+            projected_actual.get("logical_calls_by_compilation", {})
+        ),
         "publication_count": projected_actual.get("publication_count"),
         "notebook_run_invocations": projected_actual.get("notebook_run_invocations"),
         "notebook_continuation_invocations": projected_actual.get(
@@ -9456,6 +9567,9 @@ class D5CampaignRunner:
             role_call_limits=(
                 self.authorization.cbl_scientific_role_call_limits if cbl_scientific else None
             ),
+            compilation_role_call_limits=(
+                CBL_SCIENTIFIC_COMPILATION_ROLE_CALL_LIMITS if cbl_scientific else None
+            ),
         )
         if mode == "planner_only":
             custody.begin_planner_observation()
@@ -9510,6 +9624,9 @@ class D5CampaignRunner:
                             role: custody.ledger.turn_role_counts.get(role, 0)
                             for role in self.authorization.cbl_scientific_role_call_limits
                         }
+                        actual["logical_calls_by_compilation"] = (
+                            custody.ledger.logical_calls_by_compilation
+                        )
                 observed_failure = _classify_logical_call_failure(custody.ledger.calls[cursor:])
                 if mode == "planner_only":
                     calls = int(getattr(adapter, "logical_call_count", 0)) - cursor
@@ -9785,6 +9902,14 @@ def _default_cbl_scientific_static_checks(
     current = _git(repo_root, "rev-parse", "HEAD")
     if current != authorization.implementation_checkpoint:
         raise D5StaticPreflightError("implementation checkpoint mismatch")
+    proposal_path = repo_root / CBL_SCIENTIFIC_PROPOSAL_PATH
+    _assert_hash(
+        proposal_path,
+        authorization.cbl_scientific_proposal_sha256,
+        "CBL scientific proposal",
+    )
+    if authorization.cbl_scientific_harness_sha256 != _cbl_scientific_harness_sha256(repo_root):
+        raise D5StaticPreflightError("CBL scientific harness digest mismatch")
     base = _default_static_checks(repo_root, authorization, paths)
     cases = [
         item for item in d4.load_cases(repo_root) if item.get("turn_id") == CBL_SCIENTIFIC_TURN_ID
@@ -9833,6 +9958,10 @@ def _default_cbl_scientific_static_checks(
         "logical_call_ceiling": CBL_SCIENTIFIC_LOGICAL_CALL_CEILING,
         "physical_attempt_ceiling": CBL_SCIENTIFIC_PHYSICAL_ATTEMPT_CEILING,
         "role_call_limits": dict(CBL_SCIENTIFIC_ROLE_CALL_LIMITS),
+        "compilation_role_call_limits": dict(CBL_SCIENTIFIC_COMPILATION_ROLE_CALL_LIMITS),
+        "proposal_sha256": authorization.cbl_scientific_proposal_sha256,
+        "harness_sha256": authorization.cbl_scientific_harness_sha256,
+        "harness_components": _cbl_scientific_harness_components(repo_root),
         "response_agent_generations": 0,
     }
     if not evidence_is_redacted(base):

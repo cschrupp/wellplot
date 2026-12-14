@@ -315,7 +315,15 @@ class LogicalCallLedger:
 
     max_calls: int = MAX_LOGICAL_CALLS
     started_calls: int = 0
+    active_compilation_phase: str | None = None
     _lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
+
+    def set_compilation_phase(self, phase: str | None) -> None:
+        """Set the canonical notebook compilation phase for subsequent calls."""
+        if phase not in {None, "initial", "continuation"}:
+            raise ValueError("unknown notebook compilation phase")
+        with self._lock:
+            self.active_compilation_phase = phase
 
     def reserve(self) -> int:
         """Atomically reserve the next call index or reject it before delegation."""
@@ -428,18 +436,19 @@ class CountingBackend:
         assert self.ledger is not None
         index = self.ledger.reserve()
         if self.call_started is not None:
-            self.call_started(
-                {
-                    "event": "logical_call_started",
-                    "index": index,
-                    "operation": operation,
-                    "generation_role": generation_role,
-                    "provider": self.provider,
-                    "model": self.model,
-                    "temperature": temperature,
-                    "max_output_tokens": max_output_tokens,
-                }
-            )
+            event = {
+                "event": "logical_call_started",
+                "index": index,
+                "operation": operation,
+                "generation_role": generation_role,
+                "provider": self.provider,
+                "model": self.model,
+                "temperature": temperature,
+                "max_output_tokens": max_output_tokens,
+            }
+            if self.ledger.active_compilation_phase is not None:
+                event["compilation_phase"] = self.ledger.active_compilation_phase
+            self.call_started(event)
         return index
 
     def _record(
@@ -672,6 +681,11 @@ class CampaignCallSource:
         """Bind bounded evidence for calls that never reach completion."""
         for backend in self.backends:
             backend.call_aborted = callback
+
+    def set_compilation_phase(self, phase: str | None) -> None:
+        """Tag logical calls with the active canonical compilation phase."""
+        assert self.ledger is not None
+        self.ledger.set_compilation_phase(phase)
 
     @property
     def logical_call_count(self) -> int:
@@ -2067,13 +2081,18 @@ class D4CampaignAdapter:
                 persist = mcp_service.persist_authoring_document
                 publication_phase = "initial"
                 publication_candidates: list[object] = []
+                publication_attempt_count = 0
                 continuation_invocations = 0
 
                 def guarded_persist(document: object, *args: object, **kwargs: object) -> object:
+                    nonlocal publication_attempt_count
                     if publication_phase != "continuation":
                         raise PreflightError(
                             "CBL publication is forbidden before clarification continuation"
                         )
+                    if publication_attempt_count >= 1:
+                        raise PreflightError("CBL authoring publication limit exceeded")
+                    publication_attempt_count += 1
                     saved = persist(document, *args, **kwargs)
                     publication_candidates.append(document)
                     return saved
@@ -2092,36 +2111,41 @@ class D4CampaignAdapter:
                     )
                     expected_seed_document = load_logfile_document(expected_seed_path)
                     expected_seed_path.unlink()
-                    initial_result = await self.session.run(
-                        goal=str(case["request"]),
-                        output_logfile=artifact,
-                        source_logfile_path=scaffold,
-                    )
-                    initial_facts = getattr(initial_result, "report_facts", {})
-                    initial_clarification = self._cbl_clarification_projection(initial_result)
-                    seeded_matches = (
-                        artifact.is_file()
-                        and load_logfile_document(artifact) == expected_seed_document
-                    )
-                    initial_seed_matches = seeded_matches
-                    initial_clean = (
-                        not bool(initial_facts.get("success"))
-                        and not bool(initial_facts.get("changed"))
-                        and getattr(initial_result, "submitted_intent", None) is None
-                        and bool(getattr(initial_result, "needs_clarification", ()))
-                        and initial_clarification["accepted"]
-                        and seeded_matches
-                        and not publication_candidates
-                    )
-                    if not initial_clean:
-                        result = initial_result
-                    else:
-                        publication_phase = "continuation"
-                        continuation_invocations = 1
-                        result = await self.session.continue_clarification(
-                            logfile_path=artifact,
-                            selections=self.cbl_clarification_answer,
+                    self.call_source.set_compilation_phase("initial")
+                    try:
+                        initial_result = await self.session.run(
+                            goal=str(case["request"]),
+                            output_logfile=artifact,
+                            source_logfile_path=scaffold,
                         )
+                        initial_facts = getattr(initial_result, "report_facts", {})
+                        initial_clarification = self._cbl_clarification_projection(initial_result)
+                        seeded_matches = (
+                            artifact.is_file()
+                            and load_logfile_document(artifact) == expected_seed_document
+                        )
+                        initial_seed_matches = seeded_matches
+                        initial_clean = (
+                            not bool(initial_facts.get("success"))
+                            and not bool(initial_facts.get("changed"))
+                            and getattr(initial_result, "submitted_intent", None) is None
+                            and bool(getattr(initial_result, "needs_clarification", ()))
+                            and initial_clarification["accepted"]
+                            and seeded_matches
+                            and not publication_candidates
+                        )
+                        if not initial_clean:
+                            result = initial_result
+                        else:
+                            publication_phase = "continuation"
+                            self.call_source.set_compilation_phase("continuation")
+                            continuation_invocations = 1
+                            result = await self.session.continue_clarification(
+                                logfile_path=artifact,
+                                selections=self.cbl_clarification_answer,
+                            )
+                    finally:
+                        self.call_source.set_compilation_phase(None)
                 publication_count = len(publication_candidates)
                 final_facts = getattr(result, "report_facts", {})
                 final_stages = final_facts.get("host_stage_evidence", {})

@@ -1,7 +1,13 @@
 # CBL-CONSTRUCT Qwen4 Scientific Qualification Proposal
 
-Status: **PROVIDER_FREE_CANDIDATE_QUALIFIED; PENDING INDEPENDENT SOURCE REVIEW;
-NOT LAUNCHABLE; NO LIVE AUTHORITY.** This proposal does not consume an authority
+Status: **PROVIDER_FREE_POSITIVE_TRANSACTION_ACCEPTED; CORRECTIVE
+IMPLEMENTATION LOCALLY QUALIFIED; INDEPENDENT REVIEW AND COMMITTED SUCCESSOR
+PENDING; NOT LAUNCHABLE; NO LIVE AUTHORITY.** SOL accepted the canonical
+architecture and positive mocked transaction at
+`6c18718383d63f526daa4c5de8c3bd66cc8e84d3`. The bounded campaign-enforcement
+correctives are implemented and provider-free qualified in the current
+working candidate; final executable acceptance still requires independent
+review and a committed successor. This proposal does not consume an authority
 or authorize model generation. The exact frozen D4 CBL development case is in
 scope; no holdout or additional population is included. C2 remains inactive.
 
@@ -94,18 +100,59 @@ Focused continuation negatives passed for invalid/ambiguous, stale,
 cancelled, duplicate and concurrent selections. This qualifies only the
 provider-free route and custody, not Qwen4 behavior or scientific competence.
 
-The source candidate is an uncommitted working tree based on
-`ac2d62c3e1e8a4304669f428bf60dbb15b99c79b`, not a commit or executable
-checkpoint. Current source hashes are: D4 adapter
+The reviewed campaign-integration source was published at
+`6c18718383d63f526daa4c5de8c3bd66cc8e84d3`, parented on the Smoke 005
+executable `ac2d62c3e1e8a4304669f428bf60dbb15b99c79b`. Its provider-free
+positive transaction and canonical architecture are accepted; the three
+campaign-enforcement findings above remain open for a bounded corrective and
+independent review. The former uncommitted-working-tree description is
+superseded. Current descriptor construction must pin the exact proposal file
+SHA-256 separately from a canonical harness-component digest covering
+`scripts/nlp_d4_live_acceptance.py`,
+`scripts/nlp_d5_live_semantic_qualification.py`,
+`scripts/run_d5_live_campaign.sh`, and
+`tests/test_cbl_scientific_campaign_rehearsal.py`. After the corrective is
+reviewed, a fresh descriptor must bind the exact accepted successor HEAD,
+proposal digest, harness digest, production manifest and frozen inputs before
+any credential or endpoint access. Source hashes at the reviewed 6c18718
+checkpoint were: D4 adapter
 `302c18e2095774646e94f8b5299d13cf7c9c7e190cda015f3c8a50dec229c764`, D5
 campaign runner
 `2e0a2d8447a63dc521b29372300e542b419a313947ba85e74b08cdebfa4682c6`, and
 rehearsal regression
 `d382eea5e3b4dab072a10364a21bfd4c62d875156b2534b9bfb731b451d9c96e`.
-Independent review and a committed successor are required before a future
-live descriptor can bind this candidate. Smoke 005 qualifies the one-shot
+Independent review of the targeted corrective and a committed successor are
+required before a future live descriptor can bind this proposal. The
+proposal's raw-file digest is an external authorization pin rather than a
+self-referential field in this document. Smoke 005 qualifies the one-shot
 notebook provider/custody path but not the added same-session clarification
 continuation. No live endpoint, credential or model generation was used.
+
+## Separate continuation-smoke feasibility
+
+No continuation-specific non-scientific smoke descriptor is proposed from the
+currently supported modes. The registered `notebook-smoke cbl` mode is bound
+to the consumed Smoke 005 authority, proposal and one-shot CBL stimulus; its
+execution function invokes `DirectNotebookSession.run()` and does not expose a
+continuation transaction. Same-session continuation is currently connected
+through the CBL scientific adapter, which is statically restricted to
+`D4-C01:C01`, its frozen request, scaffold, source pair and clarification
+answer. Reusing that mode for an engineering smoke would consume the protected
+scientific population and is not acceptable.
+
+The public grouped-ambiguity regression in
+`tests/test_cbl_notebook_construction.py` constructs its duplicate-TENS DLIS
+sources in a temporary test directory. It does not provide a fixed,
+authority-bound non-scientific source/scaffold pair recognized by the D5
+campaign population and custody checks. Therefore the existing execution
+surface cannot qualify continuation independently of the frozen scientific
+case without a broader authority-bound smoke-mode/fixture integration. That
+integration is outside this corrective; no new mode, fixture, authority or
+namespace is created here. The provider-free same-session continuation and
+its custody are qualified by the canonical rehearsal below, but the live
+continuation boundary remains unqualified until an independently authorized
+implementation supplies a non-scientific fixture through the existing D5
+campaign infrastructure.
 
 ## Execution sequence and ceilings
 
@@ -143,10 +190,14 @@ Generation budget, combined across initial request and continuation:
 | **Total logical generations** | **8** | **16** |
 | **Physical HTTP attempts** | **8** | **16** |
 
-The maxima allow planner 2, report-worker 2 and section-worker 4 generations
-per compilation, across two compilations. SDK retries are zero; no retry
-budget is added. Enforce role and total ceilings in the runner and physical
-observer, not only in this document.
+For each of the initial and continuation compilations enforce planner 2,
+report-worker 2, section-worker 4, and response-agent 0. Across both
+compilations preserve the planner 4, report-worker 4, section-worker 8,
+response-agent 0, and total 16 maxima above. SDK retries are zero; no retry
+budget is added. The required corrective enforces per-compilation and
+aggregate logical limits before provider delegation, retains cumulative
+logical indices and physical-attempt accounting, and records phase-specific
+role totals in campaign evidence.
 
 ## Scientific acceptance and stop conditions
 

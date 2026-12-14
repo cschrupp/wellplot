@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import copy
 import hashlib
 import json
@@ -64,6 +65,8 @@ def _cbl_authorization(campaign_id: str) -> d5.D5Authorization:
         cbl_scientific_logical_call_ceiling=d5.CBL_SCIENTIFIC_LOGICAL_CALL_CEILING,
         cbl_scientific_physical_attempt_ceiling=d5.CBL_SCIENTIFIC_PHYSICAL_ATTEMPT_CEILING,
         cbl_scientific_role_call_limits=dict(d5.CBL_SCIENTIFIC_ROLE_CALL_LIMITS),
+        cbl_scientific_proposal_sha256=d5._sha256_file(REPO_ROOT / d5.CBL_SCIENTIFIC_PROPOSAL_PATH),
+        cbl_scientific_harness_sha256=d5._cbl_scientific_harness_sha256(REPO_ROOT),
     )
 
 
@@ -423,6 +426,7 @@ def test_authorized_single_case_cbl_campaign_runs_canonical_cli_and_seals(
             "section_worker": 4,
             "response_agent": 0,
         }
+        compilation_counts = result["terminal"]["logical_calls_by_compilation"]
         assert result["terminal"]["client_cleanup"] == {"status": "CLOSED"}
         assert len(requests) == 8
         assert schemas.count("PlannerWirePlan") == 2
@@ -444,6 +448,14 @@ def test_authorized_single_case_cbl_campaign_runs_canonical_cli_and_seals(
         assert row["verifier_requirements"]
         assert all(item["status"] == "PASS" for item in row["verifier_requirements"])
         assert row["logical_calls_by_role"] == result["terminal"]["logical_calls_by_role"]
+        assert row["logical_calls_by_compilation"] == compilation_counts
+        assert set(compilation_counts) == {"initial", "continuation"}
+        for _phase, role_counts in compilation_counts.items():
+            assert set(role_counts) == set(d5.CBL_SCIENTIFIC_ROLE_CALL_LIMITS)
+            for role, count in role_counts.items():
+                assert count <= d5.CBL_SCIENTIFIC_COMPILATION_ROLE_CALL_LIMITS[role]
+        for role, total in result["terminal"]["logical_calls_by_role"].items():
+            assert sum(phase_counts[role] for phase_counts in compilation_counts.values()) == total
         assert row["publication_count"] == 1
         assert row["notebook_run_invocations"] == 1
         assert row["notebook_continuation_invocations"] == 1
@@ -531,6 +543,54 @@ def test_cbl_scientific_authority_rejects_population_and_role_budget_drift(
         with pytest.raises(d5.D5CallCapExceeded):
             ledger.reserve(role)
 
+    initial_phase_ledger = d5.D5LogicalCallLedger(
+        max_logical_calls=16,
+        max_physical_attempts=16,
+        role_call_limits=d5.CBL_SCIENTIFIC_ROLE_CALL_LIMITS,
+        compilation_role_call_limits=d5.CBL_SCIENTIFIC_COMPILATION_ROLE_CALL_LIMITS,
+    )
+    initial_phase_ledger.begin_turn(d5.CBL_SCIENTIFIC_TURN_ID)
+    for role, limit in d5.CBL_SCIENTIFIC_COMPILATION_ROLE_CALL_LIMITS.items():
+        for _ in range(limit):
+            initial_phase_ledger.reserve(role, compilation_phase="initial")
+        with pytest.raises(d5.D5CallCapExceeded, match="initial compilation"):
+            initial_phase_ledger.reserve(role, compilation_phase="initial")
+
+    continuation_phase_ledger = d5.D5LogicalCallLedger(
+        max_logical_calls=16,
+        max_physical_attempts=16,
+        role_call_limits=d5.CBL_SCIENTIFIC_ROLE_CALL_LIMITS,
+        compilation_role_call_limits=d5.CBL_SCIENTIFIC_COMPILATION_ROLE_CALL_LIMITS,
+    )
+    continuation_phase_ledger.begin_turn(d5.CBL_SCIENTIFIC_TURN_ID)
+    continuation_phase_ledger.reserve("planner", compilation_phase="initial")
+    for role, limit in d5.CBL_SCIENTIFIC_COMPILATION_ROLE_CALL_LIMITS.items():
+        for _ in range(limit):
+            continuation_phase_ledger.reserve(role, compilation_phase="continuation")
+        with pytest.raises(d5.D5CallCapExceeded, match="continuation compilation"):
+            continuation_phase_ledger.reserve(role, compilation_phase="continuation")
+
+    complete_phase_ledger = d5.D5LogicalCallLedger(
+        max_logical_calls=16,
+        max_physical_attempts=16,
+        role_call_limits=d5.CBL_SCIENTIFIC_ROLE_CALL_LIMITS,
+        compilation_role_call_limits=d5.CBL_SCIENTIFIC_COMPILATION_ROLE_CALL_LIMITS,
+    )
+    complete_phase_ledger.begin_turn(d5.CBL_SCIENTIFIC_TURN_ID)
+    for phase in ("initial", "continuation"):
+        for role, limit in d5.CBL_SCIENTIFIC_COMPILATION_ROLE_CALL_LIMITS.items():
+            for _ in range(limit):
+                complete_phase_ledger.reserve(role, compilation_phase=phase)
+    assert [call["logical_call_index"] for call in complete_phase_ledger.calls] == list(
+        range(1, 17)
+    )
+    assert complete_phase_ledger.logical_calls_by_compilation == {
+        phase: dict(d5.CBL_SCIENTIFIC_COMPILATION_ROLE_CALL_LIMITS)
+        for phase in ("initial", "continuation")
+    }
+    with pytest.raises(d5.D5HarnessError, match="phase order drifted"):
+        complete_phase_ledger.reserve("planner", compilation_phase="initial")
+
     aggregate_ledger = d5.D5LogicalCallLedger(
         max_logical_calls=16,
         max_physical_attempts=16,
@@ -549,6 +609,128 @@ def test_cbl_scientific_authority_rejects_population_and_role_budget_drift(
         aggregate_ledger.physical_attempt(logical_index)
     with pytest.raises(d5.D5CallCapExceeded, match="physical attempt 17"):
         aggregate_ledger.physical_attempt(logical_indices[0])
+
+
+@pytest.mark.parametrize(
+    "fingerprint_field,error_match",
+    (
+        ("cbl_scientific_proposal_sha256", "CBL scientific proposal"),
+        ("cbl_scientific_harness_sha256", "CBL scientific harness digest mismatch"),
+    ),
+)
+def test_cbl_scientific_fingerprint_drift_fails_before_credential_access(
+    tmp_path: Path,
+    fingerprint_field: str,
+    error_match: str,
+) -> None:
+    """Proposal and harness custody pins fail in static preflight before secrets."""
+    test_suffix = _campaign_test_suffix(tmp_path)
+    campaign_id = f"wellplot-cbl-construct-qwen4-scientific-fingerprint-{test_suffix}"
+    authorization = replace(
+        _cbl_authorization(campaign_id),
+        **{fingerprint_field: "0" * 64},
+    )
+    artifact_root = REPO_ROOT / authorization.artifact_root
+    assert not artifact_root.exists()
+
+    with pytest.raises(d5.D5StaticPreflightError, match=error_match):
+        d5.execute_live_campaign(
+            repo_root=REPO_ROOT,
+            authorization=authorization,
+            artifact_root=artifact_root,
+            api_key_loader=lambda: pytest.fail("credential access preceded fingerprint check"),
+            endpoint_get=lambda *_args: pytest.fail("endpoint access preceded fingerprint check"),
+        )
+
+    assert not artifact_root.exists()
+
+
+def test_cbl_continuation_rejects_second_publication_before_delegate(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A second continuation publication attempt never reaches persistence."""
+    from wellplot.mcp import service as mcp_service
+
+    campaign_id = f"wellplot-cbl-publication-guard-{_campaign_test_suffix(tmp_path)}"
+    artifact_root = REPO_ROOT / "workspace/evaluations" / campaign_id
+    delegate_documents: list[object] = []
+
+    def persistence_delegate(document: object, *_args: object, **_kwargs: object) -> str:
+        delegate_documents.append(document)
+        return "persisted"
+
+    monkeypatch.setattr(
+        mcp_service,
+        "persist_authoring_document",
+        persistence_delegate,
+    )
+
+    class DuplicatePublishingSession:
+        provider = d5.EXPECTED_PROVIDER
+        model = d5.CBL_SCIENTIFIC_MODEL
+
+        async def run(
+            self,
+            *,
+            goal: str,
+            output_logfile: Path,
+            source_logfile_path: Path,
+        ) -> SimpleNamespace:
+            del goal
+            mcp_service.create_logfile_draft(
+                str(output_logfile),
+                source_logfile_path=str(source_logfile_path),
+                overwrite=True,
+                root=REPO_ROOT,
+            )
+            clarification = _valid_grouped_tens_clarification()
+            return SimpleNamespace(
+                report_facts={"success": False, "changed": False},
+                submitted_intent=None,
+                needs_clarification=clarification.needs_clarification,
+            )
+
+        async def continue_clarification(
+            self,
+            *,
+            logfile_path: Path,
+            selections: str,
+        ) -> SimpleNamespace:
+            del logfile_path, selections
+            mcp_service.persist_authoring_document({"publication": 1})
+            mcp_service.persist_authoring_document({"publication": 2})
+            raise AssertionError("second publication should have been rejected")
+
+    source_paths = {
+        "CBL_Main.dlis": REPO_ROOT
+        / "workspace/tutorials/agent_cbl_log_example_from_prompt/CBL_Main.dlis",
+        "CBL_Repeat.dlis": REPO_ROOT
+        / "workspace/tutorials/agent_cbl_log_example_from_prompt/CBL_Repeat.dlis",
+    }
+    adapter = d4.D4CampaignAdapter(
+        repo_root=REPO_ROOT,
+        artifact_root=artifact_root,
+        session=DuplicatePublishingSession(),
+        call_source=d4.CampaignCallSource(backends=(), calls=[]),
+        cbl_clarification_answer=d5.CBL_SCIENTIFIC_CLARIFICATION_ANSWER,
+        cbl_scaffold_source_path=REPO_ROOT / d5.CBL_NOTEBOOK_SMOKE_SEED_PATH,
+        cbl_scaffold_source_sha256=d5.CBL_SCIENTIFIC_SCAFFOLD_SHA256,
+        cbl_source_paths=source_paths,
+    )
+    case = {
+        "turn_id": d5.CBL_SCIENTIFIC_TURN_ID,
+        "case_id": "D4-C01",
+        "workflow": "CBL-CONSTRUCT",
+        "request": "frozen request fixture",
+    }
+
+    try:
+        with pytest.raises(d4.PreflightError, match="publication limit exceeded"):
+            asyncio.run(adapter.execute_turn(case, expected={}))
+        assert len(delegate_documents) == 1
+    finally:
+        shutil.rmtree(artifact_root, ignore_errors=True)
 
 
 @pytest.mark.parametrize(
