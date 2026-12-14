@@ -1,0 +1,602 @@
+"""Provider-free rehearsal of the authority-bound single-case CBL D5 route."""
+
+from __future__ import annotations
+
+import copy
+import hashlib
+import json
+import shutil
+import subprocess
+import sys
+from collections.abc import Callable
+from dataclasses import asdict, replace
+from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
+
+import httpx
+import pytest
+from scripts import nlp_d4_live_acceptance as d4
+from scripts import nlp_d5_live_semantic_qualification as d5
+from scripts.verify_cbl_packet import _EXPECTED_CURVES, _EXPECTED_TRACKS
+from tests.test_nlp_d5_live_semantic_qualification import (
+    REPO_ROOT,
+    _authorization,
+)
+
+from wellplot.authoring import load_authoring_document
+from wellplot.model import WellDataset
+
+
+def _cbl_authorization(campaign_id: str) -> d5.D5Authorization:
+    """Build a provider-free descriptor with the frozen CBL runtime contract."""
+    artifact_root = f"workspace/evaluations/{campaign_id}"
+    return replace(
+        _authorization(campaign_id=campaign_id, artifact_root=artifact_root),
+        implementation_checkpoint=d5._git(REPO_ROOT, "rev-parse", "HEAD"),
+        authorization_id="HA-CBL-CONSTRUCT-QWEN4-SCIENTIFIC-PROVIDER-FREE-TEST",
+        project_config_fingerprint_sha256=d5.CBL_SCIENTIFIC_PROJECT_CONFIG_SHA256,
+        provider=d5.EXPECTED_PROVIDER,
+        model=d5.CBL_SCIENTIFIC_MODEL,
+        endpoint_identity=dict(d5.CBL_SCIENTIFIC_ENDPOINT_IDENTITY),
+        source_sha256=dict(d5.FROZEN_SOURCE_SHA256),
+        cases_sha256=d4.FROZEN_CASES_SHA256,
+        gold_sha256=d4.FROZEN_GOLD_SHA256,
+        uv_lock_sha256=d4.FROZEN_UV_LOCK_SHA256,
+        production_component_sha256=dict(d4.FROZEN_PRODUCTION_COMPONENT_SHA256),
+        minimum_context_size=d5.CBL_SCIENTIFIC_CONTEXT_TOKENS,
+        runtime_defaults_sha256=d5.CBL_SCIENTIFIC_RUNTIME_DEFAULTS_SHA256,
+        thinking_off=True,
+        thinking_control_options=dict(d5.CBL_NOTEBOOK_SMOKE_THINKING_CONTROLS),
+        thinking_control_options_sha256=d5._sha256_json(d5.CBL_NOTEBOOK_SMOKE_THINKING_CONTROLS),
+        structured_output_contract=d5.EXPECTED_STRUCTURED_OUTPUT,
+        sdk_max_retries=0,
+        expected_worktree_porcelain=d5._git_porcelain_raw(REPO_ROOT),
+        cbl_scientific_mode=d5.CBL_SCIENTIFIC_MODE,
+        cbl_scientific_turn_id=d5.CBL_SCIENTIFIC_TURN_ID,
+        cbl_scientific_request_sha256=d5.CBL_SCIENTIFIC_REQUEST_SHA256,
+        cbl_scientific_scaffold_sha256=d5.CBL_SCIENTIFIC_SCAFFOLD_SHA256,
+        cbl_scientific_clarification_answer=d5.CBL_SCIENTIFIC_CLARIFICATION_ANSWER,
+        cbl_scientific_base_url=d5.CBL_SCIENTIFIC_BASE_URL,
+        cbl_scientific_timeout_seconds=d5.CBL_SCIENTIFIC_TIMEOUT_SECONDS,
+        cbl_scientific_temperature=d5.CBL_SCIENTIFIC_TEMPERATURE,
+        cbl_scientific_max_output_tokens=d5.CBL_SCIENTIFIC_OUTPUT_TOKENS,
+        cbl_scientific_logical_call_ceiling=d5.CBL_SCIENTIFIC_LOGICAL_CALL_CEILING,
+        cbl_scientific_physical_attempt_ceiling=d5.CBL_SCIENTIFIC_PHYSICAL_ATTEMPT_CEILING,
+        cbl_scientific_role_call_limits=dict(d5.CBL_SCIENTIFIC_ROLE_CALL_LIMITS),
+    )
+
+
+def _campaign_test_suffix(tmp_path: Path) -> str:
+    """Make independent pytest invocations use distinct synthetic namespaces."""
+    return hashlib.sha256(str(tmp_path.resolve()).encode("utf-8")).hexdigest()[:12]
+
+
+def _valid_grouped_tens_clarification() -> SimpleNamespace:
+    """Build safe two-pass ambiguity metadata for host projection tests."""
+    slots = []
+    for section, source in (
+        ("main_pass", "CBL_Main.dlis"),
+        ("repeat_pass", "CBL_Repeat.dlis"),
+    ):
+        slots.append(
+            {
+                "section": section,
+                "source": f"/authorized/assets/{source}",
+                "track": f"track.{section}",
+                "binding": f"binding.{section}.tens",
+                "channel": "TENS",
+                "candidates": [
+                    {
+                        "handle": f"selection.{section}.10b",
+                        "frame": "T.FRAME-I.10B-O.0",
+                    },
+                    {
+                        "handle": f"selection.{section}.60b",
+                        "frame": "T.FRAME-I.60B-O.0",
+                    },
+                ],
+            }
+        )
+    return SimpleNamespace(needs_clarification=({"slots": slots},))
+
+
+def _cbl_wire_fixtures() -> tuple[dict[str, Any], dict[str, Any], list[dict[str, Any]]]:
+    """Return request plan, report decision, and canonical section actions."""
+    captured = json.loads(
+        (REPO_ROOT / "tests/fixtures/d5_5j_qwen_smoke_003_report_sections.json").read_text(
+            encoding="utf-8"
+        )
+    )
+    report_fields = json.loads(
+        (REPO_ROOT / "tests/fixtures/agentic_cbl/construction_report_operations.json").read_text(
+            encoding="utf-8"
+        )
+    )
+    report = captured["report"]
+    report["detail_fields"] = [
+        field for field in report["general_fields"] if field["slot_id"].startswith("detail.")
+    ]
+    report["general_fields"] = [
+        field
+        for field in report["general_fields"]
+        if field["slot_id"].startswith("general.") and field["slot_id"] != "general.location"
+    ] + [
+        {"slot_id": "general.state", "value": "Utah"},
+        {"slot_id": "general.measured_from", "value": "Kelly Bushing"},
+    ]
+    del report["depth_unit"], report["depth_scale"]
+    report = copy.deepcopy(report)
+
+    section_capabilities = [
+        "section.log_plot",
+        "track.normal",
+        "track.reference",
+        "track.array",
+        "binding.curve",
+        "binding.raster",
+    ]
+    plan = {
+        "version": "wellplot.semantic-plan.v2",
+        "summary": "Construct the Main and Repeat CBL passes and populate the report.",
+        "report_task": {
+            "goal": "Set report metadata, service titles and remarks.",
+            "capability_ids": ["report.standard"],
+            "operations": [
+                {
+                    "local_ref": f"report-{index}",
+                    "scope_ref": "report",
+                    "verb": "SET",
+                    "object_kind": "report_field",
+                    "target_clue": target,
+                    "field_values": [{"field": field, "state": "SET", "value": value}],
+                }
+                for index, (target, field, value) in enumerate(report_fields)
+                if field != "metadata"
+            ]
+            + [
+                {
+                    "local_ref": "metadata",
+                    "scope_ref": "report",
+                    "verb": "ENSURE",
+                    "object_kind": "report_field",
+                    "semantic_ref": "metadata",
+                    "field_values": [
+                        {"field": field, "state": "SET", "value": value}
+                        for _, field, value in report_fields
+                        if field == "metadata"
+                    ],
+                }
+            ],
+        },
+        "section_tasks": [
+            {
+                "goal": f"Construct the {name} pass.",
+                "existing_section_hint": f"{name} Pass",
+                "source_hints": [f"CBL_{name}.dlis"],
+                "capability_ids": section_capabilities,
+                "scope_ref": name.lower(),
+                "operations": [
+                    {
+                        "local_ref": f"ensure-{name}",
+                        "scope_ref": name.lower(),
+                        "verb": "ENSURE",
+                        "object_kind": "section",
+                        "semantic_ref": f"{name}-section",
+                    }
+                ],
+            }
+            for name in ("Main", "Repeat")
+        ],
+    }
+    return plan, report, captured["sections"]
+
+
+def _section_action(
+    captured: dict[str, Any],
+    context: dict[str, Any],
+) -> dict[str, Any]:
+    """Adapt the existing packet fixture to legitimate request-local handles."""
+    task = context["section_task"]
+    is_repeat = "repeat" in str(task["goal"]).casefold()
+    response = copy.deepcopy(captured[int(is_repeat)])
+    section = response["section"]
+    section["title"] = "Repeat Pass" if is_repeat else "Main Pass"
+    contract = context["section_work_contract"]
+    section["source_candidate"] = contract["source_handle"]
+    for track, target in zip(section["tracks"], contract["required_tracks"], strict=True):
+        track["semantic_id"] = target["handle"]
+        track_name = str(track["title"]).lower()
+        track["width_mm"] = next(
+            width for name, _kind, width in _EXPECTED_TRACKS if name == track_name
+        )
+        required = [
+            binding
+            for binding in contract["required_bindings"]
+            if binding["track_handle"] == target["handle"]
+        ]
+        for binding, slot in zip(track["bindings"], required, strict=True):
+            assert binding["channel"] == slot["channel"]
+            binding["semantic_id"] = slot["handle"]
+        if track_name == "vdl":
+            track["x_scale"] = {"kind": "linear", "minimum": 200, "maximum": 1200}
+            track["grid"] = {
+                "vertical_main_visible": False,
+                "vertical_secondary_visible": False,
+            }
+            track["bindings"][0].update(
+                label="VDL VariableDensity (VDL) QSLT-B",
+                profile="vdl",
+                colormap="gray_r",
+                colorbar_enabled=True,
+                colorbar_label="Amplitude",
+                colorbar_position="header",
+                sample_axis={
+                    "unit": "us",
+                    "minimum": 200,
+                    "maximum": 1200,
+                    "tick_count": 7,
+                    "source_origin": 40,
+                    "source_step": 10,
+                },
+            )
+            continue
+        for binding, expected in zip(track["bindings"], _EXPECTED_CURVES[track_name], strict=True):
+            _, label, minimum, maximum, reverse, color, line_style, line_width = expected
+            binding.update(
+                label=label,
+                scale={
+                    "kind": "linear",
+                    "minimum": minimum,
+                    "maximum": maximum,
+                    "reverse": reverse,
+                },
+                style={
+                    "color": color,
+                    "line_style": {"-": "solid", "--": "dashed", ":": "dotted"}[line_style],
+                    "line_width": line_width,
+                },
+            )
+    return response
+
+
+def _response_transport(
+    requests: list[dict[str, Any]],
+    role_schemas: list[str],
+) -> Callable[[object], httpx.AsyncClient]:
+    """Mock only provider HTTP; keep canonical planning and authoring real."""
+    plan, report, sections = _cbl_wire_fixtures()
+
+    async def respond(request: httpx.Request) -> httpx.Response:
+        body = json.loads(await request.aread())
+        requests.append(body)
+        schema = body["response_format"]["json_schema"]["name"]
+        role_schemas.append(schema)
+        if schema in {"PlannerWirePlan", "_PlannerWirePlan"}:
+            response: Any = plan
+        elif schema == "ReportSemanticResponse":
+            response = report
+        elif schema == "ReportSpecialistObservation":
+            response = {"decision": report, "rationale": "Provider-free report fixture."}
+        elif schema in {"ReconstructSectionAction", "SectionSpecialistObservation"}:
+            user_context = json.loads(body["messages"][1]["content"])
+            action = _section_action(sections, user_context)
+            response = (
+                action
+                if schema == "ReconstructSectionAction"
+                else {"decision": action, "rationale": "Provider-free section fixture."}
+            )
+        else:
+            raise AssertionError(f"unexpected model-facing schema: {schema}")
+        return httpx.Response(
+            200,
+            request=request,
+            json={
+                "choices": [
+                    {
+                        "index": 0,
+                        "message": {"role": "assistant", "content": json.dumps(response)},
+                        "finish_reason": "stop",
+                    }
+                ],
+                "usage": {"prompt_tokens": 1000, "completion_tokens": 30, "total_tokens": 1030},
+            },
+        )
+
+    def factory(observer: object) -> httpx.AsyncClient:
+        return httpx.AsyncClient(
+            transport=httpx.MockTransport(respond),
+            event_hooks={"request": [observer.on_request], "response": [observer.on_response]},
+        )
+
+    return factory
+
+
+def test_authorized_single_case_cbl_campaign_runs_canonical_cli_and_seals(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Run the actual D5 CLI path with HTTP mocked and the canonical D4 transaction."""
+    test_suffix = _campaign_test_suffix(tmp_path)
+    campaign_id = f"wellplot-cbl-construct-qwen4-scientific-test-{test_suffix}"
+    authorization = _cbl_authorization(campaign_id)
+    artifact_root = REPO_ROOT / authorization.artifact_root
+    assert not artifact_root.exists()
+    descriptor = tmp_path / "authorization.json"
+    descriptor.write_text(json.dumps(asdict(authorization)), encoding="utf-8")
+
+    project_props = {
+        "model_path": f"/srv/models/{d5.CBL_SCIENTIFIC_MODEL_PATH_BASENAME}",
+        "default_generation_settings": {
+            "n_ctx": d5.CBL_SCIENTIFIC_CONTEXT_TOKENS,
+            "params": {
+                "n_predict": -1,
+                "temperature": 1.0,
+                "top_k": 20,
+                "top_p": 0.95,
+            },
+        },
+        "build_info": d5.CBL_SCIENTIFIC_BUILD_INFO,
+        "total_slots": 1,
+        "chat_template": "opaque accepted Qwen4 template identity",
+        "gguf_byte_identity": "NOT_AVAILABLE",
+    }
+    original_props_projection = d5._project_props
+
+    def project_accepted_identity(payload: object, contract: str) -> dict[str, object]:
+        projected = original_props_projection(payload, contract)
+        projected["model_path_basename"] = d5.CBL_SCIENTIFIC_MODEL_PATH_BASENAME
+        projected["model_path_fingerprint_sha256"] = d5.CBL_SCIENTIFIC_MODEL_PATH_SHA256
+        projected["chat_template_sha256"] = d5.CBL_SCIENTIFIC_CHAT_TEMPLATE_SHA256
+        return projected
+
+    monkeypatch.setattr(d5, "_project_props", project_accepted_identity)
+    readiness_urls: list[str] = []
+
+    def endpoint_get(url: str, token: str) -> object:
+        assert token == "provider-free-synthetic-token"
+        readiness_urls.append(url)
+        if url.endswith("/v1/models"):
+            return {"data": [{"id": d5.CBL_SCIENTIFIC_MODEL}]}
+        if url.endswith("/props"):
+            return project_props
+        raise AssertionError(f"unexpected readiness URL: {url}")
+
+    monkeypatch.setattr(d4, "load_d4_api_key", lambda _root: "provider-free-synthetic-token")
+    requests: list[dict[str, Any]] = []
+    schemas: list[str] = []
+    original_factory = d5.create_live_adapter
+
+    def create_mocked_adapter(**kwargs: object) -> object:
+        assert kwargs["base_url"] == d5.CBL_SCIENTIFIC_BASE_URL
+        assert kwargs["model"] == d5.CBL_SCIENTIFIC_MODEL
+        assert kwargs["provider_name"] == d5.EXPECTED_PROVIDER
+        assert kwargs["max_retries_override"] == 0
+        assert kwargs["logical_call_ceiling"] == 16
+        assert kwargs["mixed_role_observation"] is True
+        assert kwargs["session_config"].temperature == 0.0
+        assert kwargs["session_config"].planner_temperature == 0.0
+        assert kwargs["session_config"].max_output_tokens == 4096
+        kwargs["http_client_factory"] = _response_transport(requests, schemas)
+        return original_factory(**kwargs)
+
+    monkeypatch.setattr(d5, "create_live_adapter", create_mocked_adapter)
+    original_execute = d5.execute_live_campaign
+
+    def execute_with_mocked_http(**kwargs: object) -> dict[str, Any]:
+        return original_execute(**kwargs, endpoint_get=endpoint_get)
+
+    monkeypatch.setattr(d5, "execute_live_campaign", execute_with_mocked_http)
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "nlp_d5",
+            "--execute-live",
+            "--population",
+            "d4",
+            "--authorization-json",
+            str(descriptor),
+        ],
+    )
+
+    try:
+        assert d5.main() == 0
+        result = json.loads(capsys.readouterr().out)
+        assert readiness_urls == [
+            f"{d5.CBL_SCIENTIFIC_BASE_URL}/models",
+            "http://192.168.2.140:8080/props",
+        ]
+        assert result["decision"] == "PASS", {
+            "decision": result.get("decision"),
+            "attribution": result.get("attribution"),
+            "rows": result.get("rows"),
+        }
+        assert result["completed_turns"] == 1
+        assert result["logical_generation_calls"] == 8
+        assert result["physical_generation_attempts"] == 8
+        assert result["campaign_consumed"] is True
+        assert result["terminal"]["logical_calls_by_role"] == {
+            "planner": 2,
+            "report_worker": 2,
+            "section_worker": 4,
+            "response_agent": 0,
+        }
+        assert result["terminal"]["client_cleanup"] == {"status": "CLOSED"}
+        assert len(requests) == 8
+        assert schemas.count("PlannerWirePlan") == 2
+        assert (
+            schemas.count("ReportSemanticResponse") + schemas.count("ReportSpecialistObservation")
+            == 2
+        )
+        assert len(schemas) == 8
+        for body in requests:
+            assert body["model"] == d5.CBL_SCIENTIFIC_MODEL
+            assert body["temperature"] == 0.0
+            assert body["max_completion_tokens"] == 4096
+            assert body["chat_template_kwargs"] == {"enable_thinking": False}
+            assert body["reasoning_effort"] == "off"
+            assert body["response_format"]["type"] == "json_schema"
+        (row,) = result["rows"]
+        assert row["turn_id"] == d5.CBL_SCIENTIFIC_TURN_ID
+        assert row["grader_status"] == "PASS", row["diagnostics"]
+        assert row["verifier_requirements"]
+        assert all(item["status"] == "PASS" for item in row["verifier_requirements"])
+        assert row["logical_calls_by_role"] == result["terminal"]["logical_calls_by_role"]
+        assert row["publication_count"] == 1
+        assert row["notebook_run_invocations"] == 1
+        assert row["notebook_continuation_invocations"] == 1
+        clarification = row["cbl_clarification_evidence"]
+        assert clarification["frozen_answer"] == "Use 60B for both passes."
+        assert clarification["initial_grouped_ambiguity"]["accepted"] is True
+        assert clarification["initial_grouped_ambiguity"]["group_count"] == 1
+        slots = clarification["initial_grouped_ambiguity"]["slots"]
+        assert {slot["section"] for slot in slots} == {"main_pass", "repeat_pass"}
+        assert {Path(slot["source"]).name for slot in slots} == {"CBL_Main.dlis", "CBL_Repeat.dlis"}
+        assert sum(len(slot["candidates"]) for slot in slots) == 4
+        assert len({candidate["handle"] for slot in slots for candidate in slot["candidates"]}) == 4
+        assert clarification["initial_output_matches_canonical_draft"] is True
+        assert clarification["frozen_scaffold_sha256"] == d5.CBL_SCIENTIFIC_SCAFFOLD_SHA256
+        assert clarification["continuation_invocations"] == 1
+
+        turn_evidence = artifact_root / "turns" / d5.CBL_SCIENTIFIC_TURN_ID.replace(":", "-")
+        saved_path = turn_evidence / "generated-cbl.log.yaml"
+        saved = load_authoring_document(saved_path)
+        assert len(saved.sections) == 2
+        for section, source_name in zip(
+            saved.sections, ("CBL_Main.dlis", "CBL_Repeat.dlis"), strict=True
+        ):
+            tens = [
+                binding
+                for track in section.tracks
+                for binding in track.bindings
+                if binding.channel == "TENS"
+            ]
+            assert len(tens) == 1
+            assert Path(tens[0].physical_ref.source_id).name == source_name
+            assert "60B" in tens[0].physical_ref.address.frame_fingerprint
+            dataset = WellDataset(
+                "reloaded",
+                provenance={
+                    "source_path": tens[0].physical_ref.source_id,
+                    "format": "DLIS",
+                },
+            )
+            assert dataset.get_channel(tens[0].physical_ref).values.size > 0
+        assert (turn_evidence / "cbl-render.pdf").is_file()
+        assert (turn_evidence / "report-preview.png").is_file()
+        assert (turn_evidence / "section-preview.png").is_file()
+        assert result["custody_digests"]
+        assert d5.verify_custody_artifacts(d5.EvidencePaths(artifact_root, campaign_id))
+    finally:
+        if artifact_root.exists():
+            shutil.rmtree(artifact_root)
+
+
+def test_cbl_scientific_authority_rejects_population_and_role_budget_drift(
+    tmp_path: Path,
+) -> None:
+    """The scoped descriptor cannot select other D4 cases or relax role ceilings."""
+    test_suffix = _campaign_test_suffix(tmp_path)
+    campaign_id = f"wellplot-cbl-construct-qwen4-scientific-test-{test_suffix}"
+    authorization = _cbl_authorization(campaign_id)
+    with pytest.raises(d5.D5StaticPreflightError, match="requires the D4 scientific campaign"):
+        d5._select_first_pass_turns(authorization, "final", "scientific", None)
+    with pytest.raises(d5.D5StaticPreflightError, match="differs from CBL authority"):
+        d5._select_first_pass_turns(
+            authorization,
+            "d4",
+            "scientific",
+            ("D4-C01:C01", "D4-C02:C01"),
+        )
+    with pytest.raises(d5.D5StaticPreflightError, match="incomplete CBL scientific authority"):
+        replace(
+            authorization,
+            cbl_scientific_role_call_limits={
+                **d5.CBL_SCIENTIFIC_ROLE_CALL_LIMITS,
+                "section_worker": 9,
+            },
+        )
+
+    ledger = d5.D5LogicalCallLedger(
+        max_logical_calls=16,
+        max_physical_attempts=16,
+        role_call_limits=d5.CBL_SCIENTIFIC_ROLE_CALL_LIMITS,
+    )
+    ledger.begin_turn(d5.CBL_SCIENTIFIC_TURN_ID)
+    for role, limit in d5.CBL_SCIENTIFIC_ROLE_CALL_LIMITS.items():
+        for _ in range(limit):
+            ledger.reserve(role)
+        with pytest.raises(d5.D5CallCapExceeded):
+            ledger.reserve(role)
+
+    aggregate_ledger = d5.D5LogicalCallLedger(
+        max_logical_calls=16,
+        max_physical_attempts=16,
+        role_call_limits={
+            "planner": 17,
+            "report_worker": 17,
+            "section_worker": 17,
+            "response_agent": 17,
+        },
+    )
+    aggregate_ledger.begin_turn(d5.CBL_SCIENTIFIC_TURN_ID)
+    logical_indices = [aggregate_ledger.reserve("planner") for _ in range(16)]
+    with pytest.raises(d5.D5CallCapExceeded, match="logical call 17"):
+        aggregate_ledger.reserve("planner")
+    for logical_index in logical_indices:
+        aggregate_ledger.physical_attempt(logical_index)
+    with pytest.raises(d5.D5CallCapExceeded, match="physical attempt 17"):
+        aggregate_ledger.physical_attempt(logical_indices[0])
+
+
+@pytest.mark.parametrize(
+    "invalid_projection", ("missing", "incomplete", "wrong_source", "duplicate_handle")
+)
+def test_d4_campaign_rejects_incomplete_or_misbound_grouped_clarification(
+    invalid_projection: str,
+) -> None:
+    """A CBL continuation requires both source-owned, distinct candidate sets."""
+    projected = _valid_grouped_tens_clarification()
+    if invalid_projection == "missing":
+        projected.needs_clarification = ()
+    elif invalid_projection == "incomplete":
+        projected.needs_clarification[0]["slots"].pop()
+    elif invalid_projection == "wrong_source":
+        projected.needs_clarification[0]["slots"][0]["source"] = (
+            "/authorized/assets/CBL_Repeat.dlis"
+        )
+    else:
+        projected.needs_clarification[0]["slots"][1]["candidates"][0]["handle"] = (
+            "selection.main_pass.10b"
+        )
+
+    result = d4.D4CampaignAdapter._cbl_clarification_projection(projected)
+
+    assert result["accepted"] is False
+
+
+def test_d5_execute_launcher_dispatches_to_the_scoped_scientific_cli(
+    tmp_path: Path,
+) -> None:
+    """The canonical shell launcher keeps execute/d4 on the D5 live CLI path."""
+    descriptor = tmp_path / "invalid.json"
+    descriptor.write_text("{}", encoding="utf-8")
+    completed = subprocess.run(
+        [
+            "bash",
+            "-x",
+            str(REPO_ROOT / "scripts/run_d5_live_campaign.sh"),
+            "execute",
+            "d4",
+            str(descriptor),
+        ],
+        cwd=REPO_ROOT,
+        text=True,
+        capture_output=True,
+        check=False,
+    )
+    assert completed.returncode == 1
+    assert "--execute-live --population d4" in completed.stderr
+    assert "authorization is missing" in completed.stderr

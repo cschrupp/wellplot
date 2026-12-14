@@ -31,6 +31,7 @@ from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any, Literal, Protocol
+from urllib.parse import urlsplit, urlunsplit
 
 from jsonschema import Draft202012Validator
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
@@ -114,6 +115,51 @@ CBL_NOTEBOOK_SMOKE_ROLE_LIMITS = {
 }
 CBL_NOTEBOOK_SMOKE_LOGICAL_CALL_CEILING = 6
 CBL_NOTEBOOK_SMOKE_PHYSICAL_ATTEMPT_CEILING = 6
+CBL_SCIENTIFIC_MODE = "cbl_construct_single_case"
+CBL_SCIENTIFIC_TURN_ID = "D4-C01:C01"
+CBL_SCIENTIFIC_REQUEST_SHA256 = "5ef3a1e528b2e539dcd895ec09767547151a7706eff911a99cc050c61d7d8f3c"
+CBL_SCIENTIFIC_SCAFFOLD_SHA256 = "97837ceec78f1028adb454589de9e7d6748d9d9adb32ac65aefe094122d3eeb8"
+CBL_SCIENTIFIC_CLARIFICATION_ANSWER = "Use 60B for both passes."
+CBL_SCIENTIFIC_BASE_URL = "http://192.168.2.140:8080/v1"
+CBL_SCIENTIFIC_MODEL = "qwen4-35b-a3b-ud-q4_k_xl"
+CBL_SCIENTIFIC_MODEL_PATH_BASENAME = "Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf"
+CBL_SCIENTIFIC_MODEL_PATH_SHA256 = (
+    "d1e1fcee8e4ed5e52f4cd8958e5440c95cf1a9079d8090736156b61e63ad08c5"
+)
+CBL_SCIENTIFIC_BUILD_INFO = "PolyStrata 0.1.66"
+CBL_SCIENTIFIC_CHAT_TEMPLATE_SHA256 = (
+    "50383841da44f207c2963a785171af043576cd160e905140878537cf72dd4e78"
+)
+CBL_SCIENTIFIC_CONTEXT_TOKENS = 65536
+CBL_SCIENTIFIC_OUTPUT_TOKENS = 4096
+CBL_SCIENTIFIC_TEMPERATURE = 0.0
+CBL_SCIENTIFIC_TIMEOUT_SECONDS = EXPECTED_TIMEOUT_SECONDS
+CBL_SCIENTIFIC_PROJECT_CONFIG_SHA256 = (
+    "14357a627f060572e73a822ab9efe9ed3a6cca6727b7247361a2a5adfa5bd498"
+)
+CBL_SCIENTIFIC_RUNTIME_DEFAULTS_SHA256 = (
+    "2e086e33a95c7d0b2077a1ffc7185fc47e261cec3ec4b23e637722892bc68b4e"
+)
+CBL_SCIENTIFIC_LOGICAL_CALL_CEILING = 16
+CBL_SCIENTIFIC_PHYSICAL_ATTEMPT_CEILING = 16
+CBL_SCIENTIFIC_ROLE_CALL_LIMITS = {
+    "planner": 4,
+    "report_worker": 4,
+    "section_worker": 8,
+    "response_agent": 0,
+}
+CBL_SCIENTIFIC_ENDPOINT_IDENTITY = {
+    "model_catalog": [CBL_SCIENTIFIC_MODEL],
+    "model_path_basename": CBL_SCIENTIFIC_MODEL_PATH_BASENAME,
+    "model_path_fingerprint_sha256": CBL_SCIENTIFIC_MODEL_PATH_SHA256,
+    "context_size": CBL_SCIENTIFIC_CONTEXT_TOKENS,
+    "build_info": CBL_SCIENTIFIC_BUILD_INFO,
+    "total_slots": 1,
+    "chat_template_sha256": CBL_SCIENTIFIC_CHAT_TEMPLATE_SHA256,
+    "runtime_defaults_sha256": CBL_SCIENTIFIC_RUNTIME_DEFAULTS_SHA256,
+    "structured_output_contract": EXPECTED_STRUCTURED_OUTPUT,
+    "gguf_byte_identity": "NOT_AVAILABLE",
+}
 SMOKE_SYSTEM_PROMPT = "Return the smoke readiness object using the supplied JSON Schema."
 SMOKE_USER_PROMPT = "Return exactly one JSON object with status READY and no other fields."
 SMOKE_MAX_LOGICAL_CALLS = 1
@@ -964,6 +1010,18 @@ class D5Authorization:
     notebook_smoke_logical_call_ceiling: int | None = None
     notebook_smoke_physical_attempt_ceiling: int | None = None
     notebook_smoke_role_call_limits: Mapping[str, int] = field(default_factory=dict)
+    cbl_scientific_mode: str = ""
+    cbl_scientific_turn_id: str = ""
+    cbl_scientific_request_sha256: str = ""
+    cbl_scientific_scaffold_sha256: str = ""
+    cbl_scientific_clarification_answer: str = ""
+    cbl_scientific_base_url: str = ""
+    cbl_scientific_timeout_seconds: float | None = None
+    cbl_scientific_temperature: float | None = None
+    cbl_scientific_max_output_tokens: int | None = None
+    cbl_scientific_logical_call_ceiling: int | None = None
+    cbl_scientific_physical_attempt_ceiling: int | None = None
+    cbl_scientific_role_call_limits: Mapping[str, int] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         """Require pinned controls when first-pass development is selected."""
@@ -1015,6 +1073,86 @@ class D5Authorization:
             or self.notebook_smoke_role_call_limits
         ):
             raise D5StaticPreflightError("notebook-smoke pins require notebook-smoke mode")
+        cbl_fields_present = any(
+            (
+                self.cbl_scientific_turn_id,
+                self.cbl_scientific_request_sha256,
+                self.cbl_scientific_scaffold_sha256,
+                self.cbl_scientific_clarification_answer,
+                self.cbl_scientific_base_url,
+                self.cbl_scientific_timeout_seconds is not None,
+                self.cbl_scientific_temperature is not None,
+                self.cbl_scientific_max_output_tokens is not None,
+                self.cbl_scientific_logical_call_ceiling is not None,
+                self.cbl_scientific_physical_attempt_ceiling is not None,
+                bool(self.cbl_scientific_role_call_limits),
+            )
+        )
+        if self.cbl_scientific_mode:
+            if self.cbl_scientific_mode != CBL_SCIENTIFIC_MODE:
+                raise D5StaticPreflightError("unknown CBL scientific authorization mode")
+            if self.notebook_smoke_mode:
+                raise D5StaticPreflightError("CBL scientific mode cannot use smoke authority")
+            if (
+                self.authorization_id == ""
+                or not re.fullmatch(
+                    r"wellplot-cbl-construct-qwen4-scientific-[a-z0-9-]+",
+                    self.campaign_id,
+                )
+                or self.artifact_root != f"workspace/evaluations/{self.campaign_id}"
+                or self.cbl_scientific_turn_id != CBL_SCIENTIFIC_TURN_ID
+                or self.cbl_scientific_request_sha256 != CBL_SCIENTIFIC_REQUEST_SHA256
+                or self.cbl_scientific_scaffold_sha256 != CBL_SCIENTIFIC_SCAFFOLD_SHA256
+                or self.cbl_scientific_clarification_answer != CBL_SCIENTIFIC_CLARIFICATION_ANSWER
+                or self.cbl_scientific_base_url != CBL_SCIENTIFIC_BASE_URL
+                or type(self.cbl_scientific_timeout_seconds) is not float
+                or self.cbl_scientific_timeout_seconds != CBL_SCIENTIFIC_TIMEOUT_SECONDS
+                or type(self.cbl_scientific_temperature) is not float
+                or self.cbl_scientific_temperature != CBL_SCIENTIFIC_TEMPERATURE
+                or type(self.cbl_scientific_max_output_tokens) is not int
+                or self.cbl_scientific_max_output_tokens != CBL_SCIENTIFIC_OUTPUT_TOKENS
+                or type(self.cbl_scientific_logical_call_ceiling) is not int
+                or self.cbl_scientific_logical_call_ceiling != CBL_SCIENTIFIC_LOGICAL_CALL_CEILING
+                or type(self.cbl_scientific_physical_attempt_ceiling) is not int
+                or self.cbl_scientific_physical_attempt_ceiling
+                != CBL_SCIENTIFIC_PHYSICAL_ATTEMPT_CEILING
+                or set(self.cbl_scientific_role_call_limits) != set(CBL_SCIENTIFIC_ROLE_CALL_LIMITS)
+                or any(
+                    type(value) is not int
+                    for value in self.cbl_scientific_role_call_limits.values()
+                )
+                or dict(self.cbl_scientific_role_call_limits) != CBL_SCIENTIFIC_ROLE_CALL_LIMITS
+                or self.provider != EXPECTED_PROVIDER
+                or self.model != CBL_SCIENTIFIC_MODEL
+                or self.project_config_fingerprint_sha256 != CBL_SCIENTIFIC_PROJECT_CONFIG_SHA256
+                or self.minimum_context_size != CBL_SCIENTIFIC_CONTEXT_TOKENS
+                or self.runtime_defaults_sha256 != CBL_SCIENTIFIC_RUNTIME_DEFAULTS_SHA256
+                or self.sdk_max_retries != 0
+                or self.structured_output_contract != EXPECTED_STRUCTURED_OUTPUT
+                or self.cases_sha256 != d4.FROZEN_CASES_SHA256
+                or self.gold_sha256 != d4.FROZEN_GOLD_SHA256
+                or dict(self.source_sha256) != FROZEN_SOURCE_SHA256
+                or dict(self.thinking_control_options) != CBL_NOTEBOOK_SMOKE_THINKING_CONTROLS
+                or self.thinking_control_options_sha256
+                != _sha256_json(CBL_NOTEBOOK_SMOKE_THINKING_CONTROLS)
+                or not self.endpoint_identity
+                or self.endpoint_identity.get("context_size") != CBL_SCIENTIFIC_CONTEXT_TOKENS
+                or self.endpoint_identity.get("runtime_defaults_sha256")
+                != CBL_SCIENTIFIC_RUNTIME_DEFAULTS_SHA256
+                or self.endpoint_identity.get("structured_output_contract")
+                != EXPECTED_STRUCTURED_OUTPUT
+                or dict(self.endpoint_identity) != CBL_SCIENTIFIC_ENDPOINT_IDENTITY
+                or self.planner_first_pass_max_output_tokens is not None
+                or self.planner_first_pass_turn_ids is not None
+            ):
+                raise D5StaticPreflightError("incomplete CBL scientific authority binding")
+            _validate_runtime_defaults_pins(
+                self.runtime_defaults_sha256,
+                self.endpoint_identity,
+                required=True,
+            )
+        elif cbl_fields_present:
+            raise D5StaticPreflightError("CBL scientific pins require CBL scientific mode")
         cap = self.planner_first_pass_max_output_tokens
         if cap is not None and (
             type(cap) is not int
@@ -1086,14 +1224,19 @@ class D5Authorization:
         if value["thinking_off"] is not True:
             raise D5StaticPreflightError("thinking_off must be the literal boolean true")
         notebook_smoke_mode = str(value.get("notebook_smoke_mode", ""))
+        cbl_scientific_mode = str(value.get("cbl_scientific_mode", ""))
+        uses_cbl_thinking_controls = (
+            notebook_smoke_mode == CBL_NOTEBOOK_SMOKE_MODE
+            or cbl_scientific_mode == CBL_SCIENTIFIC_MODE
+        )
         expected_thinking_options = (
             CBL_NOTEBOOK_SMOKE_THINKING_CONTROLS
-            if notebook_smoke_mode == CBL_NOTEBOOK_SMOKE_MODE
+            if uses_cbl_thinking_controls
             else _thinking_control_options()
         )
         expected_thinking_digest = (
             _sha256_json(expected_thinking_options)
-            if notebook_smoke_mode == CBL_NOTEBOOK_SMOKE_MODE
+            if uses_cbl_thinking_controls
             else THINKING_CONTROL_OPTIONS_SHA256
         )
         options = value["thinking_control_options"]
@@ -1118,6 +1261,9 @@ class D5Authorization:
         notebook_role_limits = value.get("notebook_smoke_role_call_limits", {})
         if not isinstance(notebook_role_limits, Mapping):
             raise D5StaticPreflightError("notebook-smoke role limits must be an object")
+        cbl_scientific_role_limits = value.get("cbl_scientific_role_call_limits", {})
+        if not isinstance(cbl_scientific_role_limits, Mapping):
+            raise D5StaticPreflightError("CBL scientific role limits must be an object")
         endpoint_identity = value.get("endpoint_identity", {})
         if not isinstance(endpoint_identity, Mapping):
             raise D5StaticPreflightError("authorized endpoint identity must be an object")
@@ -1200,6 +1346,22 @@ class D5Authorization:
                 "notebook_smoke_physical_attempt_ceiling"
             ),
             notebook_smoke_role_call_limits=dict(notebook_role_limits),
+            cbl_scientific_mode=str(value.get("cbl_scientific_mode", "")),
+            cbl_scientific_turn_id=str(value.get("cbl_scientific_turn_id", "")),
+            cbl_scientific_request_sha256=str(value.get("cbl_scientific_request_sha256", "")),
+            cbl_scientific_scaffold_sha256=str(value.get("cbl_scientific_scaffold_sha256", "")),
+            cbl_scientific_clarification_answer=str(
+                value.get("cbl_scientific_clarification_answer", "")
+            ),
+            cbl_scientific_base_url=str(value.get("cbl_scientific_base_url", "")),
+            cbl_scientific_timeout_seconds=value.get("cbl_scientific_timeout_seconds"),
+            cbl_scientific_temperature=value.get("cbl_scientific_temperature"),
+            cbl_scientific_max_output_tokens=value.get("cbl_scientific_max_output_tokens"),
+            cbl_scientific_logical_call_ceiling=value.get("cbl_scientific_logical_call_ceiling"),
+            cbl_scientific_physical_attempt_ceiling=value.get(
+                "cbl_scientific_physical_attempt_ceiling"
+            ),
+            cbl_scientific_role_call_limits=dict(cbl_scientific_role_limits),
         )
 
 
@@ -1210,6 +1372,15 @@ def _select_first_pass_turns(
     turn_ids: Sequence[str] | None,
 ) -> Sequence[str] | None:
     """Constrain the opt-in first-pass authority to the exposed development panel."""
+    if authorization.cbl_scientific_mode:
+        if population != "d4" or mode != "scientific":
+            raise D5StaticPreflightError(
+                "CBL scientific authority requires the D4 scientific campaign path"
+            )
+        selected = (authorization.cbl_scientific_turn_id,)
+        if turn_ids is not None and tuple(turn_ids) != selected:
+            raise D5StaticPreflightError("selected D4 turn differs from CBL authority")
+        return selected
     if population in OBSERVATION_POPULATIONS or authorization.planner_population in (
         OBSERVATION_POPULATIONS
     ):
@@ -1315,7 +1486,10 @@ def _validated_thinking_control_options(
 
 def _authorized_thinking_controls(authorization: D5Authorization) -> dict[str, object]:
     """Validate and return the bounded control profile selected by authority."""
-    if authorization.notebook_smoke_mode == CBL_NOTEBOOK_SMOKE_MODE:
+    if (
+        authorization.notebook_smoke_mode == CBL_NOTEBOOK_SMOKE_MODE
+        or authorization.cbl_scientific_mode == CBL_SCIENTIFIC_MODE
+    ):
         expected = CBL_NOTEBOOK_SMOKE_THINKING_CONTROLS
         expected_digest = _sha256_json(expected)
     else:
@@ -1433,7 +1607,13 @@ def _default_static_checks(
     current = _git(repo_root, "rev-parse", "HEAD")
     if current != authorization.implementation_checkpoint:
         raise D5StaticPreflightError("implementation checkpoint mismatch")
-    if _git(repo_root, "status", "--porcelain"):
+    if authorization.cbl_scientific_mode:
+        if (
+            not authorization.expected_worktree_porcelain
+            or _git_porcelain_raw(repo_root) != authorization.expected_worktree_porcelain
+        ):
+            raise D5StaticPreflightError("CBL scientific worktree differs from its authority")
+    elif _git(repo_root, "status", "--porcelain"):
         raise D5StaticPreflightError("working tree is not clean")
     project_config = load_project_config(repo_root)
     _validate_project_config(project_config)
@@ -1466,11 +1646,17 @@ def _default_static_checks(
         != 0
     ):
         raise D5StaticPreflightError("accepted H implementation is not an ancestor")
-    if authorization.provider != EXPECTED_PROVIDER or authorization.model != EXPECTED_MODEL:
+    expected_model = CBL_SCIENTIFIC_MODEL if authorization.cbl_scientific_mode else EXPECTED_MODEL
+    if authorization.provider != EXPECTED_PROVIDER or authorization.model != expected_model:
         raise D5StaticPreflightError("provider/model contract drifted")
     if authorization.sdk_version != EXPECTED_OPENAI_VERSION:
         raise D5StaticPreflightError("OpenAI package contract drifted")
-    if authorization.sdk_max_retries != EXPECTED_SDK_MAX_RETRIES:
+    expected_authorized_retries = (
+        0
+        if authorization.notebook_smoke_mode or authorization.cbl_scientific_mode
+        else EXPECTED_SDK_MAX_RETRIES
+    )
+    if authorization.sdk_max_retries != expected_authorized_retries:
         raise D5StaticPreflightError("SDK retry contract drifted")
     if authorization.structured_output_contract != "json_schema":
         raise D5StaticPreflightError("structured-output contract drifted")
@@ -4250,6 +4436,15 @@ class D5LogicalCallLedger:
     reasoning_mode_first_pass: bool = False
     role_call_limits: Mapping[str, int] = field(default_factory=dict)
 
+    @property
+    def calls_by_role(self) -> dict[str, int]:
+        """Return aggregate role counts, including configured zero-call roles."""
+        counts = dict.fromkeys(self.role_call_limits, 0)
+        for call in self.calls:
+            role = str(call["role"])
+            counts[role] = counts.get(role, 0) + 1
+        return counts
+
     def begin_turn(self, turn_id: str) -> None:
         """Reset per-turn role accounting at the frozen turn boundary."""
         self.active_turn_id = str(turn_id)
@@ -4951,6 +5146,8 @@ class D5CampaignCustody:
                 "campaign_consumed": self.started,
             }
         )
+        if self.ledger.role_call_limits:
+            self.state["logical_calls_by_role"] = dict(self.ledger.calls_by_role)
         _atomic_json(self.paths.state, self.state)
         planner_observability_digests: dict[str, str] = {}
         if self.mode == "planner_only":
@@ -4993,6 +5190,10 @@ class D5CampaignCustody:
             "journal_sha256": journal_digest,
             "evidence_sha256": evidence_digest,
         }
+        if self.ledger.role_call_limits:
+            terminal["logical_calls_by_role"] = dict(self.ledger.calls_by_role)
+        if isinstance(self.state.get("client_cleanup"), Mapping):
+            terminal["client_cleanup"] = dict(self.state["client_cleanup"])
         if model_io_digest is not None:
             terminal["model_io_sha256"] = model_io_digest
         terminal.update(planner_observability_digests)
@@ -6038,11 +6239,9 @@ def create_live_adapter(
     if require_thinking_control:
         if notebook_smoke_mode not in {"", CBL_NOTEBOOK_SMOKE_MODE}:
             raise D5StaticPreflightError("unsupported adapter thinking-control profile")
-        expected_options = (
-            CBL_NOTEBOOK_SMOKE_THINKING_CONTROLS
-            if notebook_smoke_mode == CBL_NOTEBOOK_SMOKE_MODE
-            else _thinking_control_options()
-        )
+        expected_options = CBL_NOTEBOOK_SMOKE_THINKING_CONTROLS
+        if notebook_smoke_mode != CBL_NOTEBOOK_SMOKE_MODE and request_options != expected_options:
+            expected_options = _thinking_control_options()
         request_options = _validated_thinking_control_options(
             request_options,
             expected_options=expected_options,
@@ -6219,10 +6418,13 @@ def execute_live_campaign(
     population: str = "d4",
 ) -> dict[str, Any]:
     """Run selected frozen turns after static/readiness interlocks."""
+    if authorization.cbl_scientific_mode and (population != "d4" or mode != "scientific"):
+        raise D5StaticPreflightError("CBL scientific authority is limited to the D4 case path")
     if authorization.planner_smoke_mode in BOUNDED_SMOKE_MODES:
         raise D5StaticPreflightError("H1 smoke authority cannot execute a campaign")
     if population in PLANNER_POPULATIONS and mode != "planner_only":
         raise D5StaticPreflightError("Planner population requires planner-only campaign mode")
+    cbl_scientific = authorization.cbl_scientific_mode == CBL_SCIENTIFIC_MODE
     turn_ids = _select_first_pass_turns(authorization, population, mode, turn_ids)
     first_pass_cap = authorization.planner_first_pass_max_output_tokens
     if artifact_root.resolve() != _authorized_artifact_root(repo_root, authorization):
@@ -6232,7 +6434,9 @@ def execute_live_campaign(
     if authorization.project_config_fingerprint_sha256 != project_config.fingerprint_sha256:
         raise D5StaticPreflightError("project configuration fingerprint mismatch")
     campaign_logical_call_ceiling: int | None = None
-    if population in PLANNER_POPULATIONS and mode == "planner_only":
+    if cbl_scientific:
+        campaign_logical_call_ceiling = authorization.cbl_scientific_logical_call_ceiling
+    elif population in PLANNER_POPULATIONS and mode == "planner_only":
         planner_cases = _load_planner_population(repo_root, population)
         selected_turns = (
             tuple(turn_ids)
@@ -6252,21 +6456,67 @@ def execute_live_campaign(
         turn_ids=turn_ids,
     )
     load_key = api_key_loader or (lambda: d4.load_d4_api_key(repo_root))
-    build_provider = provider_factory or (
-        lambda key_root, key_artifact_root, token: create_live_adapter(
-            repo_root=key_root,
-            artifact_root=key_artifact_root,
-            api_key=token,
-            project_config=project_config,
-            request_options=authorization.thinking_control_options,
-            require_thinking_control=True,
-            max_retries_override=authorization.sdk_max_retries,
-            logical_call_ceiling=campaign_logical_call_ceiling,
-            planner_first_pass_max_output_tokens=first_pass_cap,
-            specialist_observation=population == SPECIALIST_POPULATION,
-            response_observation=population == RESPONSE_AGENT_POPULATION,
-        )
-    )
+    if provider_factory is not None:
+        build_provider = provider_factory
+    elif cbl_scientific:
+        from wellplot.agent.session import AgentSessionConfig
+
+        def build_provider(key_root: Path, key_artifact_root: Path, token: str) -> object:
+            return create_live_adapter(
+                repo_root=key_root,
+                artifact_root=key_artifact_root,
+                api_key=token,
+                project_config=project_config,
+                base_url=authorization.cbl_scientific_base_url,
+                model=authorization.model,
+                provider_name=authorization.provider,
+                request_options=authorization.thinking_control_options,
+                require_thinking_control=True,
+                max_retries_override=authorization.sdk_max_retries,
+                logical_call_ceiling=authorization.cbl_scientific_logical_call_ceiling,
+                mixed_role_observation=True,
+                session_config=AgentSessionConfig(
+                    timeout_seconds=authorization.cbl_scientific_timeout_seconds,
+                    planner_temperature=authorization.cbl_scientific_temperature,
+                    temperature=authorization.cbl_scientific_temperature,
+                    max_output_tokens=authorization.cbl_scientific_max_output_tokens,
+                ),
+            )
+    else:
+
+        def build_provider(key_root: Path, key_artifact_root: Path, token: str) -> object:
+            return create_live_adapter(
+                repo_root=key_root,
+                artifact_root=key_artifact_root,
+                api_key=token,
+                project_config=project_config,
+                request_options=authorization.thinking_control_options,
+                require_thinking_control=True,
+                max_retries_override=authorization.sdk_max_retries,
+                logical_call_ceiling=campaign_logical_call_ceiling,
+                planner_first_pass_max_output_tokens=first_pass_cap,
+                specialist_observation=population == SPECIALIST_POPULATION,
+                response_observation=population == RESPONSE_AGENT_POPULATION,
+            )
+
+    readiness_urls: dict[str, str] = {}
+    if cbl_scientific:
+        base_parts = urlsplit(authorization.cbl_scientific_base_url)
+        if (
+            base_parts.scheme != "http"
+            or not base_parts.netloc
+            or base_parts.username is not None
+            or base_parts.password is not None
+            or base_parts.path != "/v1"
+            or base_parts.query
+            or base_parts.fragment
+        ):
+            raise D5StaticPreflightError("CBL scientific provider endpoint is malformed")
+        origin = urlunsplit((base_parts.scheme, base_parts.netloc, "", "", ""))
+        readiness_urls = {
+            "model_catalog_url": f"{authorization.cbl_scientific_base_url}/models",
+            "props_url": f"{origin}/props",
+        }
     readiness = prepare_readiness(
         authorization=authorization,
         project_config=project_config,
@@ -6274,9 +6524,52 @@ def execute_live_campaign(
         endpoint_get=endpoint_get,
         static_preflight=static,
         provider_factory=lambda token: build_provider(repo_root, artifact_root, token),
+        **readiness_urls,
     )
     if readiness.adapter is None:
         raise D5ReadinessError("provider_construction_failed", 2)
+    if cbl_scientific:
+        if not isinstance(readiness.adapter, _ObservedLiveAdapter) or not (
+            readiness.adapter.observes_physical_attempts
+        ):
+            raise D5ReadinessError("provider_construction_failed", 2)
+        inner = readiness.adapter.inner
+        session_config = inner.session.session.config
+        (counted_backend,) = inner.call_source.backends
+        backend = counted_backend.delegate
+        client = backend.client
+        if (
+            inner.session.provider != authorization.provider
+            or inner.session.model != authorization.model
+            or not counted_backend.mixed_role_observation
+            or counted_backend.response_observation
+            or backend.model != authorization.model
+            or backend.max_tokens_parameter != "max_completion_tokens"
+            or dict(backend.request_options or {}) != dict(authorization.thinking_control_options)
+            or getattr(client, "max_retries", None) != 0
+            or session_config.timeout_seconds != authorization.cbl_scientific_timeout_seconds
+            or session_config.planner_temperature != authorization.cbl_scientific_temperature
+            or session_config.temperature != authorization.cbl_scientific_temperature
+            or session_config.max_output_tokens != authorization.cbl_scientific_max_output_tokens
+        ):
+            close = getattr(client, "close", None)
+            if callable(close):
+                asyncio.run(close())
+            raise D5ReadinessError("provider_construction_failed", 2)
+        source_paths = {
+            Path(relative).name: repo_root / relative
+            for relative in authorization.source_sha256
+            if Path(relative).name in {"CBL_Main.dlis", "CBL_Repeat.dlis"}
+        }
+        if set(source_paths) != {"CBL_Main.dlis", "CBL_Repeat.dlis"}:
+            close = getattr(client, "close", None)
+            if callable(close):
+                asyncio.run(close())
+            raise D5StaticPreflightError("CBL scientific source mapping is incomplete")
+        inner.cbl_clarification_answer = authorization.cbl_scientific_clarification_answer
+        inner.cbl_scaffold_source_path = repo_root / CBL_NOTEBOOK_SMOKE_SEED_PATH
+        inner.cbl_scaffold_source_sha256 = authorization.cbl_scientific_scaffold_sha256
+        inner.cbl_source_paths = source_paths
     runner = D5CampaignRunner(
         repo_root=repo_root,
         authorization=authorization,
@@ -8479,6 +8772,13 @@ def _bounded_turn_row(
         "host_stage_evidence": projected_actual.get("host_stage_evidence", {}),
         "logical_generation_calls": call_count,
         "physical_attempts": physical_attempt_count,
+        "logical_calls_by_role": dict(projected_actual.get("logical_calls_by_role", {})),
+        "publication_count": projected_actual.get("publication_count"),
+        "notebook_run_invocations": projected_actual.get("notebook_run_invocations"),
+        "notebook_continuation_invocations": projected_actual.get(
+            "notebook_continuation_invocations"
+        ),
+        "cbl_clarification_evidence": projected_actual.get("cbl_clarification_evidence"),
         "provider": provider,
         "model": model,
         "first_divergence": first_divergence,
@@ -9070,7 +9370,14 @@ class D5CampaignRunner:
         if mode not in {"smoke", "scientific", "planner_only"}:
             raise D5HarnessError("unknown campaign mode")
         turn_ids = _select_first_pass_turns(self.authorization, population, mode, turn_ids)
+        cbl_scientific = self.authorization.cbl_scientific_mode == CBL_SCIENTIFIC_MODE
+        if cbl_scientific and (population != "d4" or mode != "scientific"):
+            raise D5StaticPreflightError("CBL scientific mode requires the D4 campaign runner")
         first_pass_cap = self.authorization.planner_first_pass_max_output_tokens
+        if cbl_scientific and (
+            not isinstance(adapter, _ObservedLiveAdapter) or not adapter.observes_physical_attempts
+        ):
+            raise D5StaticPreflightError("CBL scientific execution requires physical HTTP custody")
         if population == SPECIALIST_POPULATION and (
             not isinstance(adapter, _ObservedLiveAdapter) or not adapter.observes_physical_attempts
         ):
@@ -9121,9 +9428,17 @@ class D5CampaignRunner:
         if tuple(case["turn_id"] for case in selected_cases) != selected_ids:
             raise D5StaticPreflightError("selected turn population drifted")
         calls_per_case = 1 if first_pass_cap is not None else MAX_PLANNER_LOGICAL_CALLS
-        logical_ceiling = len(selected_ids) * calls_per_case if mode == "planner_only" else None
+        logical_ceiling = (
+            self.authorization.cbl_scientific_logical_call_ceiling
+            if cbl_scientific
+            else len(selected_ids) * calls_per_case
+            if mode == "planner_only"
+            else None
+        )
         physical_ceiling = (
-            logical_ceiling * (1 + self.authorization.sdk_max_retries)
+            self.authorization.cbl_scientific_physical_attempt_ceiling
+            if cbl_scientific
+            else logical_ceiling * (1 + self.authorization.sdk_max_retries)
             if logical_ceiling is not None
             else None
         )
@@ -9138,10 +9453,13 @@ class D5CampaignRunner:
             mode=mode,
             logical_call_ceiling=logical_ceiling,
             physical_attempt_ceiling=physical_ceiling,
+            role_call_limits=(
+                self.authorization.cbl_scientific_role_call_limits if cbl_scientific else None
+            ),
         )
         if mode == "planner_only":
             custody.begin_planner_observation()
-        custody.require_physical_observer = bool(
+        custody.require_physical_observer = cbl_scientific or bool(
             getattr(adapter, "observes_physical_attempts", False)
         )
         rows: list[dict[str, Any]] = []
@@ -9186,7 +9504,12 @@ class D5CampaignRunner:
                         for event in adapter.consume_planner_trace_events():
                             custody.record_planner_observability(event)
                 else:
-                    actual = await execute_turn(case, expected)
+                    actual = dict(await execute_turn(case, expected))
+                    if cbl_scientific:
+                        actual["logical_calls_by_role"] = {
+                            role: custody.ledger.turn_role_counts.get(role, 0)
+                            for role in self.authorization.cbl_scientific_role_call_limits
+                        }
                 observed_failure = _classify_logical_call_failure(custody.ledger.calls[cursor:])
                 if mode == "planner_only":
                     calls = int(getattr(adapter, "logical_call_count", 0)) - cursor
@@ -9229,6 +9552,11 @@ class D5CampaignRunner:
                     model=self.authorization.model,
                     observed_failure=observed_failure,
                 )
+                if cbl_scientific:
+                    row["logical_calls_by_role"] = {
+                        role: custody.ledger.turn_role_counts.get(role, 0)
+                        for role in self.authorization.cbl_scientific_role_call_limits
+                    }
                 row["duration_seconds"] = round(time.perf_counter() - started, 6)
                 row["authorization_id"] = self.authorization.authorization_id
                 row["failure_category"] = (
@@ -9299,6 +9627,39 @@ class D5CampaignRunner:
                     decision, attribution = _classify_exception(error)
             if campaign_first_divergence == "NONE":
                 campaign_first_divergence = _first_divergence_for_exception(error)
+        if cbl_scientific:
+            try:
+                (counted_backend,) = adapter.inner.call_source.backends
+                client = counted_backend.delegate.client
+                close = getattr(client, "close", None)
+                if not callable(close):
+                    raise D5HarnessError("CBL scientific provider client cannot be closed")
+                closed = close()
+                if inspect.isawaitable(closed):
+                    await closed
+                cleanup_record: dict[str, Any] = {"status": "CLOSED"}
+                custody.state["client_closed"] = True
+            except Exception as error:
+                cleanup_record = {
+                    "status": "FAILED",
+                    "exception_type": type(error).__name__,
+                    "exception_module": type(error).__module__,
+                }
+                custody.state["client_closed"] = False
+                _append_jsonl(
+                    self.paths.journal,
+                    {
+                        "event": "client_cleanup_failure",
+                        "experiment_version": D5_EXPERIMENT_VERSION,
+                        "campaign_id": custody.campaign_id,
+                        "authorization_id": custody.authorization_id,
+                        **cleanup_record,
+                        "primary_transaction_decision": decision,
+                    },
+                )
+            custody.state["client_cleanup"] = cleanup_record
+            if custody.started:
+                _atomic_json(self.paths.state, custody.state)
         scientific_terminal = (
             _campaign_scientific_terminal(
                 decision=decision,
@@ -9411,6 +9772,74 @@ def _default_a10_static_checks(
     )
 
 
+def _default_cbl_scientific_static_checks(
+    repo_root: Path,
+    authorization: D5Authorization,
+    paths: EvidencePaths,
+) -> dict[str, Any]:
+    """Bind the single frozen CBL turn and its assets before credentials or endpoint access."""
+    if authorization.cbl_scientific_mode != CBL_SCIENTIFIC_MODE:
+        raise D5StaticPreflightError("CBL scientific static checks require scoped authority")
+    if paths.campaign_id != authorization.campaign_id or paths.root.exists():
+        raise D5StaticPreflightError("CBL scientific namespace is mismatched or not fresh")
+    current = _git(repo_root, "rev-parse", "HEAD")
+    if current != authorization.implementation_checkpoint:
+        raise D5StaticPreflightError("implementation checkpoint mismatch")
+    base = _default_static_checks(repo_root, authorization, paths)
+    cases = [
+        item for item in d4.load_cases(repo_root) if item.get("turn_id") == CBL_SCIENTIFIC_TURN_ID
+    ]
+    gold = [
+        item
+        for item in d4.load_gold(repo_root)["cases"]
+        if item.get("turn_id") == CBL_SCIENTIFIC_TURN_ID
+    ]
+    if (
+        len(cases) != 1
+        or cases[0].get("request_sha256") != authorization.cbl_scientific_request_sha256
+        or cases[0].get("workflow") != "CBL-CONSTRUCT"
+        or len(gold) != 1
+        or gold[0].get("grader") != "cbl"
+        or gold[0].get("contract", {}).get("required_verifier_requirements")
+        != [f"CBL-0{index}" for index in range(1, 10)]
+    ):
+        raise D5StaticPreflightError("frozen single-case CBL request or verifier drifted")
+    scaffold_path = repo_root / CBL_NOTEBOOK_SMOKE_SEED_PATH
+    _assert_hash(
+        scaffold_path,
+        authorization.cbl_scientific_scaffold_sha256,
+        "frozen CBL scientific scaffold",
+    )
+    cbl_sources = {
+        Path(relative).name: digest
+        for relative, digest in authorization.source_sha256.items()
+        if Path(relative).name in {"CBL_Main.dlis", "CBL_Repeat.dlis"}
+    }
+    expected_cbl_sources = {
+        Path(relative).name: digest
+        for relative, digest in FROZEN_SOURCE_SHA256.items()
+        if Path(relative).name in {"CBL_Main.dlis", "CBL_Repeat.dlis"}
+    }
+    if cbl_sources != expected_cbl_sources or len(cbl_sources) != 2:
+        raise D5StaticPreflightError("CBL scientific source identities are incomplete")
+    base["cbl_scientific_binding"] = {
+        "turn_id": CBL_SCIENTIFIC_TURN_ID,
+        "request_sha256": authorization.cbl_scientific_request_sha256,
+        "scaffold_sha256": authorization.cbl_scientific_scaffold_sha256,
+        "clarification_answer_sha256": hashlib.sha256(
+            authorization.cbl_scientific_clarification_answer.encode("utf-8")
+        ).hexdigest(),
+        "source_sha256": cbl_sources,
+        "logical_call_ceiling": CBL_SCIENTIFIC_LOGICAL_CALL_CEILING,
+        "physical_attempt_ceiling": CBL_SCIENTIFIC_PHYSICAL_ATTEMPT_CEILING,
+        "role_call_limits": dict(CBL_SCIENTIFIC_ROLE_CALL_LIMITS),
+        "response_agent_generations": 0,
+    }
+    if not evidence_is_redacted(base):
+        raise D5StaticPreflightError("CBL scientific preflight evidence redaction failed")
+    return base
+
+
 def provider_free_preflight(
     repo_root: Path,
     authorization: D5Authorization,
@@ -9421,9 +9850,18 @@ def provider_free_preflight(
     turn_ids: Sequence[str] | None = None,
 ) -> dict[str, Any]:
     """Run static D5-4 checks without credentials, endpoints, or providers."""
-    first_pass_turns = _select_first_pass_turns(authorization, population, "planner_only", turn_ids)
-    calls_per_case = 1 if first_pass_turns is not None else MAX_PLANNER_LOGICAL_CALLS
-    role_limits = dict(ROLE_LOGICAL_CALL_LIMITS)
+    campaign_mode = "scientific" if authorization.cbl_scientific_mode else "planner_only"
+    first_pass_turns = _select_first_pass_turns(authorization, population, campaign_mode, turn_ids)
+    calls_per_case = (
+        1
+        if first_pass_turns is not None and not authorization.cbl_scientific_mode
+        else MAX_PLANNER_LOGICAL_CALLS
+    )
+    role_limits = (
+        dict(CBL_SCIENTIFIC_ROLE_CALL_LIMITS)
+        if authorization.cbl_scientific_mode
+        else dict(ROLE_LOGICAL_CALL_LIMITS)
+    )
     project_config = load_project_config(repo_root)
     _validate_project_config(project_config)
     if authorization.project_config_fingerprint_sha256 != project_config.fingerprint_sha256:
@@ -9490,6 +9928,8 @@ def provider_free_preflight(
     checker = static_checker or (
         _default_a10_static_checks
         if population == A10_SEM_53_POPULATION
+        else _default_cbl_scientific_static_checks
+        if authorization.cbl_scientific_mode
         else _default_static_checks
     )
     if population in OBSERVATION_POPULATIONS and static_checker is None:
@@ -9515,7 +9955,7 @@ def provider_free_preflight(
         raise D5StaticPreflightError("provider-free static preflight failed")
     static_facts = dict(facts)
     static_facts.setdefault("project_config_fingerprint_sha256", project_config.fingerprint_sha256)
-    if first_pass_turns is not None:
+    if first_pass_turns is not None and not authorization.cbl_scientific_mode:
         static_facts["planner_first_pass_max_output_tokens"] = (
             authorization.planner_first_pass_max_output_tokens
         )
@@ -9530,6 +9970,19 @@ def provider_free_preflight(
         static_facts["response_agent_manual_sha256"] = (
             authorization.planner_population_system_prompt_sha256
         )
+    selected_d4_turns = (
+        list(first_pass_turns)
+        if authorization.cbl_scientific_mode and first_pass_turns is not None
+        else list(FROZEN_TURN_IDS)
+        if population == "d4"
+        else None
+    )
+    cbl_logical_ceiling = (
+        CBL_SCIENTIFIC_LOGICAL_CALL_CEILING if authorization.cbl_scientific_mode else None
+    )
+    cbl_physical_ceiling = (
+        CBL_SCIENTIFIC_PHYSICAL_ATTEMPT_CEILING if authorization.cbl_scientific_mode else None
+    )
     return {
         "experiment_version": D5_EXPERIMENT_VERSION,
         "status": "PASS",
@@ -9538,14 +9991,14 @@ def provider_free_preflight(
         "accepted_h_implementation_checkpoint": D5I_ACCEPTED_H_IMPLEMENTATION_CHECKPOINT,
         "population": {
             "turns": (
-                len(FROZEN_TURN_IDS)
+                len(selected_d4_turns)
                 if population == "d4"
                 else len(final_population.FINAL_TURN_IDS)
                 if population == "final"
                 else len(cases)
             ),
             "turn_ids": (
-                list(FROZEN_TURN_IDS)
+                selected_d4_turns
                 if population == "d4"
                 else list(final_population.FINAL_TURN_IDS)
                 if population == "final"
@@ -9567,10 +10020,16 @@ def provider_free_preflight(
             ),
         },
         "logical_call_ceiling": (
-            len(cases) * calls_per_case if population in PLANNER_POPULATIONS else MAX_LOGICAL_CALLS
+            cbl_logical_ceiling
+            if cbl_logical_ceiling is not None
+            else len(cases) * calls_per_case
+            if population in PLANNER_POPULATIONS
+            else MAX_LOGICAL_CALLS
         ),
         "physical_attempt_upper_bound": (
-            len(cases) * calls_per_case * (1 + authorization.sdk_max_retries)
+            cbl_physical_ceiling
+            if cbl_physical_ceiling is not None
+            else len(cases) * calls_per_case * (1 + authorization.sdk_max_retries)
             if population in PLANNER_POPULATIONS
             else MAX_PHYSICAL_ATTEMPTS
         ),
@@ -9636,6 +10095,10 @@ def main() -> int:
         parser.error("--planner-case-id requires --execute-planner-smoke")
     repo_root = args.repo_root.resolve()
     authorization = _load_authorization(args.authorization_json.resolve())
+    if authorization.cbl_scientific_mode and not (
+        args.provider_free_preflight or args.execute_live and args.population == "d4"
+    ):
+        parser.error("CBL scientific authority is limited to D4 preflight or execution")
     if authorization.notebook_smoke_mode and not args.execute_notebook_smoke:
         parser.error("CBL notebook-smoke authority requires --execute-notebook-smoke")
     if args.execute_notebook_smoke and (

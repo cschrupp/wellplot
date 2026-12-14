@@ -1482,3 +1482,103 @@ serialization, source identity, rendering and compatibility evidence.
 Q-08/Q-09 remain open for grouped clarification and transaction resumption;
 Q-12 remains open for complete CBL qualification. No live inference or C2
 activation. DRIFT_CHECK: PASS.
+
+### CBL-CONSTRUCT Engineering Smoke 005 independent acceptance
+
+SOL independently accepted the single bounded notebook transaction as
+`SMOKE_PASS` (`EMPIRICALLY_SUPPORTED`) at executing checkpoint
+`ac2d62c3e1e8a4304669f428bf60dbb15b99c79b`. Authority
+`HA-CBL-CONSTRUCT-QWEN4-ENGINEERING-SMOKE-005` is consumed; preserve terminal
+namespace `wellplot-cbl-construct-qwen4-engineering-smoke-20261213-005`.
+Terminal SHA-256:
+`e5b8848cc8e647c32a5e3eb61ca2ba46c8a35d032e681ce7502c24d898c60702`.
+Saved document SHA-256:
+`241e9db4d77087ee81ebe5f3caa10ef49d615cb8a51b41bf4c6f1afa06023a0b`.
+
+The live planner, report worker, and section worker each succeeded first-pass.
+Accounting: three logical generations, three physical HTTP attempts, zero
+corrections, zero SDK retries, zero response-agent calls, one verified
+publication, and successful provider-client cleanup. Usage: 16,027 input
+tokens (5,539 cached), 356 output tokens, and 23.592 seconds cumulative
+call-ledger latency. The host-issued binding handle was preserved; the saved
+document contains the exact inspected Main Pass CBL physical binding on Combo
+with native `mV` units. Preservation, canonical readback/reload, rendering,
+and the accepted notebook postconditions passed.
+
+Archive custody: the 16-file sealed archive is at
+`.wellplot/governed-evidence/wellplot-cbl-construct-qwen4-engineering-smoke-20261213-005-review.tar.gz`,
+SHA-256 `76f7e022b63db80ae1931664a76cf6144b5a0fe9afddd875a6e350da352d42f2`.
+The restoration manifest is at
+`workspace/evaluations/.archive-staging/wellplot-cbl-construct-qwen4-engineering-smoke-20261213-005-review-manifest.json`,
+SHA-256 `42fe9e4715cc42d60ad1c296a0499aaf315692afa6bd02def13fc73f48d55350`,
+with `RESTORATION_CHECK_PASS`. The accepted live result validates the
+specialist identity correction in the general notebook composition. It does
+not establish general CBL competence or live clarification resumption.
+
+Preserve Smoke 001, 002, and 004 as terminal failures with consumed
+authorities. Smoke 003 remains terminal `SMOKE_NOT_READY`: its generation
+authority was unconsumed, but its namespace is terminal and not reusable. The
+parent-reproduced
+`test_source_changed_after_persistence_prevents_response_generation` remains
+inherited regression debt; it is not changed by this acceptance. No additional
+model inference is authorized by this record. Broader S06 remains open, C2
+inactive, and `well_log_os-bdn.7` remains in progress.
+
+SOL subsequently independently verified the complete 16-file Smoke 005
+archive, SHA-256
+`76f7e022b63db80ae1931664a76cf6144b5a0fe9afddd875a6e350da352d42f2`, and its
+restoration manifest, SHA-256
+`42fe9e4715cc42d60ad1c296a0499aaf315692afa6bd02def13fc73f48d55350`.
+The manifest records `RESTORATION_CHECK_PASS` with 16 entries; local hashes
+match and both artifacts remain unchanged. The earlier archive-level custody
+handoff gap is closed. Preserve the original STOP preflight and its evidence;
+the later Human Authority permission clarification changed only the
+capability-based method for establishing execution permission. The resumed
+live smoke used the existing canonical launcher once; no additional live
+operation is authorized by this record.
+
+### CBL-CONSTRUCT single-case D4/D5 provider-free continuation qualification
+
+The bounded candidate extends only the existing D4 campaign adapter and D5
+authorization/runner path for `D4-C01:C01`. Through actual D5 CLI dispatch,
+the canonical `DirectNotebookSession.run()` returns one grouped ambiguity with
+independently selectable TENS candidates for Main Pass and Repeat Pass. The
+candidate verifies that the initial output is the unchanged canonical seeded
+document and prevents publication before continuation. It then submits the
+frozen answer `Use 60B for both passes.` once through
+`continue_clarification()` on the same session and document. Existing host
+continuation resolves each issued candidate against its pinned source
+inventory; canonical compilation, specialists, reconciliation, publication,
+reload and rendering remain authoritative.
+
+The successful HTTP-mocked transaction completed with exactly eight logical
+generations and eight physical attempts: planner 2, report worker 2, section
+worker 4 and response agent 0. SDK retries were zero, with one notebook run,
+one continuation and one authoring publication. All CBL-01 through CBL-09
+verifier requirements passed; the saved packet retained both exact
+source-scoped 60B TENS physical references and native samples, and report and
+section renders were produced. D5 terminal custody and client cleanup
+verified. The focused continuation-negative selection passed three tests
+covering invalid/ambiguous, stale, cancelled, duplicate and concurrent
+submissions without extra publication. A first full rehearsal passed
+authoring, rendering and all nine verifier checks but exposed omission of the
+configured zero-count response-agent role in the per-turn row. The existing
+row projection was corrected to use the turn ledger, and the repeated full
+rehearsal passed. This is provider-free integration qualification only, not
+live model evidence.
+
+Candidate remains uncommitted on base HEAD
+`ac2d62c3e1e8a4304669f428bf60dbb15b99c79b` and is pending independent source
+review. Harness/test SHA-256 values: D4 adapter
+`302c18e2095774646e94f8b5299d13cf7c9c7e190cda015f3c8a50dec229c764`, D5
+runner `2e0a2d8447a63dc521b29372300e542b419a313947ba85e74b08cdebfa4682c6`,
+and regression `d382eea5e3b4dab072a10364a21bfd4c62d875156b2534b9bfb731b451d9c96e`.
+The production manifest remains
+`74078e39fe015ae41aef033a0003bae56d18f6620a5cb3f47e0e2f52f1c0eaee` and
+attests successfully; single-engine reachability passes with 98 canonical
+components and no violations. The candidate is not a commit, executable
+checkpoint, live authorization or launchable proposal. Smoke 005 and all
+historical negative outcomes remain unchanged. No live endpoint, credential
+or model generation was used; C2 remains inactive and `well_log_os-bdn.7`
+remains in progress. Updated proposal SHA-256:
+`2bf3e78cc7df5da0763639dd83399b177a1ba4a40739e84e72ecfb4e05cea236`.

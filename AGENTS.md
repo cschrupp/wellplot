@@ -106,21 +106,46 @@ failed or inconclusive smoke does not authorize or consume a scientific
 campaign. Scientific campaigns use fresh namespaces and must not be used for
 infrastructure discovery.
 
-Before contacting a configured LAN inference endpoint, request approval for
-LAN execution through the tool's sandbox escalation mechanism (for Codex,
-`sandbox_permissions: "require_escalated"`). Use approved LAN execution for
-both non-generative readiness requests and any separately authorized live
-smoke or campaign invocation. An approved readiness probe does not establish
-LAN access for a later runner launched in the default sandbox. If approval
-is unavailable or denied, stop before contacting the endpoint.
+### Execution Permission Qualification
+
+Before contacting a configured LAN inference endpoint, establish that the
+actual execution context explicitly permits the required network, credential,
+filesystem, and subprocess access.
+
+Use the permissions already granted by the active execution policy when they
+are sufficient. Do not request redundant sandbox escalation when the active
+environment already permits the required operation.
+
+When additional permissions are necessary, request them through the supported
+execution-environment approval mechanism. For Codex, this may include
+`sandbox_permissions: "require_escalated"` when supported and required by the
+active tool policy.
+
+The absence or prohibition of an escalation mechanism is not itself an
+execution blocker if the required access is already permitted.
+
+If required access is denied, unavailable, or cannot be established, stop
+before endpoint contact. Never bypass or circumvent an enforced execution
+policy.
+
+Non-generative readiness and the separately authorized live invocation must
+use an equivalently qualified execution context. Successful readiness in one
+context does not establish permission or reachability in another.
+
+Execution-environment permission does not replace project-level Human
+Authority. All frozen experimental limits, canonical launcher requirements,
+runtime identity checks, evidence custody, and authority-consumption rules
+remain mandatory.
 
 All D5 live campaign launches must use the version-controlled
 `scripts/run_d5_live_campaign.sh` launcher from the canonical checkout. Invoke
-it with `preflight` for the existing provider-free preflight or `execute` for
-the separately authorized live run, followed by the population and quoted
-authorization descriptor path. The `execute` invocation itself must run with
-approved LAN execution; do not run readiness under escalation and then launch
-the campaign in the default sandbox. The launcher owns only canonical cwd,
+it with `preflight` for the existing provider-free preflight, `execute` for a
+separately authorized scientific run followed by its population and quoted
+authorization descriptor, or `notebook-smoke cbl "$AUTH_JSON"` for a
+separately authorized bounded CBL notebook smoke. The `execute` or
+`notebook-smoke` invocation itself must run in an execution context that
+permits its required LAN access; do not assume that readiness in another
+context establishes that permission. The launcher owns only canonical cwd,
 Python/module invocation, quoting, the standard watchdog, and exit propagation.
 Credential loading, readiness, provider construction, validation, accounting,
 and custody remain in the canonical campaign runner. Do not invoke that runner

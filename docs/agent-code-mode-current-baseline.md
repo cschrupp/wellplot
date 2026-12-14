@@ -1564,23 +1564,129 @@ expectation, and a source-freshness assertion in the pre-existing scalar test
 file; none was changed in this corrective and they are not included in the
 accepted eight-failure classification.
 
-**Next proposed engineering smoke — CBL Smoke 005:**
-`docs/research/WELLPLOT_CBL_CONSTRUCT_ENGINEERING_SMOKE_005_PROPOSAL.json` is
-fresh and `PROPOSED_NOT_AUTHORIZED`, preserving the exact Smoke 004 stimulus,
-scaffold, source and physical identity, Qwen4 runtime controls, six-generation
-and six-attempt ceilings, one-invocation and publication limits, and acceptance
-criteria. It references Smoke 004 as a consumed terminal failure and does not
-reuse its namespace. No endpoint, credential, or generation request occurred
-during this corrective. Smoke 005 still requires independent review and fresh
-Human Authority before any execution.
+### CBL Smoke 005 independent acceptance and Knowledge Delta
 
-The production manifest SHA-256 is
-`74078e39fe015ae41aef033a0003bae56d18f6620a5cb3f47e0e2f52f1c0eaee`; only the
-authorized typed section worker identity instruction changed in that
-manifest. Corrective candidate `dd4185bbeab8d2c094fd10ca6cca8732567f9b27`
-binds Smoke 005's proposal-only executable. The Smoke 005 proposal SHA-256 is
-`6059a42ed137128d74cc2b0456d781ec7ed092ab4c8704939e18c9cfe7cf3dea`; its
-qualified notebook-smoke harness SHA-256 is
-`0a28f2bd39e5ed3a2e56d1bd8476f504817a58055483e14b94a931a3d32f1c2a`. The
-proposal remains `PROPOSED_NOT_AUTHORIZED`, and its namespace remains absent.
-`well_log_os-bdn.7` remains in progress.
+SOL independently accepted `HA-CBL-CONSTRUCT-QWEN4-ENGINEERING-SMOKE-005` as
+`SMOKE_PASS`, classified `EMPIRICALLY_SUPPORTED`, at executing checkpoint
+`ac2d62c3e1e8a4304669f428bf60dbb15b99c79b`. Preserve its consumed authority
+and terminal namespace
+`wellplot-cbl-construct-qwen4-engineering-smoke-20261213-005`. The terminal
+SHA-256 is
+`e5b8848cc8e647c32a5e3eb61ca2ba46c8a35d032e681ce7502c24d898c60702`; the
+saved document SHA-256 is
+`241e9db4d77087ee81ebe5f3caa10ef49d615cb8a51b41bf4c6f1afa06023a0b`.
+
+The sealed 16-file archive is independently available at
+`.wellplot/governed-evidence/wellplot-cbl-construct-qwen4-engineering-smoke-20261213-005-review.tar.gz`
+with SHA-256
+`76f7e022b63db80ae1931664a76cf6144b5a0fe9afddd875a6e350da352d42f2`. Its
+restoration manifest is
+`workspace/evaluations/.archive-staging/wellplot-cbl-construct-qwen4-engineering-smoke-20261213-005-review-manifest.json`,
+SHA-256
+`42fe9e4715cc42d60ad1c296a0499aaf315692afa6bd02def13fc73f48d55350`, and
+records `RESTORATION_CHECK_PASS`. SOL verified the terminal, state, journal,
+model I/O, transaction evidence, scaffold, saved document, and all six raw
+HTTP body digests; the archive and restoration manifest are provided for the
+remaining archive-level byte verification.
+
+All three model roles succeeded on their first response: planner, report
+worker, and section worker. There were three logical generations and three
+physical attempts, zero corrections, zero SDK retries, zero response-agent
+calls, and one verified publication. The section specialist preserved the
+host-issued binding handle and created exactly the inspected physical CBL
+binding on Main Pass/Combo with native `mV` units. Canonical preservation,
+readback, reload, report and section rendering, and provider-client cleanup
+passed. Usage was 16,027 input tokens (5,539 cached) and 356 output tokens;
+cumulative call-ledger latency was 23.592 seconds.
+
+This live result positively validates the accepted specialist identity
+corrective in the general planner/report/section composition and confirms the
+bounded canonical notebook execution boundary. It does not establish complete
+CBL-CONSTRUCT competence or qualify grouped clarification continuation.
+Smoke 001, 002, and 004 retain their terminal substantive failures and
+consumed authorities. Smoke 003 remains terminal `SMOKE_NOT_READY`; its
+generation authority was unconsumed, but its namespace is terminal and not
+reusable. None is relabeled or eligible for replay. The parent-reproduced scalar test
+`test_source_changed_after_persistence_prevents_response_generation` remains
+inherited regression debt and is not repaired here. Strict physical admission,
+host-owned identity, freshness, deterministic validation, and the canonical
+execution/publication path remain required. Broader S06 remains open, C2
+inactive, and `well_log_os-bdn.7` remains in progress.
+
+The accepted production manifest remains SHA-256
+`74078e39fe015ae41aef033a0003bae56d18f6620a5cb3f47e0e2f52f1c0eaee`. Smoke
+005's original proposal remains preserved at
+`docs/research/WELLPLOT_CBL_CONSTRUCT_ENGINEERING_SMOKE_005_PROPOSAL.json`,
+SHA-256 `6059a42ed137128d74cc2b0456d781ec7ed092ab4c8704939e18c9cfe7cf3dea`;
+its accepted execution used the previously qualified notebook-smoke harness
+SHA-256 `0a28f2bd39e5ed3a2e56d1bd8476f504817a58055483e14b94a931a3d32f1c2a`.
+
+The next scientific scope is documented separately in
+`docs/research/WELLPLOT_CBL_CONSTRUCT_QWEN4_SCIENTIFIC_PROPOSAL.md`. It is
+provider-free qualified in the working-tree candidate recorded below, but is
+not launchable pending independent source review, a committed successor and a
+fresh authority descriptor.
+
+### Smoke 005 archive custody closure and permission provenance
+
+SOL's follow-up independently verified the complete 16-file Smoke 005 archive
+at SHA-256
+`76f7e022b63db80ae1931664a76cf6144b5a0fe9afddd875a6e350da352d42f2` and its
+restoration manifest at
+`workspace/evaluations/.archive-staging/wellplot-cbl-construct-qwen4-engineering-smoke-20261213-005-review-manifest.json`,
+SHA-256 `42fe9e4715cc42d60ad1c296a0499aaf315692afa6bd02def13fc73f48d55350`.
+The manifest records `RESTORATION_CHECK_PASS` and 16 entries. Local archive and
+manifest hashes were rechecked; the archive bytes, manifest, and accepted
+terminal remain unchanged. This closes the previously recorded archive-level
+handoff gap.
+
+Preserve the original accepted STOP preflight and namespace-free evidence. The
+subsequent Human Authority permission clarification amended only the required
+mechanism for qualifying execution permissions: use already-granted access
+when sufficient and do not request prohibited escalation. The authorized
+resume then used the existing canonical launcher once under the verified
+execution context. The clarified policy remains capability-based in
+`AGENTS.md`; it does not broaden access or alter readiness, runtime identity,
+Human Authority, launcher, or custody requirements. Smoke 005's live result and
+consumed authority remain as recorded above; no new live work follows from this
+documentation delta.
+
+### CBL-CONSTRUCT single-case campaign-path provider-free qualification
+
+The active bounded objective is to qualify the existing canonical D4/D5 path
+for exactly `D4-C01:C01`, including the original `DirectNotebookSession.run()`
+ambiguity result and a same-session `continue_clarification()` with the frozen
+answer `Use 60B for both passes.` The provider-free candidate binds that case,
+gold/scaffold/source identities, Qwen4 controls, per-role ceilings, the
+16-call logical/physical ceilings and one-publication rule to the existing D5
+authorization and custody path. It does not select from gold or construct a
+packet outside the canonical workflow.
+
+Mocked qualification passed actual D5 CLI/campaign dispatch, the D4 notebook
+transaction, grouped Main/Repeat TENS ambiguity, no pre-continuation
+publication, independent 60B handle resolution, one canonical publication,
+reload, native physical identity, report/section rendering and CBL-01 through
+CBL-09. Accounting was eight logical generations and eight HTTP attempts:
+planner 2, report worker 2, section worker 4, response agent 0; SDK retries
+were zero. The transaction test also verified terminal custody, client cleanup
+and single-case selection. The focused clarification-negative selection
+passed three tests covering invalid/stale/cancelled/duplicate and concurrent
+resume safeguards. These are provider-free results, not scientific model
+evidence.
+
+Candidate source is an uncommitted working-tree change based on
+`ac2d62c3e1e8a4304669f428bf60dbb15b99c79b`. Changed harness files:
+`scripts/nlp_d4_live_acceptance.py` (SHA-256
+`302c18e2095774646e94f8b5299d13cf7c9c7e190cda015f3c8a50dec229c764`),
+`scripts/nlp_d5_live_semantic_qualification.py` (SHA-256
+`2e0a2d8447a63dc521b29372300e542b419a313947ba85e74b08cdebfa4682c6`), and
+`tests/test_cbl_scientific_campaign_rehearsal.py` (SHA-256
+`d382eea5e3b4dab072a10364a21bfd4c62d875156b2534b9bfb731b451d9c96e`). This
+working tree is not an executable checkpoint and is not launchable; independent
+source review and a successor commit are required before any live descriptor
+or authority can bind it. The existing production manifest remains
+`74078e39fe015ae41aef033a0003bae56d18f6620a5cb3f47e0e2f52f1c0eaee`; its
+attestation and single-engine reachability pass. No live endpoint, credential
+or model generation was used. C2 remains inactive and `well_log_os-bdn.7`
+remains in progress. Updated proposal SHA-256:
+`2bf3e78cc7df5da0763639dd83399b177a1ba4a40739e84e72ecfb4e05cea236`.

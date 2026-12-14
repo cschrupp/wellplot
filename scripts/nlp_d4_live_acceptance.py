@@ -15,6 +15,7 @@ import importlib.metadata
 import inspect
 import json
 import os
+import shutil
 import subprocess
 import threading
 import time
@@ -26,6 +27,7 @@ from contextvars import ContextVar
 from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
 from typing import Any, Literal
+from unittest.mock import patch
 
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
@@ -1741,6 +1743,10 @@ class D4CampaignAdapter:
     source_path: Path | None = None
     cbl_artifact_path: Path | None = None
     provider_backed: bool = False
+    cbl_clarification_answer: str | None = None
+    cbl_scaffold_source_path: Path | None = None
+    cbl_scaffold_source_sha256: str | None = None
+    cbl_source_paths: Mapping[str, Path] = field(default_factory=dict)
     identity_endpoint_calls: int = 0
     _current_by_case: dict[str, Path] = field(default_factory=dict)
 
@@ -1869,6 +1875,140 @@ class D4CampaignAdapter:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(yaml.safe_dump(mapping, sort_keys=False), encoding="utf-8")
 
+    def _materialize_frozen_cbl_scaffold(self, path: Path) -> Path:
+        """Stage the pinned CBL seed and rebase only its source paths."""
+        if (
+            self.cbl_scaffold_source_path is None
+            or self.cbl_scaffold_source_sha256 is None
+            or self.cbl_clarification_answer is None
+        ):
+            raise PreflightError("single-case CBL continuation authority is incomplete")
+        if sha256_file(self.cbl_scaffold_source_path) != self.cbl_scaffold_source_sha256:
+            raise PreflightError("frozen CBL scaffold identity drifted")
+        frozen_copy = path.with_name("frozen-starting-scaffold.log.yaml")
+        shutil.copyfile(self.cbl_scaffold_source_path, frozen_copy)
+        mapping = yaml.safe_load(frozen_copy.read_text(encoding="utf-8"))
+        if not isinstance(mapping, dict):
+            raise PreflightError("frozen CBL scaffold is not a mapping")
+        sections = mapping.get("document", {}).get("layout", {}).get("log_sections", [])
+        if not isinstance(sections, list) or len(sections) != 2:
+            raise PreflightError("frozen CBL scaffold section inventory drifted")
+        seen: set[str] = set()
+        for section in sections:
+            if not isinstance(section, dict):
+                raise PreflightError("frozen CBL scaffold section is malformed")
+            source = section.get("data")
+            if not isinstance(source, dict):
+                raise PreflightError("frozen CBL scaffold source declaration is missing")
+            declared = source.get("source_path")
+            basename = Path(str(declared)).name
+            source_path = self.cbl_source_paths.get(basename)
+            if source_path is None or not source_path.is_file():
+                raise PreflightError("frozen CBL source is not authority-bound")
+            try:
+                source_path.resolve().relative_to(self.repo_root.resolve())
+            except ValueError as error:
+                raise PreflightError("frozen CBL source escapes the canonical checkout") from error
+            source["source_path"] = os.path.relpath(
+                source_path.resolve(), path.parent.resolve()
+            ).replace(os.sep, "/")
+            seen.add(basename)
+        if seen != set(self.cbl_source_paths):
+            raise PreflightError("CBL source authority does not match the scaffold")
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(yaml.safe_dump(mapping, sort_keys=False), encoding="utf-8")
+        return frozen_copy
+
+    @staticmethod
+    def _cbl_clarification_projection(result: object) -> dict[str, Any]:
+        """Validate and safely summarize the expected two-source TENS ambiguity."""
+        groups = getattr(result, "needs_clarification", ())
+        projected_groups: list[dict[str, Any]] = []
+        seen_sections: set[str] = set()
+        all_handles: set[str] = set()
+        valid = isinstance(groups, Sequence) and len(groups) == 1
+        if valid:
+            group = groups[0]
+            slots = group.get("slots", ()) if isinstance(group, Mapping) else ()
+            valid = isinstance(slots, Sequence) and len(slots) == 2
+        else:
+            slots = ()
+        for slot in slots:
+            if not isinstance(slot, Mapping):
+                valid = False
+                continue
+            section = slot.get("section")
+            source_name = Path(str(slot.get("source", ""))).name
+            track = slot.get("track")
+            binding = slot.get("binding")
+            channel = slot.get("channel")
+            candidates = slot.get("candidates", ())
+            safe_candidates: list[dict[str, Any]] = []
+            frame_labels: set[str] = set()
+            if isinstance(candidates, Sequence):
+                for candidate in candidates:
+                    if not isinstance(candidate, Mapping):
+                        valid = False
+                        continue
+                    handle = candidate.get("handle")
+                    frame = candidate.get("frame")
+                    if not isinstance(handle, str) or not isinstance(frame, str):
+                        valid = False
+                        continue
+                    if handle in all_handles:
+                        valid = False
+                    all_handles.add(handle)
+                    frame_labels.update(
+                        label for label in ("10B", "60B") if label.casefold() in frame.casefold()
+                    )
+                    safe_candidates.append(
+                        {
+                            "handle": handle,
+                            "logical_file": candidate.get("logical_file"),
+                            "frame": frame,
+                            "index_type": candidate.get("index_type"),
+                            "direction": candidate.get("direction"),
+                            "channel_object": candidate.get("channel_object"),
+                        }
+                    )
+            else:
+                valid = False
+            if (
+                not isinstance(section, str)
+                or section in seen_sections
+                or not isinstance(track, str)
+                or not isinstance(binding, str)
+                or channel != "TENS"
+                or len(safe_candidates) != 2
+                or frame_labels != {"10B", "60B"}
+            ):
+                valid = False
+            if isinstance(section, str):
+                seen_sections.add(section)
+            projected_groups.append(
+                {
+                    "section": section,
+                    "source": source_name,
+                    "track": track,
+                    "binding": binding,
+                    "channel": channel,
+                    "candidates": safe_candidates,
+                }
+            )
+        expected = {"main_pass": "CBL_Main.dlis", "repeat_pass": "CBL_Repeat.dlis"}
+        if (
+            seen_sections != set(expected)
+            or {str(item.get("section")): str(item.get("source")) for item in projected_groups}
+            != expected
+        ):
+            valid = False
+        return {
+            "accepted": valid,
+            "group_count": len(groups) if isinstance(groups, Sequence) else 0,
+            "slots": projected_groups,
+            "unique_candidate_handles": len(all_handles),
+        }
+
     async def execute_turn(
         self,
         case: Mapping[str, Any],
@@ -1907,36 +2047,167 @@ class D4CampaignAdapter:
                     "model": self.session.model,
                 }
             scaffold = turn_root / "cbl-scaffold.log.yaml"
-            self._write_cbl_scaffold(scaffold)
-            result = await self.session.run(
-                goal=str(case["request"]),
-                output_logfile=turn_root / "generated-cbl.log.yaml",
-                source_logfile_path=scaffold,
-            )
+            artifact = turn_root / "generated-cbl.log.yaml"
+            if self.cbl_clarification_answer is None:
+                self._write_cbl_scaffold(scaffold)
+                result = await self.session.run(
+                    goal=str(case["request"]),
+                    output_logfile=artifact,
+                    source_logfile_path=scaffold,
+                )
+                initial_result = None
+                frozen_scaffold = None
+                publication_count = None
+                initial_seed_matches = None
+                continuation_invocations = 0
+            else:
+                frozen_scaffold = self._materialize_frozen_cbl_scaffold(scaffold)
+                from wellplot.mcp import service as mcp_service
+
+                persist = mcp_service.persist_authoring_document
+                publication_phase = "initial"
+                publication_candidates: list[object] = []
+                continuation_invocations = 0
+
+                def guarded_persist(document: object, *args: object, **kwargs: object) -> object:
+                    if publication_phase != "continuation":
+                        raise PreflightError(
+                            "CBL publication is forbidden before clarification continuation"
+                        )
+                    saved = persist(document, *args, **kwargs)
+                    publication_candidates.append(document)
+                    return saved
+
+                with patch.object(
+                    mcp_service,
+                    "persist_authoring_document",
+                    side_effect=guarded_persist,
+                ):
+                    expected_seed_path = turn_root / "canonical-cbl-seed.log.yaml"
+                    mcp_service.create_logfile_draft(
+                        str(expected_seed_path),
+                        source_logfile_path=str(scaffold),
+                        overwrite=True,
+                        root=self.repo_root,
+                    )
+                    expected_seed_document = load_logfile_document(expected_seed_path)
+                    expected_seed_path.unlink()
+                    initial_result = await self.session.run(
+                        goal=str(case["request"]),
+                        output_logfile=artifact,
+                        source_logfile_path=scaffold,
+                    )
+                    initial_facts = getattr(initial_result, "report_facts", {})
+                    initial_clarification = self._cbl_clarification_projection(initial_result)
+                    seeded_matches = (
+                        artifact.is_file()
+                        and load_logfile_document(artifact) == expected_seed_document
+                    )
+                    initial_seed_matches = seeded_matches
+                    initial_clean = (
+                        not bool(initial_facts.get("success"))
+                        and not bool(initial_facts.get("changed"))
+                        and getattr(initial_result, "submitted_intent", None) is None
+                        and bool(getattr(initial_result, "needs_clarification", ()))
+                        and initial_clarification["accepted"]
+                        and seeded_matches
+                        and not publication_candidates
+                    )
+                    if not initial_clean:
+                        result = initial_result
+                    else:
+                        publication_phase = "continuation"
+                        continuation_invocations = 1
+                        result = await self.session.continue_clarification(
+                            logfile_path=artifact,
+                            selections=self.cbl_clarification_answer,
+                        )
+                publication_count = len(publication_candidates)
+                final_facts = getattr(result, "report_facts", {})
+                final_stages = final_facts.get("host_stage_evidence", {})
+                continuation_succeeded = (
+                    initial_clean
+                    and bool(final_facts.get("success"))
+                    and len(publication_candidates) == 1
+                    and isinstance(final_stages, Mapping)
+                    and final_stages.get("persistence") == "PASS"
+                    and final_stages.get("reload") == "PASS"
+                )
+                if not continuation_succeeded:
+                    result.report_facts["cbl_continuation_accepted"] = False
+                else:
+                    result.report_facts["cbl_continuation_accepted"] = True
             artifact = turn_root / "generated-cbl.log.yaml"
             report_facts = getattr(result, "report_facts", {})
-            succeeded = bool(report_facts.get("success"))
+            succeeded = bool(report_facts.get("success")) and (
+                self.cbl_clarification_answer is None
+                or report_facts.get("cbl_continuation_accepted") is True
+            )
+            host_stage_evidence = report_facts.get("host_stage_evidence")
+            persisted = succeeded
+            if self.cbl_clarification_answer is not None:
+                persisted = (
+                    succeeded
+                    and isinstance(host_stage_evidence, Mapping)
+                    and host_stage_evidence.get("persistence") == "PASS"
+                    and host_stage_evidence.get("reload") == "PASS"
+                )
+            canonical_before = (
+                load_logfile_document(scaffold)
+                if self.cbl_clarification_answer is not None and scaffold.is_file()
+                else {}
+            )
+            canonical_after = (
+                load_logfile_document(artifact)
+                if self.cbl_clarification_answer is not None and artifact.is_file()
+                else {}
+            )
             actual: dict[str, Any] = {
                 "outcome": None,
                 "before_path": scaffold,
                 "after_path": artifact,
                 "starting_artifact_path": scaffold,
                 "ending_artifact_path": artifact,
-                "canonical_before": {},
-                "canonical_after": {},
+                "canonical_before": canonical_before,
+                "canonical_after": canonical_after,
                 "artifact_path": artifact,
                 "rendered_artifact_path": None,
-                "persisted": succeeded,
+                "persisted": persisted,
                 "rendered": False,
                 "provider": self.session.provider,
                 "model": self.session.model,
                 "execution_evidence": {
                     "accepted": succeeded,
-                    "persisted": succeeded,
+                    "persisted": persisted,
                     "rendered": False,
                 },
+                "publication_count": (
+                    publication_count if self.cbl_clarification_answer is not None else None
+                ),
             }
             _add_session_evidence(actual, result)
+            if initial_result is not None:
+                actual["inspection_root"] = self.repo_root
+                initial_facts = getattr(initial_result, "report_facts", {})
+                actual["cbl_clarification_evidence"] = {
+                    "frozen_answer": self.cbl_clarification_answer,
+                    "initial_result_success": bool(initial_facts.get("success")),
+                    "initial_changed": bool(initial_facts.get("changed")),
+                    "initial_submitted_intent": getattr(initial_result, "submitted_intent", None)
+                    is not None,
+                    "initial_grouped_ambiguity": initial_clarification,
+                    "initial_output_matches_canonical_draft": initial_seed_matches,
+                    "continuation_invocations": continuation_invocations,
+                    "frozen_scaffold_sha256": self.cbl_scaffold_source_sha256,
+                    "materialized_scaffold_sha256": sha256_file(scaffold),
+                }
+                actual["frozen_scaffold_source_sha256"] = self.cbl_scaffold_source_sha256
+                actual["frozen_scaffold_copy_sha256"] = sha256_file(frozen_scaffold)
+                actual["materialized_scaffold_sha256"] = sha256_file(scaffold)
+                actual["notebook_run_invocations"] = 1
+                actual["notebook_continuation_invocations"] = actual["cbl_clarification_evidence"][
+                    "continuation_invocations"
+                ]
             if succeeded:
                 render_path = turn_root / "cbl-render.pdf"
                 render_started = time.perf_counter()
@@ -1947,9 +2218,25 @@ class D4CampaignAdapter:
                 )
                 actual["render_path"] = render_path
                 actual["rendered_artifact_path"] = artifact
-                actual["rendered"] = bool(rendered and render_path.is_file())
+                if self.cbl_clarification_answer is not None:
+                    render_succeeded = isinstance(rendered, Mapping) and bool(
+                        rendered.get("page_count", 0) > 0
+                    )
+                else:
+                    render_succeeded = bool(rendered)
+                actual["rendered"] = render_succeeded and render_path.is_file()
                 actual["render_duration_seconds"] = time.perf_counter() - render_started
                 actual["execution_evidence"]["rendered"] = actual["rendered"]
+                if self.cbl_clarification_answer is not None:
+                    for result_name, filename in (
+                        ("report_preview_png", "report-preview.png"),
+                        ("section_preview_png", "section-preview.png"),
+                    ):
+                        preview = getattr(result, result_name, None)
+                        if isinstance(preview, bytes) and preview.startswith(b"\x89PNG\r\n\x1a\n"):
+                            preview_path = turn_root / filename
+                            preview_path.write_bytes(preview)
+                            actual[result_name.replace("_png", "_path")] = preview_path
             return actual
 
         current = self._base_for(case_id)
@@ -2466,8 +2753,14 @@ def _run_frozen_verifier(actual: Mapping[str, Any], expected: Mapping[str, Any])
         from scripts.verify_cbl_packet import verify_cbl_packet
 
         before_bytes = Path(str(cbl_path)).read_bytes()
+        inspection_root = actual.get("inspection_root")
+        if inspection_root is not None:
+            if not isinstance(inspection_root, (str, Path)):
+                raise PreflightError("CBL inspection root has an invalid type")
+            inspection_root = Path(inspection_root)
         verifier = verify_cbl_packet(
             cbl_path,
+            inspection_root=inspection_root,
             execution_evidence=actual.get("execution_evidence"),
         )
         if Path(str(cbl_path)).read_bytes() != before_bytes:
