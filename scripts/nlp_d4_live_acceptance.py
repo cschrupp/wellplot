@@ -356,9 +356,14 @@ class CountingBackend:
     specialist_observation: bool = False
     response_observation: bool = False
     mixed_role_observation: bool = False
+    mixed_role_max_output_tokens: int = 4096
 
     def __post_init__(self) -> None:
         """Give standalone wrappers a ledger while allowing campaign sharing."""
+        if type(self.mixed_role_max_output_tokens) is not int or (
+            self.mixed_role_max_output_tokens < 1
+        ):
+            raise ValueError("mixed-role output-token ceiling must be a positive integer")
         role_profiles = (
             self.specialist_observation,
             self.response_observation,
@@ -400,7 +405,7 @@ class CountingBackend:
         if self.mixed_role_observation:
             if generation_role not in {"planner", "report_worker", "section_worker"}:
                 raise PreflightError("generation role is outside the mixed notebook profile")
-            expected = (0.0, 4096)
+            expected = (0.0, self.mixed_role_max_output_tokens)
         else:
             expected = (
                 (0.0, self.planner_max_output_tokens)

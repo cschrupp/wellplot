@@ -266,15 +266,29 @@ def _section_action(
 def _response_transport(
     requests: list[dict[str, Any]],
     role_schemas: list[str],
+    request_captures: list[dict[str, Any]],
 ) -> Callable[[object], httpx.AsyncClient]:
     """Mock only provider HTTP; keep canonical planning and authoring real."""
     plan, report, sections = _cbl_wire_fixtures()
 
     async def respond(request: httpx.Request) -> httpx.Response:
-        body = json.loads(await request.aread())
+        raw_body = await request.aread()
+        body = json.loads(raw_body)
         requests.append(body)
         schema = body["response_format"]["json_schema"]["name"]
         role_schemas.append(schema)
+        request_captures.append(
+            {
+                "request_body_bytes": len(raw_body),
+                "messages": body["messages"],
+                "response_schema_name": schema,
+                "response_schema": body["response_format"]["json_schema"]["schema"],
+                "temperature": body["temperature"],
+                "max_completion_tokens": body["max_completion_tokens"],
+                "reasoning_effort": body["reasoning_effort"],
+                "chat_template_kwargs": body["chat_template_kwargs"],
+            }
+        )
         if schema in {"PlannerWirePlan", "_PlannerWirePlan"}:
             response: Any = plan
         elif schema == "ReportSemanticResponse":
@@ -369,6 +383,7 @@ def test_authorized_single_case_cbl_campaign_runs_canonical_cli_and_seals(
     monkeypatch.setattr(d4, "load_d4_api_key", lambda _root: "provider-free-synthetic-token")
     requests: list[dict[str, Any]] = []
     schemas: list[str] = []
+    request_captures: list[dict[str, Any]] = []
     original_factory = d5.create_live_adapter
 
     def create_mocked_adapter(**kwargs: object) -> object:
@@ -378,10 +393,16 @@ def test_authorized_single_case_cbl_campaign_runs_canonical_cli_and_seals(
         assert kwargs["max_retries_override"] == 0
         assert kwargs["logical_call_ceiling"] == 16
         assert kwargs["mixed_role_observation"] is True
+        assert kwargs["mixed_role_max_output_tokens"] == 16384
         assert kwargs["session_config"].temperature == 0.0
         assert kwargs["session_config"].planner_temperature == 0.0
-        assert kwargs["session_config"].max_output_tokens == 4096
-        kwargs["http_client_factory"] = _response_transport(requests, schemas)
+        assert kwargs["session_config"].timeout_seconds == 900.0
+        assert kwargs["session_config"].max_output_tokens == 16384
+        kwargs["http_client_factory"] = _response_transport(
+            requests,
+            schemas,
+            request_captures,
+        )
         return original_factory(**kwargs)
 
     monkeypatch.setattr(d5, "create_live_adapter", create_mocked_adapter)
@@ -390,7 +411,11 @@ def test_authorized_single_case_cbl_campaign_runs_canonical_cli_and_seals(
     def execute_with_mocked_http(**kwargs: object) -> dict[str, Any]:
         return original_execute(**kwargs, endpoint_get=endpoint_get)
 
-    monkeypatch.setattr(d5, "execute_live_campaign", execute_with_mocked_http)
+    monkeypatch.setattr(
+        d5,
+        "execute_live_campaign",
+        execute_with_mocked_http,
+    )
     monkeypatch.setattr(
         sys,
         "argv",
@@ -427,8 +452,19 @@ def test_authorized_single_case_cbl_campaign_runs_canonical_cli_and_seals(
             "response_agent": 0,
         }
         compilation_counts = result["terminal"]["logical_calls_by_compilation"]
+        expected_phase_counts = {
+            "planner": 1,
+            "report_worker": 1,
+            "section_worker": 2,
+            "response_agent": 0,
+        }
+        assert compilation_counts == {
+            "initial": expected_phase_counts,
+            "continuation": expected_phase_counts,
+        }
         assert result["terminal"]["client_cleanup"] == {"status": "CLOSED"}
         assert len(requests) == 8
+        assert len(request_captures) == 8
         assert schemas.count("PlannerWirePlan") == 2
         assert (
             schemas.count("ReportSemanticResponse") + schemas.count("ReportSpecialistObservation")
@@ -436,12 +472,77 @@ def test_authorized_single_case_cbl_campaign_runs_canonical_cli_and_seals(
         )
         assert len(schemas) == 8
         for body in requests:
+            assert set(body) == {
+                "model",
+                "messages",
+                "temperature",
+                "max_completion_tokens",
+                "reasoning_effort",
+                "chat_template_kwargs",
+                "response_format",
+            }
             assert body["model"] == d5.CBL_SCIENTIFIC_MODEL
             assert body["temperature"] == 0.0
-            assert body["max_completion_tokens"] == 4096
+            assert body["max_completion_tokens"] == 16384
             assert body["chat_template_kwargs"] == {"enable_thinking": False}
             assert body["reasoning_effort"] == "off"
             assert body["response_format"]["type"] == "json_schema"
+
+        planner_indices = [
+            index
+            for index, capture in enumerate(request_captures)
+            if capture["response_schema_name"] == "PlannerWirePlan"
+        ]
+        assert len(planner_indices) == 2
+        continuation_start = planner_indices[1]
+        role_for_schema = {
+            "PlannerWirePlan": "planner",
+            "ReportSemanticResponse": "report_worker",
+            "ReportSpecialistObservation": "report_worker",
+            "ReconstructSectionAction": "section_worker",
+            "SectionSpecialistObservation": "section_worker",
+            "ResponseAgentObservation": "response_agent",
+        }
+        request_size_evidence: list[dict[str, Any]] = []
+        for index, capture in enumerate(request_captures):
+            phase = "initial" if index < continuation_start else "continuation"
+            role = role_for_schema[capture["response_schema_name"]]
+            phase_counts = compilation_counts[phase]
+            observed_count = sum(
+                role_for_schema[item["response_schema_name"]] == role
+                for item_index, item in enumerate(request_captures)
+                if (item_index < continuation_start) == (phase == "initial")
+            )
+            assert observed_count == phase_counts[role]
+            messages = capture["messages"]
+            response_schema_json = json.dumps(
+                capture["response_schema"],
+                separators=(",", ":"),
+                ensure_ascii=False,
+            )
+            request_size_evidence.append(
+                {
+                    "request_index": index + 1,
+                    "compilation_phase": phase,
+                    "role": role,
+                    "schema_name": capture["response_schema_name"],
+                    "request_body_bytes": capture["request_body_bytes"],
+                    "message_content_bytes": sum(
+                        len(message["content"].encode("utf-8")) for message in messages
+                    ),
+                    "messages": messages,
+                    "response_schema_bytes": len(response_schema_json.encode("utf-8")),
+                    "response_schema": capture["response_schema"],
+                    "max_completion_tokens": capture["max_completion_tokens"],
+                    "temperature": capture["temperature"],
+                    "reasoning_effort": capture["reasoning_effort"],
+                    "chat_template_kwargs": capture["chat_template_kwargs"],
+                }
+            )
+        (tmp_path / "cbl-request-size-evidence.json").write_text(
+            json.dumps(request_size_evidence, ensure_ascii=False, indent=2),
+            encoding="utf-8",
+        )
         (row,) = result["rows"]
         assert row["turn_id"] == d5.CBL_SCIENTIFIC_TURN_ID
         assert row["grader_status"] == "PASS", row["diagnostics"]

@@ -131,7 +131,7 @@ CBL_SCIENTIFIC_CHAT_TEMPLATE_SHA256 = (
     "50383841da44f207c2963a785171af043576cd160e905140878537cf72dd4e78"
 )
 CBL_SCIENTIFIC_CONTEXT_TOKENS = 65536
-CBL_SCIENTIFIC_OUTPUT_TOKENS = 4096
+CBL_SCIENTIFIC_OUTPUT_TOKENS = 16384
 CBL_SCIENTIFIC_TEMPERATURE = 0.0
 CBL_SCIENTIFIC_TIMEOUT_SECONDS = EXPECTED_TIMEOUT_SECONDS
 CBL_SCIENTIFIC_PROJECT_CONFIG_SHA256 = (
@@ -155,7 +155,7 @@ CBL_SCIENTIFIC_COMPILATION_ROLE_CALL_LIMITS = {
     "response_agent": 0,
 }
 CBL_SCIENTIFIC_PROPOSAL_PATH = Path(
-    "docs/research/WELLPLOT_CBL_CONSTRUCT_QWEN4_SCIENTIFIC_PROPOSAL.md"
+    "docs/research/WELLPLOT_CBL_CONSTRUCT_QWEN4_SCIENTIFIC_PROPOSAL_002.md"
 )
 CBL_SCIENTIFIC_HARNESS_PATHS = (
     Path("scripts/nlp_d4_live_acceptance.py"),
@@ -6317,6 +6317,7 @@ def create_live_adapter(
     specialist_observation: bool = False,
     response_observation: bool = False,
     mixed_role_observation: bool = False,
+    mixed_role_max_output_tokens: int = 4096,
     session_config: object | None = None,
     trace_callback: Callable[[Mapping[str, Any]], None] | None = None,
     compile_result_callback: Callable[[Any], None] | None = None,
@@ -6401,6 +6402,7 @@ def create_live_adapter(
         specialist_observation=specialist_observation,
         response_observation=response_observation,
         mixed_role_observation=mixed_role_observation,
+        mixed_role_max_output_tokens=mixed_role_max_output_tokens,
     )
     trace_events: list[dict[str, Any]] = []
 
@@ -6573,6 +6575,7 @@ def execute_live_campaign(
                 max_retries_override=authorization.sdk_max_retries,
                 logical_call_ceiling=authorization.cbl_scientific_logical_call_ceiling,
                 mixed_role_observation=True,
+                mixed_role_max_output_tokens=authorization.cbl_scientific_max_output_tokens,
                 session_config=AgentSessionConfig(
                     timeout_seconds=authorization.cbl_scientific_timeout_seconds,
                     planner_temperature=authorization.cbl_scientific_temperature,

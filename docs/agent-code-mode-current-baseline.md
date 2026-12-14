@@ -1690,3 +1690,124 @@ attestation and single-engine reachability pass. No live endpoint, credential
 or model generation was used. C2 remains inactive and `well_log_os-bdn.7`
 remains in progress. Updated proposal SHA-256:
 `2bf3e78cc7df5da0763639dd83399b177a1ba4a40739e84e72ecfb4e05cea236`.
+
+### SOL final corrective acceptance and K-06 applicability
+
+SOL accepted the provider-free campaign-enforcement corrective at
+`452d2d5f46cd9fd8aa886a68164a3d714b00ea04`, parent
+`6c18718383d63f526daa4c5de8c3bd66cc8e84d3`. IR-01 per-compilation budget
+enforcement, IR-02 pre-delegate publication limit, and IR-03 proposal/harness
+custody pins are accepted and closed. The canonical architecture and provider-
+free campaign qualification are accepted. The corrective rehearsal is distinct
+from the live evidence: `tests/test_cbl_scientific_campaign_rehearsal.py`
+passed 10 tests, with four focused post-format budget, fingerprint and
+publication-guard tests also passing.
+
+SOL accepts K-06 applicability by combining the accepted Smoke 005 live
+boundary with the deterministic full-campaign rehearsal. Smoke 005 remains the
+live evidence for provider/client construction, runtime identity/readiness,
+serialized controls, structured-output transport, canonical authoring,
+publication/readback/rendering and client cleanup. The full mocked rehearsal
+qualifies the same-session host continuation, campaign selection, per-phase
+accounting and publication enforcement. No new provider-side conversational
+mechanism was added. This decision supersedes the earlier proposal text that
+called for another continuation-specific engineering smoke. Do not create
+Smoke 006, another smoke mode, or a fixture for that purpose. The remaining
+unmeasured question is Qwen4 scientific semantic performance on the full
+`D4-C01:C01` CBL-CONSTRUCT request; the mocked rehearsal is not scientific
+model evidence.
+
+Preserve these accepted identities:
+
+- Executable and corrective checkpoint: `452d2d5f46cd9fd8aa886a68164a3d714b00ea04`.
+- Scientific proposal: `docs/research/WELLPLOT_CBL_CONSTRUCT_QWEN4_SCIENTIFIC_PROPOSAL.md`,
+  SHA-256 `d115f445eb00a6a035edbedeb2efe854411b4990cd168cc123ebc1ba34a43409`.
+- Scientific harness bundle SHA-256
+  `abf7ec4da2bb00236553b0ac02e54e5feab32b4e57d1c749fe23d35b1946b9b1`, over
+  `scripts/nlp_d4_live_acceptance.py`,
+  `scripts/nlp_d5_live_semantic_qualification.py`,
+  `scripts/run_d5_live_campaign.sh`, and
+  `tests/test_cbl_scientific_campaign_rehearsal.py`.
+- Production manifest SHA-256
+  `74078e39fe015ae41aef033a0003bae56d18f6620a5cb3f47e0e2f52f1c0eaee`.
+- Live Smoke 005 authority/campaign and evidence remain as recorded above;
+  the provider-free campaign rehearsal is separately classified as mocked.
+
+The frozen scientific proposal file and its digest remain unchanged. Its
+earlier continuation-smoke prerequisite is superseded only by the K-06 decision
+above. Proposed scientific authority
+`HA-CBL-CONSTRUCT-QWEN4-SCIENTIFIC-001` and namespace
+`wellplot-cbl-construct-qwen4-scientific-live-001` remain unallocated and
+unconsumed until explicit Human Authority. Descriptor preparation and static
+preflight do not authorize execution. Before any later launch, bind the exact
+checkpoint, proposal, harness, production manifest, frozen case/gold/scaffold/
+source identities, accepted runtime identity and clarification answer; repeat
+the mandatory readiness checks in the actual execution context.
+
+Preserve Smoke 001-005 terminal dispositions, all historical evidence and the
+inherited scalar source-freshness failure. No live endpoint, credential or
+generation was used by this corrective. C2 remains inactive, broader S06 and
+`well_log_os-bdn.7` remain in progress. DRIFT_CHECK: PASS.
+
+**CBL-CONSTRUCT Campaign 001 custody and output-budget corrective
+(provider-free candidate):** SOL independently accepted the immutable
+13-file Campaign 001 archive, SHA-256
+`bd562d415c7fde634dd006d208b771c29a15e26a7ee76cebbd13c271641dabef`, with
+terminal SHA-256
+`d5939c39ac9b2645dfe29d4185760d51ef21bad96012a801ed71f4de7f99eab6` and
+model-I/O SHA-256
+`aa76646d73587bbf32a94591a65e02bb2db10234ac9b5f4476095edccb455acf`.
+Preserve its terminal `INCONCLUSIVE / PROVIDER`, consumed authority and
+permanently closed namespace. The provider reported incomplete structured
+output with `finish_reason=length` at the 4096-token ceiling. No usable output,
+actual generated-token count or discarded semantic response is known.
+
+The bounded candidate changes the CBL scientific per-generation output limit
+to 16384 through the existing authorization, session configuration and
+provider serialization. The mixed-role counter accepts an explicit ceiling
+but retains its existing 4096 default for other profiles. The original
+Campaign 001 proposal remains unchanged (SHA-256
+`d115f445eb00a6a035edbedeb2efe854411b4990cd168cc123ebc1ba34a43409`); the
+successor is a separate proposal, not authorization.
+
+The canonical mocked rehearsal passed the full eight-call, two-compilation
+transaction and CBL-01–09 verification: one notebook run, one clarification,
+planner 2, report 2, section 4, response agent 0; eight physical attempts,
+zero SDK retries, one publication, readback, rendering and terminal custody.
+All eight serialized requests used `max_completion_tokens=16384`, temperature
+0, thinking disabled, reasoning effort off, the frozen model and the existing
+role schemas. Initial and continuation phase counts matched. The final main
+rehearsal passed in 978.32 seconds; ten supporting campaign/counter tests
+passed (one full rehearsal deselected). Provider-free static preflight passed
+with zero provider and endpoint calls.
+
+Measured UTF-8 request bodies were 51,215 bytes (planner), 59,175 (report),
+36,057 (Main section) and 36,581 (Repeat section), identical in both phases.
+The original captured Campaign 001 planner request was 51,214 bytes; its
+message and schema structures match the rehearsal request, with the serialized
+output ceiling as the sole request-control change. The local Qwen3-0.6B
+embedding tokenizer is only a proxy: maximum untemplated message-plus-schema
+was 21,127 proxy tokens; with 16,384 output this is 37,511, leaving a nominal
+28,025 under the 65,536 context. This is not a Qwen4 measurement or hard
+context guarantee. The valid synthetic planner/report/Main/Repeat responses
+were 4,782/2,406/3,188/3,190 bytes and 1,485/777/1,185/1,184 Qwen3 proxy
+tokens. No native correction occurred, so no correction prompt size is
+available.
+
+Planner guidance asks for compiled facts while the wire plan does not carry
+all host ownership fields; host attachment and coverage validation accept the
+compact synthetic plan without enumerating 140 facts. Exhaustive
+serialization is not shown necessary, and whether the instruction tension
+caused Campaign 001's provider limit remains an unconfirmed hypothesis. No
+prompt, schema or semantic architecture change is authorized. Candidate
+harness SHA-256 `064c2b893343c65f00a79e4b8c62875e34e1c3ab137f5e6f71400544dd614bb8`;
+production manifest remains
+`74078e39fe015ae41aef033a0003bae56d18f6620a5cb3f47e0e2f52f1c0eaee`.
+Successor proposal SHA-256
+`db77ac73e5f7f10a240515dcd39e9d104d4d200e560ccafc6fefd5b09928bfd3`;
+proposed authority `HA-CBL-CONSTRUCT-QWEN4-SCIENTIFIC-002` and namespace
+`wellplot-cbl-construct-qwen4-scientific-live-002` remain unallocated and
+unauthorized. Smoke 005 remains applicable to the existing provider/harness
+mechanism, not live acceptance of the larger output cap. No additional
+engineering smoke is proposed here. No live inference; `well_log_os-bdn.7`
+remains in progress and C2 remains inactive. DRIFT_CHECK: PASS.

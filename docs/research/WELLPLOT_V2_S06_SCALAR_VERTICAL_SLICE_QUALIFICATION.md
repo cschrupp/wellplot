@@ -1582,3 +1582,108 @@ historical negative outcomes remain unchanged. No live endpoint, credential
 or model generation was used; C2 remains inactive and `well_log_os-bdn.7`
 remains in progress. Updated proposal SHA-256:
 `2bf3e78cc7df5da0763639dd83399b177a1ba4a40739e84e72ecfb4e05cea236`.
+
+### SOL Campaign 001 archive acceptance and output-budget corrective
+
+SOL independently accepted the complete immutable 13-file Campaign 001
+archive, SHA-256
+`bd562d415c7fde634dd006d208b771c29a15e26a7ee76cebbd13c271641dabef`, terminal
+SHA-256 `d5939c39ac9b2645dfe29d4185760d51ef21bad96012a801ed71f4de7f99eab6`,
+and model-I/O SHA-256
+`aa76646d73587bbf32a94591a65e02bb2db10234ac9b5f4476095edccb455acf`. Its
+restoration manifest records all 13 entries verified. Preserve the terminal
+`INCONCLUSIVE / PROVIDER`, consumed authority and permanently closed namespace.
+The provider returned HTTP 502 `structured_output_failed`, citing incomplete
+structured output and `finish_reason=length` at the 4096 output ceiling. No
+usable assistant content or token usage was returned; actual generated-token
+count and discarded semantic response remain unknown.
+
+The bounded candidate sets `CBL_SCIENTIFIC_OUTPUT_TOKENS=16384` and uses the
+existing descriptor validation, `AgentSessionConfig`, OpenAI-compatible
+provider serialization and shared role accounting. `CountingBackend` now
+accepts an explicit mixed-role output ceiling while retaining 4096 as its
+default for all existing profiles. The canonical CBL proposal path is rebound
+to a separate successor document; Campaign 001's original proposal remains
+unchanged at SHA-256
+`d115f445eb00a6a035edbedeb2efe854411b4990cd168cc123ebc1ba34a43409`.
+No prompt, schema, runtime, model, role, retry, timeout, source, request,
+clarification, call budget or scientific acceptance change was made.
+
+The existing canonical CLI/campaign rehearsal passed after rendering and
+verification: `1 passed in 978.32s`. It completed one `DirectNotebookSession`
+run and one continuation; planner 2, report worker 2, section worker 4,
+response agent 0; eight logical generations and physical HTTP attempts, zero
+SDK retries, and one publication. Both compilations matched the per-phase
+limits (planner 1, report 1, section 2, response 0). CBL-01–09, grouped
+ambiguity, exact 60B physical references, canonical persistence/reload,
+rendering and terminal custody passed. Ten supporting tests passed in 5.95s
+(the full transaction node was separately run and is the one deselected node).
+The existing mixed-role default-control test also passed at 4096. Static
+preflight passed against the final successor proposal with zero provider and
+endpoint calls.
+
+All eight actual mocked HTTP request bodies serialized
+`max_completion_tokens=16384`, temperature 0, the frozen Qwen4 model,
+`reasoning_effort="off"`, `chat_template_kwargs.enable_thinking=false`, and
+the applicable original JSON Schema. Each phase used PlannerWirePlan,
+ReportSemanticResponse, and two ReconstructSectionAction calls. The captured
+phase/role sizes (same in initial and continuation) were:
+
+| Role / task | Request body bytes | Message-content bytes | Schema bytes | Qwen3 proxy message / schema / combined tokens |
+| --- | ---: | ---: | ---: | ---: |
+| Planner | 51,215 | 34,777 | 11,318 | 8,805 / 2,715 / 11,519 |
+| Report worker | 59,175 | 49,525 | 3,443 | 20,318 / 810 / 21,127 |
+| Main section worker | 36,057 | 23,604 | 8,904 | 6,694 / 2,112 / 8,805 |
+| Repeat section worker | 36,581 | 24,052 | 8,904 | 6,823 / 2,112 / 8,934 |
+
+The original Campaign 001 planner request body was 51,214 bytes; its messages
+and schema structures match the rehearsal's, and the only provider request
+control changed is `max_completion_tokens` (4096 to 16384). The byte increase
+is one byte from the additional digit; byte counts are not token counts.
+Existing valid synthetic response payloads were Planner 4,782 bytes / 1,485
+Qwen3 proxy tokens, Report 2,406 / 777, Main Pass section 3,188 / 1,185 and
+Repeat Pass section 3,190 / 1,184. The same synthetic role payloads were used
+in each phase. No native correction occurred; no correction request size is
+available.
+
+No exact Qwen4 tokenizer was available locally. Proxy values use the
+Qwen3-0.6B embedding tokenizer JSON (SHA-256
+`def76fb086971c7867b829c23a26261e38d9d74e02139253b38aeb9df8b4b50a`,
+tokenizers 0.22.2), not Qwen4. Maximum proxy prompt was 21,127 tokens; adding
+16,384 output gives 37,511 proxy tokens, nominally 28,025 below the accepted
+65,536-token context. No obvious proxy capacity conflict is indicated, but
+this is not a Qwen4 context guarantee and includes no exact chat-template or
+grammar accounting. Requests were not truncated.
+
+Source review finds a planner guidance/wire-contract tension: guidance asks
+for compiled-fact reproduction, but PlannerWirePlan carries task-level
+requirements and does not expose all `owner_kind`/`owner_ref` fields; host
+attachment and extraction coverage validate ownership. The valid synthetic
+plan passes without listing all 140 facts. Exhaustive serialization is not
+demonstrated necessary. That tension's causal role in Campaign 001 remains an
+unconfirmed hypothesis. Prompts and semantic architecture remain frozen.
+
+Static checks passed: Ruff lint, Ruff format check, Python compilation, D5
+production manifest attestation and single-engine reachability (98 canonical
+components, no violations). Production manifest SHA-256 remains
+`74078e39fe015ae41aef033a0003bae56d18f6620a5cb3f47e0e2f52f1c0eaee`. Candidate
+harness bundle SHA-256 is
+`064c2b893343c65f00a79e4b8c62875e34e1c3ab137f5e6f71400544dd614bb8`; D4
+adapter `958b49b48feae789039287a01cc191ff7f9900ebbfae7c2f75c4deae4c496d43`,
+D5 runner `a2e550c51a125afab16a7a8f36e4d29fd49e295479c922e92513681617d1a978`,
+launcher `198acdf78f213fb67ea1693120a2b55bc0935981ec0b404b5b256d8136a2f206`,
+and rehearsal test
+`b4c4b7047e1d9eaa2aec09273dc5e5560742590b181b24b16039ab19292b8743`.
+Successor proposal
+`docs/research/WELLPLOT_CBL_CONSTRUCT_QWEN4_SCIENTIFIC_PROPOSAL_002.md`,
+SHA-256 `db77ac73e5f7f10a240515dcd39e9d104d4d200e560ccafc6fefd5b09928bfd3`.
+
+Proposed authority `HA-CBL-CONSTRUCT-QWEN4-SCIENTIFIC-002` and namespace
+`wellplot-cbl-construct-qwen4-scientific-live-002` remain unallocated and
+unauthorized. Smoke 005 remains evidence for the provider/runtime/harness
+mechanism at the prior cap; it does not live-qualify 16,384-token output
+acceptance. No additional engineering smoke is proposed at this stage. This
+candidate changes no execution mechanism, but independent review must confirm
+the serialization-only output parameter and the successor bindings before any
+fresh Human Authority. No endpoint or credential access occurred. Keep
+`well_log_os-bdn.7` in progress and C2 inactive. DRIFT_CHECK: PASS.
