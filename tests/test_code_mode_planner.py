@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 import hashlib
 import inspect
 import json
@@ -44,10 +45,12 @@ from wellplot.agent.providers.base import (
 )
 from wellplot.agent.providers.openai_compat_v2 import OpenAICompatibleBackendV2
 from wellplot.agent.providers.response_diagnostics import (
+    SECTION_OPERATION_INVENTORY_REASON,
     ProviderResponseFailureReason,
     ProviderSchemaValidationIssue,
     ProviderSchemaValidationShape,
     StructuredResponseProviderError,
+    schema_validation_shape,
 )
 from wellplot.capabilities import CapabilityRegistry, CapabilitySpec, create_builtin_registry
 
@@ -718,6 +721,99 @@ def test_captured_planner_responses_are_rejected_at_wire_boundary(
     """The exact captured responses remain rejected at the wire boundary."""
     with pytest.raises(ValidationError):
         _PlannerWirePlan.model_validate(captured_response)
+
+
+def _campaign_003_captured_planner_payload(call_index: int) -> dict[str, object]:
+    """Load one exact planner JSON payload from the immutable campaign capture."""
+    evidence = json.loads(
+        (
+            Path(__file__).parent / "fixtures/cbl_campaign_003_captured_http_responses.json"
+        ).read_text(encoding="utf-8")
+    )
+    response = next(
+        item for item in evidence["responses"] if item["logical_call_index"] == call_index
+    )
+    body = base64.b64decode(response["response_body_base64"], validate=True)
+    assert hashlib.sha256(body).hexdigest() == response["response_sha256"]
+    envelope = json.loads(body)
+    return json.loads(envelope["choices"][0]["message"]["content"])
+
+
+@pytest.mark.parametrize("call_index", [1, 6])
+def test_campaign_003_captured_task_semantic_ref_remains_rejected(call_index: int) -> None:
+    """Both captured task-level semantic refs remain forbidden, not repaired."""
+    payload = _campaign_003_captured_planner_payload(call_index)
+
+    with pytest.raises(ValidationError) as caught:
+        _PlannerWirePlan.model_validate(payload)
+
+    assert any(
+        issue["type"] == "extra_forbidden" and issue["loc"][-1:] == ("semantic_ref",)
+        for issue in caught.value.errors()
+    )
+
+
+def test_campaign_003_valid_correction_and_compact_form_remain_admitted() -> None:
+    """The valid captured repair and independent compact representation remain valid."""
+    captured = _PlannerWirePlan.model_validate(_campaign_003_captured_planner_payload(2))
+    assert all(
+        task.operations and task.capability_ids and task.scope_ref
+        for task in captured.section_tasks
+    )
+    assert all(task.scalar_intent is None for task in captured.section_tasks)
+
+    compact = _PlannerWirePlan.model_validate(
+        {
+            "version": "wellplot.semantic-plan.v2",
+            "summary": "Plot the requested physical channel.",
+            "section_tasks": [
+                {
+                    "goal": "Plot GR on the requested track.",
+                    "existing_section_hint": None,
+                    "scalar_intent": {
+                        "action": "plot_curve",
+                        "channel_kind": "physical",
+                        "channel_clue": "GR",
+                        "target_clue": "Main",
+                    },
+                }
+            ],
+        }
+    )
+    assert compact.section_tasks[0].scalar_intent is not None
+    assert not compact.section_tasks[0].operations
+
+
+def test_campaign_003_missing_task_scope_has_specific_safe_feedback() -> None:
+    """The exact captured missing-scope failure yields bounded actionable guidance."""
+    payload = _campaign_003_captured_planner_payload(7)
+    with pytest.raises(ValidationError) as caught:
+        _PlannerWirePlan.model_validate(payload)
+
+    shape = schema_validation_shape(caught.value, _PlannerWirePlan.model_json_schema())
+    assert shape is not None
+    inventory_issues = [
+        issue for issue in shape.issues if issue.reason == SECTION_OPERATION_INVENTORY_REASON
+    ]
+    assert inventory_issues
+
+    failure = StructuredResponseProviderError(
+        "Planner returned invalid structured output.",
+        response_reason=ProviderResponseFailureReason.SCHEMA_VALIDATION,
+        validation_shape=shape,
+    )
+    diagnostic = planner_module._schema_failure_diagnostic(failure)
+    guidance = (
+        "For an operation-form section task, provide task-level scope_ref, "
+        "nonempty capability_ids, and a nonempty operations inventory; keep "
+        "nested operation scope_ref and semantic_ref on their operations. "
+        "Do not apply these fields to scalar_intent compact tasks."
+    )
+    assert all(issue.reason == SECTION_OPERATION_INVENTORY_REASON for issue in inventory_issues)
+    assert all(
+        issue["reason"] == SECTION_OPERATION_INVENTORY_REASON for issue in diagnostic["issues"]
+    )
+    assert all(issue["constraint"] == guidance for issue in diagnostic["issues"])
 
 
 def test_wire_plan_converts_once_then_receives_host_provenance() -> None:
@@ -2372,6 +2468,10 @@ def test_schema_correction_describes_replacement_and_operation_rules() -> None:
         "CREATE and ENSURE require semantic_ref",
         "UPDATE and REMOVE require target_clue",
         "Preserve established verb meanings",
+        "retain the required task-level existing_section_hint key",
+        "task scope_ref distinct from each nested operation scope_ref",
+        "never on the section task",
+        "do not apply to scalar_intent compact tasks",
     ):
         assert guidance in request.user_prompt
 
@@ -2528,6 +2628,9 @@ def test_planner_prompt_states_exclusive_work_ownership() -> None:
     assert "Mixed requests use both only when" in prompt
     assert "placeholder work units" in prompt
     assert "inside the existing report_task" not in prompt
+    assert "a task-level scope_ref, nonempty capability_ids" in prompt
+    assert "Do not put semantic_ref on a\n  section task" in prompt
+    assert "A section task's scope_ref is task-level bookkeeping" in prompt
     assert prompt.count("Report-only requests") == 1
 
 

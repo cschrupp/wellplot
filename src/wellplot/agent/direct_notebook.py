@@ -973,24 +973,23 @@ class DirectNotebookSession:
             physical_targets.reset(target_token)
             physical_selections.reset(selection_token)
             physical_choices.reset(choice_token)
-        if continuation is not None:
+        if continuation is not None and result.success:
             old_result = continuation[0].result
             if result.obligations != old_result.obligations:
                 raise ValueError("Recompilation changed the original request obligations.")
-            if result.success:
-                assert result.intent is not None and selected is not None
-                refs = {
-                    (section.section_id, track.track_id, binding.binding_id): binding.physical_ref
-                    for section in result.intent.sections or ()
-                    for track in section.tracks or ()
-                    for binding in track.bindings or ()
-                }
-                if (
-                    targets.keys() != selected.keys()
-                    or len(set(targets.values())) != len(targets)
-                    or any(refs.get(targets[slot]) != ref for slot, ref in selected.items())
-                ):
-                    raise ValueError("Recompilation did not retain confirmed binding targets.")
+            assert result.intent is not None and selected is not None
+            refs = {
+                (section.section_id, track.track_id, binding.binding_id): binding.physical_ref
+                for section in result.intent.sections or ()
+                for track in section.tracks or ()
+                for binding in track.bindings or ()
+            }
+            if (
+                targets.keys() != selected.keys()
+                or len(set(targets.values())) != len(targets)
+                or any(refs.get(targets[slot]) != ref for slot, ref in selected.items())
+            ):
+                raise ValueError("Recompilation did not retain confirmed binding targets.")
         publication: dict[str, object] = {
             "expected_content_sha256": None,
             "expected_canonical_sha256": None,

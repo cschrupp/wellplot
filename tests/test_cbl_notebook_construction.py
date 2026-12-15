@@ -432,6 +432,42 @@ def test_cbl_notebook_construction(case: str, monkeypatch: pytest.MonkeyPatch) -
                         )
                     assert output.read_bytes() == seed_copy.read_bytes()
 
+                failed_output = root / "failed-continuation-compilation.yaml"
+                failed_prompt = asyncio.run(
+                    notebook.run(
+                        goal=request,
+                        output_logfile=failed_output,
+                        source_logfile_path=scaffold,
+                    )
+                )
+                assert failed_prompt.needs_clarification
+                failed_seed = failed_output.read_bytes()
+                failed_pending = notebook._pending[failed_output]
+                assert failed_pending.result.obligations
+                original_build = AgentSession.build
+
+                async def failed_recompile(_session: AgentSession, **_kwargs: object) -> object:
+                    return failed_pending.result.model_copy(
+                        update={"success": False, "intent": None, "obligations": ()}
+                    )
+
+                monkeypatch.setattr(AgentSession, "build", failed_recompile)
+                failed_result = asyncio.run(
+                    notebook.continue_clarification(
+                        logfile_path=failed_output,
+                        selections=[
+                            failed_prompt.needs_clarification[0]["slots"][0]["candidates"][0][
+                                "handle"
+                            ]
+                        ],
+                    )
+                )
+                monkeypatch.setattr(AgentSession, "build", original_build)
+                assert failed_result.report_facts["success"] is False
+                assert failed_result.report_facts["changed"] is False
+                assert failed_output.read_bytes() == failed_seed
+                assert not published_paths
+
                 async def submit_twice() -> list:
                     return await asyncio.gather(
                         notebook.continue_clarification(
@@ -472,6 +508,73 @@ def test_cbl_notebook_construction(case: str, monkeypatch: pytest.MonkeyPatch) -
                     )
                 assert output.read_bytes() == published
 
+                from wellplot.agent.code_mode.section_semantics import physical_targets
+
+                for guard_case in (
+                    "changed_obligations",
+                    "missing_target",
+                    "duplicate_target",
+                    "incorrect_target",
+                ):
+                    guarded_output = root / f"{guard_case}.yaml"
+                    guarded_prompt = asyncio.run(
+                        notebook.run(
+                            goal=request,
+                            output_logfile=guarded_output,
+                            source_logfile_path=scaffold,
+                        )
+                    )
+                    assert guarded_prompt.needs_clarification
+                    guarded_seed = guarded_output.read_bytes()
+                    guarded_pending = notebook._pending[guarded_output]
+                    assert guarded_pending.result.obligations
+                    guarded_build = AgentSession.build
+
+                    async def tampered_recompile(
+                        session: AgentSession,
+                        *,
+                        _guard_case: str = guard_case,
+                        _guarded_build: object = guarded_build,
+                        **kwargs: object,
+                    ) -> object:
+                        compiled = await _guarded_build(session, **kwargs)
+                        if _guard_case == "changed_obligations":
+                            return compiled.model_copy(update={"obligations": ()})
+                        targets = physical_targets.get()
+                        assert targets is not None and len(targets) == 2
+                        slots = list(targets)
+                        if _guard_case == "missing_target":
+                            targets.clear()
+                        elif _guard_case == "duplicate_target":
+                            targets[slots[1]] = targets[slots[0]]
+                        else:
+                            targets[slots[0]] = (
+                                "unassigned-section",
+                                "unassigned-track",
+                                "unassigned-binding",
+                            )
+                        return compiled
+
+                    monkeypatch.setattr(AgentSession, "build", tampered_recompile)
+                    message = (
+                        "original request obligations"
+                        if guard_case == "changed_obligations"
+                        else "confirmed binding targets"
+                    )
+                    try:
+                        asyncio.run(
+                            notebook.continue_clarification(
+                                logfile_path=guarded_output,
+                                selections="Use 60B for both passes.",
+                            )
+                        )
+                    except ValueError as error:
+                        assert message in str(error)
+                    else:
+                        pytest.fail(f"{guard_case} continuation guard did not reject")
+                    monkeypatch.setattr(AgentSession, "build", guarded_build)
+                    assert guarded_output.read_bytes() == guarded_seed
+                    assert guarded_pending.result.obligations
                 multi = root / "multi-round.yaml"
                 prompt = asyncio.run(
                     notebook.run(

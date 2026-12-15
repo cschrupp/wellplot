@@ -33,6 +33,7 @@ from ..providers.base import (
 )
 from ..providers.response_diagnostics import (
     COMPACT_BOOKKEEPING_REASON,
+    SECTION_OPERATION_INVENTORY_REASON,
     ProviderResponseFailureReason,
     StructuredResponseProviderError,
 )
@@ -61,7 +62,14 @@ _SCHEMA_CORRECTION_INSTRUCTION = (
     "Generate one complete replacement SemanticPlan from the original request, "
     "authoritative context, and the listed validation violations. No previous "
     "candidate is supplied, so do not assume or reconstruct unavailable candidate "
-    "details. Preserve requested work supported by the request and context, and "
+    "details. For operation-form section tasks, retain the required task-level "
+    "existing_section_hint key, scope_ref, nonempty capability_ids, and nonempty "
+    "operations inventory. Keep task scope_ref distinct from each nested operation "
+    "scope_ref and keep them aligned. Put semantic_ref only on a nested CREATE or "
+    "ENSURE operation when required, never on the section task. These requirements "
+    "do not apply to scalar_intent compact tasks; preserve that form's separate "
+    "bookkeeping restrictions. Preserve requested work supported by the request "
+    "and context, and "
     "do not create unrelated report or section work, add undeclared fields, or "
     "include prose. Preserve established verb meanings; never change a verb "
     "merely to satisfy a validator. Field-value state=SET requires a non-null "
@@ -357,7 +365,7 @@ class _PlannerWireSectionTask(_SemanticModel):
         """Admit either compact intent or the existing full operation contract."""
         if self.scalar_intent is None:
             if not (self.operations and self.capability_ids and self.scope_ref):
-                raise ValueError("A section task requires a complete operation inventory.")
+                raise ValueError(SECTION_OPERATION_INVENTORY_REASON)
         elif (
             self.operations
             or self.capability_ids
@@ -2844,6 +2852,13 @@ def _schema_failure_diagnostic(error: Exception) -> dict[str, object]:
                         f"return 1 to {MAX_SEMANTIC_OPERATIONS} valid operations; fix invalid "
                         "entries first. The minimum may count only valid entries, not raw items."
                     )
+                if issue.reason == SECTION_OPERATION_INVENTORY_REASON:
+                    item["constraint"] = (
+                        "For an operation-form section task, provide task-level scope_ref, "
+                        "nonempty capability_ids, and a nonempty operations inventory; keep "
+                        "nested operation scope_ref and semantic_ref on their operations. "
+                        "Do not apply these fields to scalar_intent compact tasks."
+                    )
                 if issue.reason is not None:
                     item["reason"] = issue.reason
                 projected_issues.append(item)
@@ -3214,16 +3229,20 @@ OPERATIONS: Use the operation form for richer work that the compact form cannot
 express. Report-only requests use report_task only. Section-only requests use
 section_tasks only. Mixed requests use both only when the request calls for both.
 Do not create placeholder work units. In revise mode, operation-form section
-work needs an existing_section_hint copied from a supplied title or subtitle in
-DOCUMENT CONTEXT. Do not invent a target if it cannot be identified. Include
-only requested changes.
+work requires the existing_section_hint key (null is valid when no existing
+section was selected), a task-level scope_ref, nonempty capability_ids, and a
+nonempty operations inventory. Copy an existing_section_hint from a supplied
+title or subtitle in DOCUMENT CONTEXT when one is selected. Do not invent a
+target if it cannot be identified. Include only requested changes.
 - Distinguish capability IDs (e.g. track.normal) from object kinds (e.g. track).
   For operation tasks, use the complete set of capability types needed, including
   appropriate allowed parent capabilities. IDs are types, not requested object instances.
   List each ID at most once. Do not add capabilities for semantics that were not requested.
-- Match each operation's scope_ref to its owning section task, or use report
-  for report operations. Use unique local_ref values for operations. CREATE
-  and ENSURE declare a request-local semantic_ref; parent_ref and anchor_ref
+- A section task's scope_ref is task-level bookkeeping; every nested operation
+  has its own scope_ref. Match each operation scope_ref to its owning task's
+  scope_ref, or use report for report operations. Do not put semantic_ref on a
+  section task. Put semantic_ref on a nested CREATE or ENSURE operation when
+  required. Use unique local_ref values for operations; parent_ref and anchor_ref
   refer to declared objects in the same scope, not to operation refs.
   UPDATE, REMOVE and SET need a natural-language target_clue. SET needs one
   field_values entry. State SET takes a non-null value; state CLEAR takes null.

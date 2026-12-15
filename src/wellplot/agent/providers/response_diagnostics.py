@@ -34,9 +34,11 @@ TRUNCATED_LOCATION = "<truncated>"
 COMPACT_BOOKKEEPING_REASON = (
     "For scalar_intent omit scope_ref, presentation_constraints, capability_ids and operations."
 )
+SECTION_OPERATION_INVENTORY_REASON = "A section task requires a complete operation inventory."
 _CANONICAL_VALIDATION_REASONS = frozenset(
     {
         COMPACT_BOOKKEEPING_REASON,
+        SECTION_OPERATION_INVENTORY_REASON,
         "CREATE requires a request-local semantic_ref.",
         "ENSURE requires a request-local semantic_ref.",
         "UPDATE requires a natural-language target_clue.",

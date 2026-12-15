@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 import copy
 import hashlib
 import json
@@ -267,11 +268,15 @@ def _response_transport(
     requests: list[dict[str, Any]],
     role_schemas: list[str],
     request_captures: list[dict[str, Any]],
+    *,
+    captured_responses: list[dict[str, Any]] | None = None,
 ) -> Callable[[object], httpx.AsyncClient]:
     """Mock only provider HTTP; keep canonical planning and authoring real."""
     plan, report, sections = _cbl_wire_fixtures()
+    captured_response_index = 0
 
     async def respond(request: httpx.Request) -> httpx.Response:
+        nonlocal captured_response_index
         raw_body = await request.aread()
         body = json.loads(raw_body)
         requests.append(body)
@@ -289,6 +294,22 @@ def _response_transport(
                 "chat_template_kwargs": body["chat_template_kwargs"],
             }
         )
+        if captured_responses is not None:
+            if captured_response_index >= len(captured_responses):
+                raise AssertionError("captured campaign response sequence was exhausted")
+            captured = captured_responses[captured_response_index]
+            captured_response_index += 1
+            response_body = base64.b64decode(
+                captured["response_body_base64"],
+                validate=True,
+            )
+            assert hashlib.sha256(response_body).hexdigest() == captured["response_sha256"]
+            return httpx.Response(
+                int(captured["http_status"]),
+                request=request,
+                headers={"content-type": "application/json"},
+                content=response_body,
+            )
         if schema in {"PlannerWirePlan", "_PlannerWirePlan"}:
             response: Any = plan
         elif schema == "ReportSemanticResponse":
@@ -329,10 +350,40 @@ def _response_transport(
     return factory
 
 
+def _campaign_003_captured_responses() -> list[dict[str, Any]]:
+    """Load the seven immutable HTTP response bodies from Campaign 003 custody."""
+    evidence = json.loads(
+        (REPO_ROOT / "tests/fixtures/cbl_campaign_003_captured_http_responses.json").read_text(
+            encoding="utf-8"
+        )
+    )
+    assert evidence["source_archive_sha256"] == (
+        "67e1cb9ba132eb356170d5203897a7c6ff0a637a22feb2cebb5a37c9a4bf254f"
+    )
+    responses = evidence["responses"]
+    assert [item["logical_call_index"] for item in responses] == list(range(1, 8))
+    assert [item["role"] for item in responses] == [
+        "planner",
+        "planner",
+        "report_worker",
+        "section_worker",
+        "section_worker",
+        "planner",
+        "planner",
+    ]
+    return responses
+
+
+@pytest.mark.parametrize(
+    "replay_campaign_003",
+    [False, True],
+    ids=["successful", "captured-failure"],
+)
 def test_authorized_single_case_cbl_campaign_runs_canonical_cli_and_seals(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
+    replay_campaign_003: bool,
 ) -> None:
     """Run the actual D5 CLI path with HTTP mocked and the canonical D4 transaction."""
     test_suffix = _campaign_test_suffix(tmp_path)
@@ -384,6 +435,7 @@ def test_authorized_single_case_cbl_campaign_runs_canonical_cli_and_seals(
     requests: list[dict[str, Any]] = []
     schemas: list[str] = []
     request_captures: list[dict[str, Any]] = []
+    captured_responses = _campaign_003_captured_responses() if replay_campaign_003 else None
     original_factory = d5.create_live_adapter
 
     def create_mocked_adapter(**kwargs: object) -> object:
@@ -402,6 +454,7 @@ def test_authorized_single_case_cbl_campaign_runs_canonical_cli_and_seals(
             requests,
             schemas,
             request_captures,
+            captured_responses=captured_responses,
         )
         return original_factory(**kwargs)
 
@@ -436,6 +489,113 @@ def test_authorized_single_case_cbl_campaign_runs_canonical_cli_and_seals(
             f"{d5.CBL_SCIENTIFIC_BASE_URL}/models",
             "http://192.168.2.140:8080/props",
         ]
+        if replay_campaign_003:
+            assert result["decision"] != "PASS"
+            assert result["completed_turns"] == 1
+            assert result["logical_generation_calls"] == 7
+            assert result["physical_generation_attempts"] == 7
+            assert result["terminal"]["logical_calls_by_role"] == {
+                "planner": 4,
+                "report_worker": 1,
+                "section_worker": 2,
+                "response_agent": 0,
+            }
+            assert result["terminal"]["client_cleanup"] == {"status": "CLOSED"}
+            assert len(requests) == len(request_captures) == 7
+            assert schemas == [
+                "PlannerWirePlan",
+                "PlannerWirePlan",
+                "ReportSemanticResponse",
+                "ReconstructSectionAction",
+                "ReconstructSectionAction",
+                "PlannerWirePlan",
+                "PlannerWirePlan",
+            ]
+            (row,) = result["rows"]
+            assert row["outcome"] == "INCONCLUSIVE"
+            assert row["attribution"] == "PROVIDER_BOUNDARY / STRUCTURED_OUTPUT"
+            assert row["logical_generation_calls"] == 7
+            assert row["physical_attempts"] == 7
+            assert row["logical_calls_by_role"] == {
+                "planner": 4,
+                "report_worker": 1,
+                "section_worker": 2,
+                "response_agent": 0,
+            }
+            assert row["publication_count"] == 0
+            assert row["notebook_continuation_invocations"] == 1
+            assert result["terminal"]["logical_calls_by_compilation"] == {
+                "initial": {
+                    "planner": 2,
+                    "report_worker": 1,
+                    "section_worker": 2,
+                    "response_agent": 0,
+                },
+                "continuation": {
+                    "planner": 2,
+                    "report_worker": 0,
+                    "section_worker": 0,
+                    "response_agent": 0,
+                },
+            }
+            model_io_path = artifact_root / f"{campaign_id}.model-io.jsonl"
+            model_io = [json.loads(line) for line in model_io_path.read_text().splitlines()]
+            logical_results = {
+                item["logical_call_index"]: item
+                for item in model_io
+                if item["event"] == "logical_call_result"
+            }
+            failed_planner = logical_results[7]
+            assert failed_planner["response_reason"] == "schema_validation"
+            issues = failed_planner["validation_shape"]["issues"]
+            assert issues and all(
+                issue["reason"] == "A section task requires a complete operation inventory."
+                for issue in issues
+            )
+            observed_failure = d5._classify_logical_call_failure(
+                [
+                    {
+                        "outcome": failed_planner["engine_outcome"],
+                        "failure_category": failed_planner["failure_category"],
+                    }
+                ]
+            )
+            assert observed_failure is not None
+            assert result["attribution"] == observed_failure[0]
+            assert result["first_divergence"] == d5._first_divergence({}, {}, observed_failure)
+            assert row["attribution"] == observed_failure[0]
+            assert row["failure_category"] == observed_failure[1]
+            assert row["outcome"] != "PASS"
+            assert all(
+                record["physical_attempt"] == 1
+                for record in model_io
+                if record["event"] == "physical_request"
+            )
+            assert all(
+                "task-level scope_ref" in message["content"]
+                for capture in request_captures
+                if capture["response_schema_name"] == "PlannerWirePlan"
+                for message in capture["messages"]
+                if message["role"] == "system"
+            )
+            turn_root = artifact_root / "turns" / "D4-C01-C01"
+            unchanged_draft = load_authoring_document(turn_root / "generated-cbl.log.yaml")
+            from wellplot.mcp.service import create_logfile_draft
+
+            canonical_seed_path = turn_root / "captured-replay-canonical-seed.log.yaml"
+            try:
+                create_logfile_draft(
+                    str(canonical_seed_path),
+                    source_logfile_path=str(turn_root / "cbl-scaffold.log.yaml"),
+                    overwrite=True,
+                    root=REPO_ROOT,
+                )
+                canonical_seed = load_authoring_document(canonical_seed_path)
+            finally:
+                canonical_seed_path.unlink()
+            assert canonical_seed == unchanged_draft
+            assert d5.verify_custody_artifacts(d5.EvidencePaths(artifact_root, campaign_id))
+            return
         assert result["decision"] == "PASS", {
             "decision": result.get("decision"),
             "attribution": result.get("attribution"),

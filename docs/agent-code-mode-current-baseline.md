@@ -1853,3 +1853,148 @@ unchanged. The current proposal candidate is uncommitted and not an executing
 checkpoint. No credentials, endpoint access, live inference, replay, C2, or
 other population was used; `well_log_os-bdn.7` remains IN_PROGRESS.
 DRIFT_CHECK: PASS.
+
+**Campaign 003 bounded corrective — provider-free candidate:** The accepted
+historical campaign remains terminal `INCONCLUSIVE / HARNESS`, with its authority
+consumed and namespace permanently closed. Its archive, terminal, and model-I/O
+fingerprints remain respectively
+`67e1cb9ba132eb356170d5203897a7c6ff0a637a22feb2cebb5a37c9a4bf254f`,
+`2eee4c787e0ce94a6da06ed5c0c1523e2f8f2eeb1db2287d83100090a371c733`, and
+`52ed6d1bfd4243045894044aa864ecf2844a1126baa9c965a4706d58bf13ff57`.
+
+The bounded corrective changes only the existing planner guidance/diagnostic
+and failed-continuation result projection. Operation-form section tasks now
+distinguish required task fields from nested operation fields; the exact local
+complete-inventory validator reason is allowlisted with bounded actionable
+guidance. The independent `scalar_intent` compact bookkeeping restrictions
+remain separate. A failed continuation compilation now returns through the
+existing safe `compile_failed` result instead of comparing its empty obligations
+to pending obligations; successful recompilation still enforces exact original
+obligation and confirmed-target equality before admission/publication. No plan,
+worker response, or executable intent is cached or reused. Reuse of admitted
+semantic decisions across clarification recompilation remains a deferred
+`CONDITIONAL_TECHNIQUE`, requiring demonstrated need and architectural review.
+
+Provider-free replay used the exact seven captured HTTP response bodies, retained
+as test fixture SHA-256
+`e26d8ddadc441ce7c6421e58c57b2afd9340a96c5917ad0b63e73772aa716b9a`; each
+embedded body is checked against its archived digest. Calls 1 and 6 still reject
+for forbidden task-level `semantic_ref`; call 2 remains a valid operation-form
+repair, and the independent compact scalar representation remains valid; call 7
+retains its missing-task-inventory rejection and now produces the specific safe
+diagnostic. The replay completes one failure row after seven logical generations
+and seven mocked physical attempts (planner 4, report 1, section 2, response 0),
+with zero SDK retries, zero publication, unchanged canonical draft, orderly
+client cleanup, and terminal custody. Terminal attribution and first divergence
+are asserted against the existing D5 failure classifier, not a fixture-specific
+classification. This new replay is provider-free evidence and does not rewrite
+the historical Campaign 003 `INCONCLUSIVE / HARNESS` record.
+Execution-count deviation: the captured mock sequence ran three times while
+debugging its test assertions. The first completed transaction reached a test
+assertion that incorrectly equated scaffold and normalized-draft hashes; the
+subsequent two runs passed. No endpoint or live authority was involved, and no
+further replay is permitted for this corrective.
+
+The existing successful full CBL rehearsal passed once in 927.96 seconds:
+eight generations/attempts across two compilations, planner 2, report 2, section
+4, response 0; one verified publication; all CBL-01–09 verifier requirements,
+physical identity, readback, rendering, and custody passed. Focused final rerun
+passed 131 tests, including the complete planner suite, captured-response replay,
+and successful/negative continuation guards. The broader relevant selection
+reported 146 passed, two primary rehearsal nodes were separately run, and the
+previously parent-reproduced
+`test_source_changed_after_persistence_prevents_response_generation` failure;
+that inherited source-freshness debt is preserved, not repaired or counted as a
+pass. No worker, wire schema, compiler, lowerer, or authoring engine changed.
+
+The refreshed production manifest SHA-256 is
+`01326c714374f7ddb3ee561627f457ddefe10bf3763029d9ef911bef8aadda5f`; manifest
+attestation and 98-component single-engine reachability pass. The current D5
+harness fingerprint is
+`dc9102f971d089c3363954797676f506f4c70c99c8e82a4a8aa890682396fbe9`.
+Smoke 005 remains applicable to the unchanged provider/runtime/structured-output
+and canonical execution boundary; the planner wording and failed-compilation
+projection corrective are provider-free qualified only. No new live evidence or
+scientific authority is established. The frozen Proposal 003 remains unchanged
+at SHA-256
+`293d7a9351e5106fb6e0e7adf2dbd3c5ab853d5f17fe985518cb8a5bd306d691`; no
+Campaign 004 proposal, descriptor, authority, or namespace is prepared. No
+endpoint, credential, or inference was used. C2 remains inactive and
+`well_log_os-bdn.7` remains IN_PROGRESS. DRIFT_CHECK: PASS.
+
+**Campaign 003 corrective accepted; Campaign 004 proposal prepared (provider-free):**
+SOL accepted the bounded planner/continuation corrective and its provider-free
+qualification on base `121dfc06f91a50841a0fb5490f0f3c8a0241d2a5`. Campaign 003
+remains terminal `INCONCLUSIVE / HARNESS`, consumed, and permanently closed;
+its archive, terminal, and model-I/O hashes above are unchanged. The separate
+replay of its seven captured response bodies is classified by the existing D5
+classifier as campaign decision `INCONCLUSIVE`, scientific terminal
+`INCONCLUSIVE / PROVIDER`, attribution `PROVIDER_BOUNDARY / STRUCTURED_OUTPUT`,
+first divergence `PROVIDER_OR_STRUCTURED`, row `INCONCLUSIVE`, category
+`invalid_response`; call 7 failed at `schema_validation`. The safe reason was
+`A section task requires a complete operation inventory.` Bounded corrective
+feedback requires operation-form section tasks to carry task-level `scope_ref`,
+nonempty `capability_ids`, and an operation inventory, while keeping nested
+operation scope and semantic references on their operations; these task fields
+do not apply to compact `scalar_intent` tasks. The replay recorded seven logical
+and seven mocked physical calls (planner 4, report 1, section 2, response 0),
+zero retries and publications, unchanged canonical draft, cleanup, and custody.
+It does not alter the original Campaign 003 terminal.
+
+The planner correction distinguishes operation-form task bookkeeping from
+nested operation fields, preserves required task inventory during native
+correction, and supplies bounded validator guidance. Compact representation
+and restrictions remain unchanged. The continuation correction projects a
+failed recompile through the existing `compile_failed` result before
+success-only obligation and confirmed-target equality checks; successful
+continuation still enforces both. No plan, worker response, or executable
+intent is cached. Reuse across clarification recompilation remains deferred
+and conditional. The three initial specialist responses in Campaign 003 passed
+response validation. Evidence supports the existing compact planner-delegation
+boundary, but does not establish scientific completion by Qwen4.
+
+The captured-response test fixture
+`tests/fixtures/cbl_campaign_003_captured_http_responses.json` has SHA-256
+`e26d8ddadc441ce7c6421e58c57b2afd9340a96c5917ad0b63e73772aa716b9a`; it
+contains seven response bodies with source digests and no request headers or
+credentials, and is referenced only by tests. The exact captured-response mock
+ran three times during assertion debugging: the first reached the corrected
+failure projection but stopped on an invalid scaffold-versus-draft hash
+assertion; the subsequent two passed. This deviation is retained, with no
+further replay. Qualification already recorded for this candidate includes
+131 focused passes, a separate successful canonical rehearsal in 927.96 seconds
+with eight generations and one verified publication, and 146 broader passes
+plus the parent-reproduced inherited
+`test_source_changed_after_persistence_prevents_response_generation` failure.
+Counts are not summed across overlapping selections; the inherited failure is
+not counted as a pass or repaired here.
+
+Proposal 004 is prepared at
+`docs/research/WELLPLOT_CBL_CONSTRUCT_QWEN4_SCIENTIFIC_PROPOSAL_004.md` for
+the same exposed `D4-C01:C01`, frozen request, gold, sources, scaffold,
+clarification, runtime, controls, budgets, and acceptance criteria. Its only
+scientific intervention is the bounded planner-guidance bundle; failed
+continuation projection is identified separately as a host-reliability fix.
+No per-phrase causal claim or unseen-case generalization is made. Proposed
+authority `HA-CBL-CONSTRUCT-QWEN4-SCIENTIFIC-004` and namespace
+`wellplot-cbl-construct-qwen4-scientific-live-004` remain unallocated and
+unauthorized. Proposal SHA-256:
+`d432818b57009b72b6183a4285c55c73fa11c4c1066a65c163acda89dac9bf15`.
+
+The existing fixed D5 proposal path now points to Proposal 004. No other
+harness execution behavior changed. Rebound harness SHA-256:
+`86dabc4d720a465397821577afc9df1f0350a16775508fd02ce22b64038079e7`; component
+hashes: D4 script
+`958b49b48feae789039287a01cc191ff7f9900ebbfae7c2f75c4deae4c496d43`, D5
+script `baff7041acb0750e645d54f9a3fdf54ade91617aab7de9161dbd4a5b1422e388`,
+launcher `198acdf78f213fb67ea1693120a2b55bc0935981ec0b404b5b256d8136a2f206`,
+and rehearsal test
+`9637620fee4bce4244793bacd72fff12f010e87c217313f83e9b95326174b358`. The
+production manifest remains SHA-256
+`01326c714374f7ddb3ee561627f457ddefe10bf3763029d9ef911bef8aadda5f` and
+98-component single-engine reachability is unchanged. Proposals 001–003 and
+their outcomes remain byte-for-byte historical evidence. This entry
+supersedes only the preceding statement that no Campaign 004 proposal was
+prepared; it does not create or authorize a descriptor. No endpoint,
+credential, live inference, or further replay was used. C2 remains inactive and
+`well_log_os-bdn.7` remains IN_PROGRESS. DRIFT_CHECK: PASS.
