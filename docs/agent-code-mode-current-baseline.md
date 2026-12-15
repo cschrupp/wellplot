@@ -1811,3 +1811,45 @@ unauthorized. Smoke 005 remains applicable to the existing provider/harness
 mechanism, not live acceptance of the larger output cap. No additional
 engineering smoke is proposed here. No live inference; `well_log_os-bdn.7`
 remains in progress and C2 remains inactive. DRIFT_CHECK: PASS.
+
+**CBL-CONSTRUCT planner-guidance corrective accepted provider-free
+(EMPIRICALLY_SUPPORTED):** SOL accepted the six-file Step 3 corrective on
+base `81f2ce87b55cf0bf860b830df6b6b33bcf219b84`, patch SHA-256
+`0ec3db3e7ee7b0ad8f7d932b5ad63b2d159e7198edd2a566f60062cd9526da9e`.
+Compiled-fact ownership guidance, delegated section reconstruction guidance,
+a generic report/delegation example, and bounded valid-entry cardinality
+feedback use the existing planner wire plan and canonical host attachment;
+no schema, worker, workflow, or engine was added. Report operations still
+cover each obligation exactly once, including equal values owned by distinct
+fields. The existing section worker handles multiple task instances using the
+qualified task-local form; no capability-discovery mechanism was added. The
+focused selection passed 214 tests and the complete mocked scientific
+rehearsal passed 10 tests in 888.15 seconds. The 65 broader delivery-suite
+failures reproduce with the same node IDs and messages on the parent and are
+recorded as inherited debt in `docs/backlog.md`; the two historical CM-59A
+fingerprint guards remain unchanged and are not counted as passes. Actual
+Campaign 001 request/response evidence remains distinct from the accepted
+mock request-size capture and reconstructed synthetic response envelopes; the
+mock artifacts were removed after verification. No live model comprehension
+is established.
+
+SOL explicitly accepts K-06 applicability: accepted live Smoke 005 covers the
+unchanged provider/runtime/structured-output and canonical execution boundary;
+the accepted provider-free full-campaign rehearsal covers same-session host
+continuation, phase accounting, and publication enforcement. No additional
+smoke is required. Live Qwen4 effectiveness of the guidance remains the
+scientific question. Proposal 003,
+`docs/research/WELLPLOT_CBL_CONSTRUCT_QWEN4_SCIENTIFIC_PROPOSAL_003.md`, is a
+bounded successor (SHA-256
+`293d7a9351e5106fb6e0e7adf2dbd3c5ab853d5f17fe985518cb8a5bd306d691`) on the
+same exposed `D4-C01:C01`, with the same frozen
+request, sources, scaffold, clarification, 16,384-token generation control,
+call ceilings, and criteria. Its proposal-path rebind changes only the
+existing fixed D5 path and harness fingerprint. Proposed authority
+`HA-CBL-CONSTRUCT-QWEN4-SCIENTIFIC-003` and namespace
+`wellplot-cbl-construct-qwen4-scientific-live-003` remain unallocated and
+unauthorized; no descriptor is prepared. Campaigns 001 and 002 remain
+unchanged. The current proposal candidate is uncommitted and not an executing
+checkpoint. No credentials, endpoint access, live inference, replay, C2, or
+other population was used; `well_log_os-bdn.7` remains IN_PROGRESS.
+DRIFT_CHECK: PASS.

@@ -649,3 +649,49 @@ latency, and token use. It must not infer semantic correctness or host
 execution from planner-wire output. No workers, persistence, rendering, P8,
 holdout, alternate runner, scorer, semantic engine, or provider adapter is
 authorized.
+
+## CBL Step 3 inherited delivery-suite failures
+
+**Disposition:** inherited regression debt for the accepted six-file planner
+corrective; do not repair or weaken in that slice. The same 65 pytest node IDs
+and failure messages occurred on candidate `81f2ce87b55cf0bf860b830df6b6b33bcf219b84`
+plus patch `0ec3db3e7ee7b0ad8f7d932b5ad63b2d159e7198edd2a566f60062cd9526da9e`
+and parent baseline `79f89cd5273ffcadcc2e5e6d8b61246e08c42ecc` under equivalent
+dependencies, assets and environment. Each run also had 52 passing nodes.
+These failures are not passes and do not establish a newly introduced
+production defect.
+
+- 61 nodes raise `ValueError: Requested color requires inspected source context.`
+  from the existing obligations path (`obligations.py:3429`). They comprise
+  `test_authority_g_captured_response_uses_one_shared_track_binding`,
+  `test_binding_owner_slug_and_display_track_owner_share_identity`,
+  `test_grounding_rejects_duplicate_explicit_identity`,
+  `test_grounding_rejects_partial_channel_overlap`,
+  `test_grounding_rejects_two_owners_assigned_to_one_track`,
+  `test_grounding_signature_preserves_repeated_binding_multiplicity`,
+  `test_grounding_does_not_repair_wrong_structural_kind`,
+  `test_structural_fallback_requires_exact_channel_cardinality`,
+  `test_grounding_rejects_conflicting_exact_and_structural_evidence`,
+  `test_repair_contract_uses_the_previously_bound_track`,
+  `test_unresolved_authority_g_response_is_bounded_before_correction`,
+  `test_incomplete_multitrack_add_track_fails_closed_without_second_call`,
+  `test_correction_identity_drift_is_rejected_with_frozen_binding`;
+  every parametrization of `test_compilation_matrix_c01_c22_has_independent_provenance`
+  (`C01`–`C22`) and `test_migration_matrix_m01_m22_applies_to_identity_bound_capture`
+  (`M01`–`M22`); and
+  `test_cbl_captured_section_output_uses_compiled_request_semantics`,
+  `test_compiled_cbl_presentation_matches_retired_normalizers`,
+  `test_post_lowering_verification_uses_repeated_binding_slot_identity`, and
+  `test_authority_f_planner_phrase_is_not_a_compiled_track_identity`.
+- Four nodes raise `IndexError: pop from empty list` in the existing fake
+  backend at `tests/test_nlp_canonical_delivery_regression.py:106`:
+  `test_canonical_section_worker_ignores_uncompiled_planner_dimension_prose`,
+  `test_canonical_section_worker_marks_lowering_action_error_separately`,
+  `test_canonical_section_worker_exposes_source_labels_without_paths`, and
+  `test_canonical_section_worker_creates_grounded_track_and_curve`.
+
+The two frozen CM-59A fingerprint guards remain unchanged, were excluded from
+this differential result, and are not counted as passing tests. Preserve
+their historical applicability. Reopen this debt only with a separately
+scoped diagnosis; do not alter the Step 3 corrective or historical guard
+contracts to force a green aggregate.

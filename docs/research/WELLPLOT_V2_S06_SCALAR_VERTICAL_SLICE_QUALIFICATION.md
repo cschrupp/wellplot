@@ -630,7 +630,7 @@ generation. DRIFT_CHECK: PASS.
 
 ### Specialist compiled-objective fidelity corrective
 
-The accepted provider-free add-track smoke-002 archive remains unchanged
+The accepted archive for live add-track transaction 002 remains unchanged
 (`291c3536209bc0ed9f8f58f34bc919c0961597d2acdc026577c8d7dcacef7e08`).
 Its structurally valid specialist response chose `add_binding` on the existing
 Main track although the request-owned objective required a new GR track; the
@@ -660,6 +660,25 @@ Serial regression selection for this corrective: 258 passed across the complete
 S06 scalar integration, R3 scalar intents, section work contract, planner and
 workflow tests. Scoped Ruff, format, compilation, production-manifest
 attestation, single-engine reachability and diff checks passed.
+
+### Post-objective-corrective live track smoke 003
+
+SOL accepted implementation `a638117d39af50d8fcdd6f3d2130a7ee5afb5f36`.
+The fresh authorized transaction used one revise call, three generations and
+three physical attempts, zero SDK retries. The planner required one native
+correction; corrected output reached the independent specialist. The specialist
+context carried compiled objective requirements, ownership and request-local
+handles, but the response chose `add_binding` on the existing Main track rather
+than the explicitly requested new GR track. Canonical admission rejected this
+with `worker_contract_action_mismatch` before lowering or mutation. No
+publication, response-agent call or rendering occurred; saved YAML remained
+byte-identical to the bound starting document. Preserve the live failure and
+do not replay. Evidence ZIP:
+`workspace/evaluations/wellplot-s06-scalar-track-smoke-20261130-003-review.zip`,
+SHA-256
+`90cd59e2cbb7ef225d4669ed2a022bf2f9a229a20816f776fa8c0743c035d947`.
+This is one bounded negative observation, not a reason to relax admission or
+claim improved live competence. S06 remains open. DRIFT_CHECK: PASS.
 
 Serial qualification: 200 passed across the scalar integration, R3 scalar
 intent, planner and provider suites. The final expanded ambiguity selection
@@ -936,6 +955,53 @@ has been made under this disposition. The four-turn disposable live campaign
 remains pending explicit authority and the applicable live-safety gate. S06
 remains open. DRIFT_CHECK: PASS.
 
+### Integrated live ordinal qualification 001
+
+Human Authority subsequently authorized the four-turn sequence on the accepted
+provider-free candidate. The executing checkout was
+`cbe8acd47858532b8d6459ce3d15591d8e8e6d08`, a documentation-only successor of
+accepted implementation `346054d4500338482f6890b5f644bcd25175226c`; the
+relevant implementation files match that candidate. Runtime identity was
+`qwen3.6-35b-a3b`, llama.cpp `b12340-b8645ddda`, context 65,536, with the
+accepted configuration fingerprint, temperature 0, thinking disabled, 4,096
+output tokens, and zero SDK retries.
+
+The first evidence namespace completed provider construction and non-generative
+readiness, then ended before `revise()` because local capture setup attempted
+direct assignment to a frozen graph dependency. It is retained as
+`HARNESS_FAILURE_BEFORE_PROVIDER_GENERATION` with zero generation requests,
+logical generations, revise calls, or mutations; its
+review ZIP SHA-256 is
+`eefed1ec53b84f2184b0f597b064e00af173c27954a80fa37bbd4f613ac5cd17`.
+
+The replacement bounded sequence stopped at L1 as required. Its first planner
+response failed the advertised `PlannerWirePlan` JSON Schema and local typed
+validation: it combined work with abstention and included compact-incompatible
+`scope_ref` and `presentation_constraints`. The single native planner
+correction was JSON-Schema-valid and locally typed-valid, but canonical host
+admission rejected it as `planner.scalar_intent_not_authorized` before worker
+dispatch. It classified literal `GR` as semantic rather than physical and
+added `30-23a-3 8117_d.las` to `source_hints` although the request did not name a
+source. The host's authoritative request facts require the literal physical
+channel and no explicit source selector. The goal retained the standard-green
+wording, but downstream interpretation was not reached.
+
+L1 used two logical generations and two HTTP attempts, zero SDK retries, and
+no redirects. Raw usage was 4,892 input tokens, 483 output tokens, and 3,142
+cached input tokens. The saved document remained byte-identical to its
+starting SHA-256
+`4d2081c4bd933ea87d7d42ccc66d7b4ad221fbf42fe4a5fce9d4e99982ac17e1`;
+the existing CALI binding and source SHA-256
+`7e6c69c65713dc33303362ab91b767eb06371fd24a31856add8650e6d3bee1a9` were
+preserved. No specialist, authoring, publication, readback, rendering, or
+response-agent stage ran. L2-L4 were not invoked. The sequence is a live
+planner failure, not an infrastructure failure or successful transaction.
+Evidence ZIP:
+`workspace/evaluations/wellplot-s06-integrated-ordinal-20261203-002-review.zip`,
+SHA-256 `56b5341ce4d4e58fbbd6750c9ed5b544a893febd1c1f93b48c16483fa5cdb6bb`.
+The archive manifest verified. S06 remains open; no prompt, code, or acceptance
+criteria were changed. DRIFT_CHECK: PASS.
+
 ### Planner responsibility corrective (provider-free)
 
 The failed live ordinal campaign remains sealed (review ZIP SHA-256
@@ -977,6 +1043,26 @@ HTTP attempts (four specialist, four response agent), with zero planner
 generations. The nine documented baseline failures and sealed live evidence
 remain unchanged. No live inference. DRIFT_CHECK: PASS.
 
+### Independent acceptance of final planner projection corrective
+
+IR01 is closed at `85f13d0c27c8d77c8298c5efcc213c37d8d3342d`. No further
+provider-free implementation is required. This acceptance does not authorize
+live execution. The next gate is explicit Human Authority authorization for
+the four-turn disposable qualification at this exact implementation, followed
+by the existing non-generative readiness checks. The prior failed campaign
+remains sealed and is not to be replayed. S06 remains open. DRIFT_CHECK: PASS.
+
+### Independent engineering smoke acceptance
+
+SOL accepted `wellplot-s06-host-projection-engineering-live-001` (PASS),
+authority `HA-S06-HOST-PROJECTION-ENGINEERING-001`, at executable
+`85f13d0c27c8d77c8298c5efcc213c37d8d3342d`. The sealed ZIP SHA-256 is
+`765b16a02ae071f92ef2cffdcaf8d37c8bc497597bc362906074018ffe2af541`.
+Independent review verified custody, both HTTP exchanges and schemas,
+host projection, call accounting, saved identity, and presentation.
+The separate L1-L4 authorization binds this smoke and the unchanged runtime,
+subject to fresh readiness. S06 remains open. DRIFT_CHECK: PASS.
+
 ### Deterministic sparse scalar presentation corrective
 
 The scientific campaign `wellplot-s06-integrated-ordinal-20261205-001`
@@ -1002,6 +1088,18 @@ targeted run passed 31 tests; the final replay and related negative selection
 passed five, plus one explicit extra-scale case. Scoped lint, formatting,
 compilation, manifest attestation, 98-component reachability and diff checks
 passed. Known baseline failures were not modified or rerun. No live inference.
+S06 remains open. DRIFT_CHECK: PASS.
+
+### Red engineering smoke acceptance and scientific authority
+
+SOL accepted `wellplot-s06-red-engineering-live-001` (PASS), authority
+`HA-S06-RED-ENGINEERING-001`, at
+`29a4343af407773e276e17173ee35af59fa54819` on llama.cpp
+`b12966-8c5da94e7` (Qwen3.6-35B-A3B, context 65,536). Sealed ZIP SHA-256:
+`8f2c604617cd4e45873944586e3bbf37037ea92ceef1033d87152d218baa58a1`.
+Explicit red passed live; omitted-color completion remains qualified
+provider-free. Human Authority separately authorized the unchanged L1-L4
+sequence bound to this smoke, checkpoint and runtime after fresh readiness.
 S06 remains open. DRIFT_CHECK: PASS.
 
 ### Independent canonical live acceptance and response-fidelity finding
@@ -1032,6 +1130,76 @@ concurrent saved-file edit during no-op response verification and the
 existing failure and freshness cases. Scoped Ruff, compilation, manifest
 attestation, 98-component reachability and diff checks passed. No live
 inference or production activation. S06 remains open. DRIFT_CHECK: PASS.
+
+### Bounded scalar milestone closure and Slice 4 handoff
+
+SOL accepted the response-only corrective at
+`ce62be8a1f508e224300aec74c3b1603dbf5fe33` provider-free. Close only the
+bounded scalar milestone. Live campaign `wellplot-s06-integrated-ordinal-20261205-002`
+retains canonical authoring 4/4, host projection 4/4, presentation completion
+PASS, idempotency 2/2 and response fidelity 2/4. Its original harness PASS
+and sealed digest are unchanged.
+
+**Knowledge Delta.** Promoted: verified, fully resolved saved-state no-ops
+have a deterministic acknowledgment with zero response generations.
+Changed: response projection uses canonical readback and existing freshness
+checks before acknowledging a no-op. Superseded: regenerating an already
+verified no-op outcome in the response agent. Open: LAS successive revision
+coverage and dependent execution qualification. Unchanged: scalar authoring,
+scientific admission, model responses where needed, live fidelity finding,
+dependency restrictions and single-engine ownership. Regression requirement:
+replay the captured L2/L4 decisions provider-free; preserve the no-mutation,
+readback and stale-response protections. No scalar replay needed.
+
+### Slice 4 LAS-REVISE provider-free execution sequence
+
+Use the existing [LAS delivery checklist](../nlp-completion-plan.md) and
+canonical direct notebook composition. Existing unit or boundary evidence
+does not by itself close the integrated LAS rows.
+
+1. **LAS-01/08, grounding prerequisite.** In the existing
+   `enrichment._resolved_section_id()`, exclude empty normalized labels
+   from exact and containment candidates, and reject a normalized-empty
+   explicit hint. Keep exact title/subtitle precedence and fail-closed
+   uniqueness. Extend `test_code_mode_enrichment.py` with unknown hint
+   plus blank subtitle, genuine unique containment plus unrelated blank
+   subtitles, and genuinely ambiguous nonempty matches. Retain all C2
+   execution guards; this fix alone is not activation authority.
+2. **LAS-02/05, independent sparse edits.** Reuse the report metadata
+   admission/postcondition cases and existing grounded scale worker cases
+   in `test_nlp_canonical_delivery_regression.py`. Exercise them through
+   the direct notebook path: change only the requested report/header field,
+   then change one existing curve scale with sibling scales and styles
+   untouched. `UpdateCurveScaleAction` covers scale, not arbitrary
+   existing-curve styling. Qualify any already-supported presentation
+   patch through existing types; if a required field lacks an end-to-end
+   representation, isolate that exact field and do not simulate it through
+   reconstruction. No report or scale runtime change is presumed.
+3. **LAS-03/04/06, prerequisite and fill.** Reuse accepted track/binding
+   addition; use refreshed verified state from the saved prior turn for a
+   separately requested fill through existing `AddFillAction`. Require
+   exact physical endpoints, same track, requested geometry and color.
+   Reuse grounded fill delivery and S2 refreshed-state/postcondition tests
+   in `test_s06_host_safeguards.py`. Test missing, stale, wrong-source or
+   wrong-track endpoints before mutation. Do not substitute baseline split
+   for fixed-baseline or between-curve geometry. The existing two-turn
+   proof does not qualify dependent execution in one request. Defer that
+   activation to separate authority after resolver and custody qualification.
+4. **LAS-02/05/07/08/09, integrated closeout.** Extend the existing canonical
+   notebook transaction fixture, borrowing the real graph's mixed report/
+   section merge regression in `test_code_mode_workflow.py` and publication
+   and stale-source checks in `test_mcp_agentic_transaction.py`. Combine one
+   report edit with one independently grounded section edit, then verify
+   one publication, both objectives, unchanged unrelated state, canonical
+   readback and section/report PNGs. Across the successive turns compare
+   each saved canonical state against its predecessor. Ambiguous or missing
+   selections must leave bytes unchanged and produce an actionable result.
+
+The gap is primarily integrated qualification, not a second workflow.
+Make only the resolver repair and any narrow contract correction shown
+necessary by a failing bounded test. No implementation, dependency-edge
+change, C2 activation or live inference in this handoff. Broader S06 and
+CBL-CONSTRUCT remain open. DRIFT_CHECK: PASS.
 
 ### Slice 4 provider-free candidate
 
@@ -1149,6 +1317,50 @@ enrichment and single-engine convergence). Ruff lint and format,
 compilation, D5 production-manifest attestation, 98-component reachability,
 and diff checks passed. DRIFT_CHECK: PASS.
 
+### Independent Slice 4 provider-free acceptance
+
+SOL accepted `08e86f4bac1d292c6287c3226802f54d0795fc64`: existing-section
+grounding, preservation of authoritative mixed report metadata, and the
+integrated sparse revision sequence. Retain the invalid mixed transaction
+and scalar regressions. No runtime change follows. Qualify the general
+notebook composition without the independent-scalar flag before any
+scientific generation. C2 remains non-executing. DRIFT_CHECK: PASS.
+
+The frozen scientific proposal is
+`workspace/evaluations/wellplot-s4-las-revise-proposal-001/scientific-proposal.json`
+(SHA-256 `c4dbb8b3d31b5b79642b1ce6b9b222fbddfd67dbdde833ff2124b3a2677b4692`).
+It binds the qualified LAS integration fixture, exact four requests,
+expected deltas, inspected source/channel identities and call ceilings.
+It is not executable authority. The authorized non-panel mixed smoke
+stopped at authenticated `/v1/models` readiness with
+`endpoint_unreachable`; no generation or publication occurred.
+
+### Independent Slice 4 corrective acceptance and smoke 002 proposal
+
+On 2026-12-07 SOL independently accepted the bounded planner and collector
+corrective at `fb8fa080258f18585ed249bfb4e867a664b9e8dd`. Verified SHA-256:
+
+- Rejected mock: `4f125811d7540f5e353762f0077960cb42c84cceae6a6fd29816d1fc37e78106`.
+- Successful mock: `5e00d398a2d27cac47cf05ffcfbb4a5200dd58141655c656d0257ce1407a58b5`.
+- Retained collector invocation: `82eb3cf1058970f4e20bcc28e118159c7719e8fad7486797230447f3b0c1aa5a`.
+
+Retain the provider-free regressions for operation-form scale planning with
+both mixed objectives, source-selector interpretation and fail-closed
+admission, and collector accounting even without worker dispatch. This
+acceptance does not change smoke 001's failed disposition or consumed
+authority. No scientific result or runtime activation follows.
+
+The non-executable proposal at `workspace/evaluations/wellplot-s4-las-revise-engineering-002-proposal/proposal.json` binds
+`HA-S4-LAS-REVISE-ENGINEERING-002` and the fresh namespace
+`wellplot-s4-las-revise-engineering-live-002` to the accepted executable, the
+unchanged mixed stimulus, a canonically verified seed, and the expected
+runtime. Use the general direct notebook composition and the accepted
+collector sections only, with one revise, four first-pass generations
+expected, seven logical and physical attempts maximum, zero SDK retries,
+and no more than one publication. Stop at the first unsuccessful transaction
+without replay. Fresh Human Authority confirmation and matching readiness
+are pending. The frozen scientific T1-T4 proposal is unchanged. DRIFT_CHECK: PASS.
+
 ### Qwen4 alternate-runtime diagnostic closeout
 
 SOL independently verified `wellplot-s4-las-revise-qwen4-engineering-live-001`
@@ -1223,6 +1435,36 @@ historical frozen proposal. The parent-reproduced failure is
 `test_section_work_contract.py::test_canonical_worker_accepts_two_operation_bound_sparse_additions`
 (`worker_correction_scope_violation`).
 
+### Independent Slice 4 projection acceptance and Qwen4 smoke 002 preparation
+
+SOL accepted `2ef22b1758efd4a4bfdd2902bd1e5b487fef3cac` provider-free,
+parent `fb8fa080258f18585ed249bfb4e867a664b9e8dd`. Preserve all previous
+negative results and consumed authorities. No production change follows.
+
+The proposed `HA-S4-LAS-REVISE-QWEN4-ENGINEERING-002` descriptor and the
+retained existing collector adaptation are under `workspace/evaluations/wellplot-s4-las-revise-qwen4-engineering-002-proposal/`.
+The guard requires HOST_SPARSE_REVISION_PROJECTION_PASS before specialist
+generation and permits either specialist first. It admits zero planner
+calls, at most two calls per specialist and one response call: three
+expected first-pass and five maximum logical and physical attempts.
+
+Mock HTTP success sealed three calls and one verified publication with
+both edits, unchanged physical GR identity, canonical readback, both
+renders and a truthful injected response (ZIP SHA-256
+`6647afa2af4c2e512011fa74c9b6a47bfb26d2ba5a350f585179794df9e39ea9`).
+An invalid section handle sealed two attempts with no response call,
+publication or saved-state change (ZIP SHA-256
+`68b49d2879b7254eee0977eb4819fe9ed1406d97f925fdaa9a9a396a1ce12c2e`).
+Both had zero planner calls, verified projection and zero SDK retries.
+
+Ollama metadata confirms the previous model digest, version 0.40.21, and
+thinking-off support. The current /api/ps list is empty: active context
+is unverified and must be checked again in the execution context. The
+historical 8,192 active context is not a current readiness result.
+No live invocation or authority consumption occurred. The frozen T1-T4
+proposal remains unchanged; its eventual successor requires separately
+accepted engineering evidence and a 10/16 budget. DRIFT_CHECK: PASS.
+
 ### Qwen4 engineering smoke 002 adjudication and response corrective
 
 SOL independently accepted the canonical transaction at
@@ -1267,6 +1509,69 @@ Scoped provider-free regression: 368 passed (notebook/MCP, planner,
 obligations, direct notebook transactions, scalar vertical slice and
 single-engine convergence). Ruff, format, compilation, manifest attestation,
 98-component reachability and diff checks passed.
+
+### Independent response corrective acceptance and Qwen4 smoke 003 preparation
+
+SOL accepted `7556d53b97d7a7649536111864f4c081d9a55de6` provider-free,
+parent `2ef22b1758efd4a4bfdd2902bd1e5b487fef3cac`. Preserve the live
+canonical authoring acceptance, sealed collector PASS, and independent
+response completeness 1/2 for smoke 002. No runtime change follows.
+
+The unapproved proposal for `HA-S4-LAS-REVISE-QWEN4-ENGINEERING-003`,
+`wellplot-s4-las-revise-qwen4-engineering-live-003`, is under
+`workspace/evaluations/wellplot-s4-las-revise-qwen4-engineering-003-proposal/`. The existing collector requires projection before specialist
+dispatch, exactly zero planner calls, and a complete acknowledgement with
+`verified_sparse_revision` and no response-agent call for engineering PASS.
+Two first-pass and four deterministic-path attempts remain bounded by an
+absolute ceiling of five with at most one eligible fallback call.
+
+The accepted mock sealed two specialist attempts, one publication, both
+renders and complete deterministic delivery (SHA-256
+`4cdcc6b9ee474e30302878731ffb6ced16a767b32506432df68b4f9b2ede5330`).
+A mock-only ineligible acknowledgement allowed one model fallback:
+canonical authoring still passed, but the collector correctly failed the
+deterministic objective at three attempts (SHA-256
+`1d7dde1ba63016082b99d535a1538028d4224773913ccb6a04350bb7c27ccbf0`).
+No unrelated application tests were repeated.
+
+Non-generative metadata matched Qwen4 tag, digest, Ollama version and
+thinking-off support. /api/ps was empty; active context and live readiness
+remain pending. Await fresh Human Authority confirmation and matching
+readiness. The historic scientific proposal is unchanged; after separate
+engineering acceptance its successor must use 7/13/16 first-pass,
+deterministic-path maximum and absolute maximum respectively. No live
+generation, replay, scientific execution or C2 activation. DRIFT_CHECK: PASS.
+
+### Independent engineering smoke 003 acceptance and scientific successor proposal
+
+SOL accepted `wellplot-s4-las-revise-qwen4-engineering-live-003` at
+`7556d53b97d7a7649536111864f4c081d9a55de6`, sealed ZIP SHA-256
+`6c0054a347e3800eee02b26e1fd50a46d172a05b80c5104d4034c262b06737d3`.
+Preserve PASS and consumed `HA-S4-LAS-REVISE-QWEN4-ENGINEERING-003`.
+Canonical authoring 2/2; response truthfulness and completeness PASS 2/2;
+`verified_sparse_revision`; one verified publication. Two generations
+and two physical attempts, zero planner calls, response-agent calls,
+corrections or SDK retries; 82.853 seconds end-to-end. Fresh readiness
+verified 8,192 active context tokens for the qualified Qwen4 runtime.
+Historical smoke 002 response completeness remains 1/2.
+
+Per-role HTTP latency for smoke 002 versus 003 was 11.566 s versus
+68.879 s for report and 7.508 s versus 80.286 s for section, with identical
+per-role input and output token counts. This is an observed runtime
+variation, not a causal result or an investigation or tuning authorization.
+
+K-06 engineering qualification is satisfied for the accepted executable
+and runtime. The non-executable successor is
+`workspace/evaluations/wellplot-s4-las-revise-qwen4-scientific-001-proposal/proposal.json`, SHA-256
+`75e90d57d618a8e16eacd220ec9b26a5aae3f3ffd7cb1c3059e577e723fb3203`.
+It binds the original T1-T4 text and expected deltas, a fresh canonically
+equivalent seed and byte-identical LAS, one shared disposable document,
+and the existing collector and verification boundaries. Per-turn
+first-pass / deterministic-path maximum / absolute maximum:
+T1 1/2/3, T2 1/2/3, T3 3/5/5, T4 2/4/5; total 7/13/16. The historical
+proposal remains sealed and unchanged. Await explicit Human Authority
+confirmation and fresh matching readiness. No campaign invocation,
+additional smoke, performance investigation, or C2 activation. DRIFT_CHECK: PASS.
 
 ### Independent scientific campaign 001 adjudication and bounded fill corrective
 
@@ -1321,6 +1626,105 @@ Derived first-pass / deterministic-path maximum / absolute maximum:
 T1 1/2/3, T2 1/2/3, T3 1/2/3, T4 2/4/5; total 5/10/14 at zero SDK
 retries. These are candidate budgets, not changed historical criteria
 or executable authority. No live calls or scientific replay. DRIFT_CHECK: PASS.
+
+### Independent fill corrective acceptance and T3 engineering preparation
+
+SOL accepted `dd63d9da06edfe0f913a4c1d77ad2b09500d0a94` provider-free,
+parent `7556d53b97d7a7649536111864f4c081d9a55de6`. Promote the bounded host
+projection and verified saved-fill acknowledgement to the active baseline.
+No application change follows from acceptance. Campaign 001 still FAILED,
+its authority remains consumed, T1 and T2 remain accepted, and T4 was not
+run. The sealed archive and exact T2 bytes remain unchanged.
+
+The standalone proposal for `HA-S4-LAS-REVISE-QWEN4-FILL-ENGINEERING-001`
+is under `workspace/evaluations/wellplot-s4-las-revise-qwen4-fill-engineering-001-proposal/`.
+Proposal SHA-256: `fd0c0b0f2183325af0e64f84bbe4c49070bf77631e61d02239a243ca900301ae`.
+The retained collector adapts engineering smoke 003 to one canonical revise,
+zero planner and report calls, at most two section calls, and at most one
+eligible response fallback (1/2/3 first-pass/deterministic/absolute). It
+requires projection before dispatch, disables SDK retries, and records
+campaign-total and last-turn publication counters separately.
+
+Provider-free mock qualification on a byte-exact copy of the accepted T2
+saved document verified:
+
+- Accepted: 1 logical/physical call, one verified publication, exact split
+  on `main.gr.GR.3`, both renders, and `verified_sparse_revision` without
+  response inference. `LAS Review`, linear GR 5-125, and all unrelated
+  canonical state were preserved. ZIP SHA-256:
+  `b46e90d624d94645860320d44e1b8539fa01528ddf68118c55dbfdbed7b8da34`.
+- Fallback: 2 logical/physical calls and one verified publication, but the
+  collector failed the deterministic acknowledgement objective. ZIP SHA-256:
+  `df7d1b88e9bd9b4bad38cfd46b0ef11e6dcf0f492af42d4f8d83ea8335141aa3`.
+- Wrong baseline: `worker_contract_fill_mismatch`, 1 logical/physical call,
+  no publication, and exact T2 bytes preserved. ZIP SHA-256:
+  `9544452a611bd6b3f27b205fce8865ccb07a4ef8141adde98e58bf28f417fe5b`.
+
+All three evidence manifests and archives verified; production manifest
+attestation, single-engine reachability and diff checks passed. Non-generative
+LAN metadata matched the qualified Ollama version, tag, digest, architecture,
+quantization, chat template and thinking-disabled support. No active instance
+was present in `/api/ps`; fresh launch readiness must verify the exact runtime
+and 8,192 active context tokens after operator load. This is not an
+application failure. No generation or live namespace creation occurred.
+
+The proposal is non-executable pending explicit Human Authority confirmation.
+Only after independent T3 engineering acceptance may a fresh integrated
+scientific proposal be prepared, with the original stimuli and 5/10/14 total
+budget. Do not substitute historical turn results for an integrated run.
+C2 remains non-executing. DRIFT_CHECK: PASS.
+
+### Independent T3 engineering smoke 003 acceptance and scientific successor
+
+SOL accepted `wellplot-s4-las-revise-qwen4-fill-engineering-live-003` at
+`5958a49395b869a94095306d900eebdd35908a45`. Archive SHA-256:
+`566aae0cb108ba0941703ad106b3cf998f665b6696ec48f6afd6035d8e86c2d0`.
+PASS: one specialist generation, one HTTP attempt, one verified publication,
+and complete deterministic acknowledgement. SOL verified the saved YAML
+diff contains only the seven fill-definition lines; the T2 header, scale,
+binding identity and unrelated state were preserved. End-to-end 14.351 s,
+HTTP 11.331 s, 1,613 input and 43 output tokens. Preserve consumed authority
+`HA-S4-LAS-REVISE-QWEN4-FILL-ENGINEERING-003`, the 001 timeout, the 002
+contract rejection and the original failed scientific campaign.
+
+The successor proposal for `HA-S4-LAS-REVISE-QWEN4-SCIENTIFIC-002` is at
+`workspace/evaluations/wellplot-s4-las-revise-qwen4-scientific-002-proposal/proposal.json`,
+SHA-256 `ed586013527f17268ec592e2a21830cfa1dff93209af39a0b5d642eaf58eb3f6`.
+It binds the accepted checkpoint and smoke, exact frozen stimuli and deltas,
+and a fresh byte-identical copy of the original starting seed, not the T2
+engineering seed. The collector requires host projection and deterministic
+acknowledgements on all four turns, verifies T3 fill preservation on T4,
+and stops on the first failure without replay. Per-turn limits: 1/2/3,
+1/2/3, 1/2/3, 2/4/5; total 5/10/14, with zero SDK retries.
+
+The advisory readiness probe matched the Ollama version and model digest
+but observed 65,536 active context tokens. Fresh launch readiness must
+match the accepted 8,192-token identity before STARTED. No runtime settings
+were changed. No scientific invocation or C2 activation. DRIFT_CHECK: PASS.
+
+### Final independent Slice 4 scientific acceptance
+
+SOL independently accepted campaign `wellplot-s4-las-revise-qwen4-scientific-live-002`
+and the bounded baseline-split worker example corrective at
+`5958a49395b869a94095306d900eebdd35908a45`. Disposition: **PASS, 4/4;
+Slice 4 LAS-REVISE closed.** Authority
+`HA-S4-LAS-REVISE-QWEN4-SCIENTIFIC-002` is consumed.
+
+- Frozen proposal SHA-256: `ed586013527f17268ec592e2a21830cfa1dff93209af39a0b5d642eaf58eb3f6`.
+- Sealed archive SHA-256: `a312eecc67f902877d13ef7eb4e3374f68b3166608b78aec116a2b84e4fe5943`.
+- Final saved YAML SHA-256: `7c4cd7e7f957cce0d59b635d892a68fb67cac85e37b0251ec96572a83b61a53e`.
+
+Five logical generations and five physical attempts: two report and three
+section calls; zero planner calls, response-agent calls, corrections or SDK
+retries. Four verified publications and four complete, truthful deterministic
+acknowledgements. Total turn execution time 52.509 s; 7,005 input and 145 output
+tokens. The independent T3/T4 saved-state comparison found only the authorized
+well-header value and two GR scale bounds changed; the exact T3 fill survived.
+
+No further LAS-REVISE experiment, engineering smoke or correction. Prior
+failures, frozen proposals, archives and consumed authorities are preserved.
+Slice 5 CBL-CONSTRUCT review reuses the qualified components but does not
+inherit LAS scientific acceptance. Broader S06 remains open. DRIFT_CHECK: PASS.
 
 ### Slice 5 CBL-CONSTRUCT provider-free candidate
 
@@ -1687,3 +2091,73 @@ candidate changes no execution mechanism, but independent review must confirm
 the serialization-only output parameter and the successor bindings before any
 fresh Human Authority. No endpoint or credential access occurred. Keep
 `well_log_os-bdn.7` in progress and C2 inactive. DRIFT_CHECK: PASS.
+
+### SOL Step 3 planner-guidance corrective acceptance and Campaign 003 preparation
+
+SOL accepted the provider-free planner-guidance corrective at candidate base
+`81f2ce87b55cf0bf860b830df6b6b33bcf219b84`, with reviewed six-file patch
+SHA-256
+`0ec3db3e7ee7b0ad8f7d932b5ad63b2d159e7198edd2a566f60062cd9526da9e`.
+Mechanically verified candidate fingerprints:
+
+| File | SHA-256 |
+| --- | --- |
+| `src/wellplot/agent/code_mode/planner.py` | `98235ada769e67e0ce7f4f40ead75671d4417030fb6de77fc2cb761c8951766d` |
+| `docs/architecture/D5_SINGLE_ENGINE_PRODUCTION_MANIFEST.json` | `2ee27c08ce7e5956c39b9960003156a708aceac1889d381bb1f53aabf2284fb8` |
+| `tests/test_code_mode_planner.py` | `a8ed89116f93b5209b277aaa0c2cd97893e0dbbeb12a8c5ec9683dc696e93c93` |
+| `tests/test_code_mode_report_operation_contract.py` | `d7e962795ca4a0befac98320fe6cb4ff4f2047e57d7c7abc4537eef2bc6d3dd1` |
+| `tests/test_code_mode_workflow.py` | `44c6db9d9559ac6d78df4495d576b8007c6f3fe577775378c741936e8e8a0cfb` |
+| `tests/test_cm59a_r2c_a_schema_validation_shape_diagnostic.py` | `7e0d2a0f1d1c3776a88603989e012465f159f0152c81320d4b25752ccef6badb` |
+
+The accepted focused qualification (214 passed) and canonical mocked
+scientific rehearsal (10 passed in 888.15 seconds) are preserved; neither was
+rerun for this documentation/path-binding preparation. The differential
+delivery selection had 65 failures and 52 passes on both the candidate and
+parent baseline with identical failure node IDs and messages. All 65 are
+classified inherited for this corrective, not passing results: 61 raised
+`ValueError: Requested color requires inspected source context.` and four
+raised `IndexError: pop from empty list` in existing fake-backend tests. Exact
+affected node IDs and the preserved CM-59A guards are recorded in
+`docs/backlog.md`. No unrelated delivery test or guard was changed.
+
+The Knowledge Delta is bounded: compiled facts can be attached and
+coverage-checked without requiring provenance or shared section facts to be
+reproduced as planner operations; report operations remain necessary and must
+cover each obligation exactly once, including equal values owned by distinct
+fields; and the existing section worker supports multiple task instances.
+Existing task-local syntax and the generic example suffice for the qualified
+mocked transaction; no capability-discovery mechanism was added. Cardinality
+feedback distinguishes a minimum of valid entries from raw list length.
+These provider-free findings do not establish live model understanding.
+
+SOL explicitly accepts K-06 applicability. Live Smoke 005 qualifies the
+unchanged provider/runtime/structured-output and canonical execution boundary;
+the accepted provider-free full-campaign rehearsal qualifies same-session
+continuation, per-phase accounting and publication enforcement. Reconstructed
+mock responses are not an archived raw campaign result and remain distinct
+from actual captured request contexts and live Campaign 001 evidence. The
+remaining question is Qwen4's scientific use of the consolidated guidance.
+
+Successor proposal 003 is prepared, not authorized:
+`docs/research/WELLPLOT_CBL_CONSTRUCT_QWEN4_SCIENTIFIC_PROPOSAL_003.md`,
+SHA-256
+`293d7a9351e5106fb6e0e7adf2dbd3c5ab853d5f17fe985518cb8a5bd306d691`. It
+retains the exposed `D4-C01:C01`, frozen request,
+sources, scaffold, gold, exact clarification, runtime, 16,384-token output
+limit, existing call/publication ceilings, and acceptance criteria. The only
+execution-harness change is the existing fixed proposal path, now rebound to
+proposal 003. Harness bundle SHA-256
+`093e49917c9c0edddab3383dff84c7cfbe408b1434bacb2cc460251b41725e9c`; D4
+adapter `958b49b48feae789039287a01cc191ff7f9900ebbfae7c2f75c4deae4c496d43`,
+D5 runner `0637f30af6614415d4b428e5e473b7715f5280e372ea4ea078d8dd34abbbaca5`,
+launcher `198acdf78f213fb67ea1693120a2b55bc0935981ec0b404b5b256d8136a2f206`,
+and rehearsal test
+`b4c4b7047e1d9eaa2aec09273dc5e5560742590b181b24b16039ab19292b8743`.
+Production manifest remains SHA-256
+`2ee27c08ce7e5956c39b9960003156a708aceac1889d381bb1f53aabf2284fb8`.
+Campaigns 001 and 002 proposal/evidence identities remain unchanged. Proposed
+authority `HA-CBL-CONSTRUCT-QWEN4-SCIENTIFIC-003` and namespace
+`wellplot-cbl-construct-qwen4-scientific-live-003` remain unallocated; no
+descriptor, credentials, endpoint access, inference, replay, commit, or push
+was performed. Keep `well_log_os-bdn.7` IN_PROGRESS and C2 inactive.
+DRIFT_CHECK: PASS.

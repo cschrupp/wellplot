@@ -189,6 +189,43 @@ def test_validation_shape_is_bounded_and_sorted() -> None:
     )
 
 
+@pytest.mark.parametrize(
+    ("count", "valid", "cardinality_error"),
+    [(21, True, "too_long"), (33, False, "too_short"), (0, True, "too_short")],
+)
+def test_report_operation_cardinality_feedback(
+    count: int, valid: bool, cardinality_error: str
+) -> None:
+    """Distinguish raw overflow from a minimum evaluated after item validation."""
+    from wellplot.agent.code_mode.planner import _schema_failure_diagnostic
+
+    operations = [
+        {
+            "local_ref": f"op-{index}",
+            "scope_ref": "report",
+            "verb": "SET",
+            "object_kind": "report_field",
+            "field_values": [{"field": "metadata", "state": "SET", "value": "Synthetic"}],
+            **({"target_clue": "well"} if valid else {}),
+        }
+        for index in range(count)
+    ]
+    error = _run(
+        {
+            "version": "wellplot.semantic-plan.v2",
+            "summary": "Report cardinality",
+            "report_task": {"goal": "Set heading", "operations": operations},
+        },
+        _PlannerWirePlan,
+    )
+    diagnostic = _schema_failure_diagnostic(error)
+    issue = next(item for item in diagnostic["issues"] if item["error_type"] == cardinality_error)
+    assert issue["location"] == ["report_task", "operations"]
+    if cardinality_error == "too_short":
+        assert "not raw items" in issue["constraint"]
+    assert "Synthetic" not in str(diagnostic)
+
+
 def test_allowlisted_planner_operation_reason_is_projected() -> None:
     """Canonical local SemanticOperation failures retain one safe reason."""
     payload = {

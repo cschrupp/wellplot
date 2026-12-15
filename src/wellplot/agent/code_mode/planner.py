@@ -73,10 +73,12 @@ _SCHEMA_CORRECTION_INSTRUCTION = (
 )
 
 _COMPILED_REQUEST_GUIDANCE = (
-    "These host-compiled facts are already established from USER REQUEST. Represent "
-    "every fact in the planner task named by planner_task and preserve its owner_kind "
-    "and owner_ref. For mixed report and section facts, include both report_task and "
-    "the matching section_tasks. Do not omit, weaken, duplicate, or reassign a fact. "
+    "The host attaches these authoritative USER REQUEST facts to their report or "
+    "section tasks and checks scope coverage. Select all required tasks and scopes; "
+    "for mixed work, include both report_task and the matching section_tasks. "
+    "do not serialize fact provenance or repeat shared section facts as operations "
+    "in delegated reconstruction. Report operations must still cover every report "
+    "obligation exactly once. Do not omit, weaken, or reassign requested work. "
     "Facts are not exhaustive: preserve other explicit objectives, selectors, "
     "constraints, and exclusions in USER REQUEST. They do not authorize additional "
     "work. If a fact cannot be represented faithfully, abstain rather than inventing "
@@ -2837,6 +2839,11 @@ def _schema_failure_diagnostic(error: Exception) -> dict[str, object]:
                         "satisfy the declared response-schema constraint",
                     ),
                 }
+                if issue.error_type == "too_short" and issue.location[-1:] == ("operations",):
+                    item["constraint"] = (
+                        f"return 1 to {MAX_SEMANTIC_OPERATIONS} valid operations; fix invalid "
+                        "entries first. The minimum may count only valid entries, not raw items."
+                    )
                 if issue.reason is not None:
                     item["reason"] = issue.reason
                 projected_issues.append(item)
@@ -3227,6 +3234,23 @@ only requested changes.
   document_snapshot evidence and no channel_clue. Use supplied evidence refs.
   Uninspected or unavailable sources are not evidence of channel absence.
 
+DELEGATED RECONSTRUCTION AND REPORT COVERAGE
+In reconstruct mode, to reconstruct a resolved existing section, declare one
+ENSURE section with its own scope_ref and semantic_ref, without field_values,
+placement, conditions or presentation_constraints. Include the requested
+capability types. The host attaches compiled scope and shared presentation facts;
+the section specialist decides detailed presentation within those requirements.
+Preserve residual requirements in the task goal or constraints, including
+distinct requested presentations of the same physical channel. Do not enumerate
+track and binding operations for this delegated form. This is not sparse revision.
+Report work still needs operations covering each compiled obligation exactly once.
+Group metadata assignments in an ENSURE report_field only when every value maps
+unambiguously to its compiled field. For equal values owned by different fields,
+use individually addressed SETs with the exact field clues. semantic_ref names a
+request-local declaration; target_clue addresses the requested object or slot.
+Preserve ordered service-title and remark slots; encode each structured remark
+as a JSON string with title and text, and keep tail_enabled separate.
+
 PRESERVE INTENT OR ABSTAIN
 Keep explicit requirements, exclusions, repeated binding requests, track
 kinds, scale types, numeric bounds, units, direction, raster and sample-axis
@@ -3238,6 +3262,59 @@ abstention (ambiguous, unsupported or missing_context) and list what remains
 unresolved, without work tasks. Do not guess or silently drop part of a mixed request.
 
 SYNTHETIC EXAMPLES (complete responses; not work for the current request)
+Request (reconstruct):
+Well: Cedar 8
+Company: North Lab
+Field: Cedar
+County: Cedar
+Use these service titles, in order: "Survey", "Reference".
+
+Include the remarks:
+1. Review — Check calibration.
+
+Include the tail.
+Reconstruct the logs in the East section and in the West section.
+For each pass:
+Track Raw: normal, width 25 mm.
+Track Reference: normal, width 25 mm.
+On Raw: DTC -> Raw, linear 40..140, #111111, width 1.
+On Reference: DTC -> Reference, linear 40..140, #333333, width 1.
+{
+  "version":"wellplot.semantic-plan.v2",
+  "summary":"Populate the report and reconstruct East and West.",
+  "report_task":{"goal":"Populate heading, service titles, remark and tail.",
+    "capability_ids":["report.standard"],
+    "operations":[
+      {"local_ref":"heading","scope_ref":"report","verb":"ENSURE",
+        "object_kind":"report_field","semantic_ref":"metadata",
+        "field_values":[{"field":"metadata","state":"SET","value":"Cedar 8"},
+          {"field":"metadata","state":"SET","value":"North Lab"}]},
+      {"local_ref":"field","scope_ref":"report","verb":"SET","object_kind":"report_field","target_clue":"field",
+        "field_values":[{"field":"metadata","state":"SET","value":"Cedar"}]},
+      {"local_ref":"county","scope_ref":"report","verb":"SET","object_kind":"report_field","target_clue":"county",
+        "field_values":[{"field":"metadata","state":"SET","value":"Cedar"}]},
+      {"local_ref":"service-1","scope_ref":"report","verb":"SET","object_kind":"report_field","target_clue":"service_title.1",
+        "field_values":[{"field":"service_title","state":"SET","value":"Survey"}]},
+      {"local_ref":"service-2","scope_ref":"report","verb":"SET","object_kind":"report_field","target_clue":"service_title.2",
+        "field_values":[{"field":"service_title","state":"SET","value":"Reference"}]},
+      {"local_ref":"remark","scope_ref":"report","verb":"SET","object_kind":"report_field","target_clue":"remark.1",
+        "field_values":[{"field":"remark","state":"SET",
+          "value":"{\\"text\\": \\"Check calibration.\\", \\"title\\": \\"Review\\"}"}]},
+      {"local_ref":"tail","scope_ref":"report","verb":"SET","object_kind":"report_field","target_clue":"tail",
+        "field_values":[{"field":"tail_enabled","state":"SET","value":true}]}]},
+  "section_tasks":[
+    {"goal":"Reconstruct East with separate Raw and Reference DTC presentations.",
+      "existing_section_hint":"East",
+      "scope_ref":"east","capability_ids":["section.log_plot","track.normal","binding.curve"],
+      "operations":[{"local_ref":"ensure-east","scope_ref":"east","verb":"ENSURE",
+        "object_kind":"section","semantic_ref":"east-section"}]},
+    {"goal":"Reconstruct West with separate Raw and Reference DTC presentations.",
+      "existing_section_hint":"West",
+      "scope_ref":"west","capability_ids":["section.log_plot","track.normal","binding.curve"],
+      "operations":[{"local_ref":"ensure-west","scope_ref":"west","verb":"ENSURE",
+        "object_kind":"section","semantic_ref":"west-section"}]}]
+}
+
 Request: In Survey, plot DTCX from sonic.las on the Transit track.
 {
   "version":"wellplot.semantic-plan.v2","summary":"Plot DTCX.",

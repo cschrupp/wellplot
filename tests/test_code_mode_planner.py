@@ -2416,7 +2416,10 @@ def test_schema_correction_passes_only_allowlisted_validator_reason() -> None:
         {
             "location": ["section_tasks", "*", "operations"],
             "error_type": "too_short",
-            "constraint": "provide the required minimum number of items or characters",
+            "constraint": (
+                "return 1 to 20 valid operations; fix invalid entries first. "
+                "The minimum may count only valid entries, not raw items."
+            ),
         },
         {
             "location": ["section_tasks", "*", "operations", "*"],
@@ -2481,7 +2484,10 @@ def test_schema_correction_contains_bounded_validation_location_and_type() -> No
         {
             "location": ["report_task", "operations"],
             "error_type": "too_short",
-            "constraint": "provide the required minimum number of items or characters",
+            "constraint": (
+                "return 1 to 20 valid operations; fix invalid entries first. "
+                "The minimum may count only valid entries, not raw items."
+            ),
         }
     ]
 

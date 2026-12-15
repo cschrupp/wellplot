@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+
 import pytest
 
 from wellplot.agent.code_mode.canonical_workers import (
@@ -11,7 +13,16 @@ from wellplot.agent.code_mode.canonical_workers import (
 )
 from wellplot.agent.code_mode.enrichment import HeaderSlotInspectionSummary, ReportContext
 from wellplot.agent.code_mode.obligations import compile_request_contract
-from wellplot.agent.code_mode.planner import ReportTask, SemanticFieldValue, SemanticOperation
+from wellplot.agent.code_mode.planner import (
+    _PLANNER_SYSTEM_PROMPT,
+    ReportTask,
+    SemanticFieldValue,
+    SemanticOperation,
+    _attach_compiled_requirements,
+    _canonical_plan_from_wire,
+    _PlannerWirePlan,
+    _validate_extraction_coverage,
+)
 from wellplot.agent.code_mode.worker_contracts import (
     ReportOperationContract,
     ReportOperationContractEntry,
@@ -19,6 +30,64 @@ from wellplot.agent.code_mode.worker_contracts import (
     build_report_operation_contract,
     resolve_report_metadata,
 )
+
+
+def test_compound_prompt_example_report_can_be_grounded() -> None:
+    """Check the actual example, including equal values with different owners."""
+    example = _PLANNER_SYSTEM_PROMPT.split("Request (reconstruct):\n", 1)[1]
+    request, response = example.split('\n{\n  "version"', 1)
+    wire = _PlannerWirePlan.model_validate(
+        json.loads('{\n  "version"' + response.split("\n\nRequest:", 1)[0])
+    )
+    assert wire.report_task is not None
+    assert [task.scope_ref for task in wire.section_tasks] == ["east", "west"]
+    assert all(len(task.operations) == 1 for task in wire.section_tasks)
+    compilation = compile_request_contract(request)
+    compiled = compilation.requirements
+    assert [scope.selector_text for scope in compiled.scopes.scopes] == ["East", "West"]
+    assert compiled.shared_scope_rules
+    plan = _attach_compiled_requirements(
+        _canonical_plan_from_wire(wire), compilation, request=request
+    )
+    _validate_extraction_coverage(plan)
+    for task in plan.section_tasks:
+        channels = [
+            fact
+            for fact in task.obligations
+            if fact.owner_kind.value == "binding" and fact.field == "channel"
+        ]
+        assert [fact.value for fact in channels] == ["DTC", "DTC"]
+        assert len({fact.slot_key for fact in channels}) == 2
+    report = plan.report_task
+    assert report is not None
+    keys = ("well", "company", "field", "county", "service.1", "service.2")
+    context = ReportContext(
+        snapshot_id="example",
+        header_slots=tuple(
+            HeaderSlotInspectionSummary(slot_id=key, key=key, label=key) for key in keys
+        ),
+        general_slot_ids=keys[:4],
+        service_title_slot_ids=keys[4:],
+    )
+    contract = build_report_operation_contract(report, context)
+    assert len(contract.entries) == 8
+    assert {entry.target for entry in contract.entries if entry.value == "Cedar"} == {
+        "general.field",
+        "general.county",
+    }
+    assert [entry.order_index for entry in contract.entries if entry.field == "service_title"] == [
+        1,
+        2,
+    ]
+    heading, field, county, *remaining = report.operations
+    grouped = heading.model_copy(
+        update={"field_values": heading.field_values + field.field_values + county.field_values}
+    )
+    with pytest.raises(SectionWorkContractError) as failure:
+        build_report_operation_contract(
+            report.model_copy(update={"operations": (grouped, *remaining)}), context
+        )
+    assert failure.value.code == "report_operation_fact_unresolved"
 
 
 @pytest.mark.parametrize(

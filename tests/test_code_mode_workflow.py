@@ -32,6 +32,8 @@ from wellplot.agent.code_mode.planner import (
     SemanticPlan,
 )
 from wellplot.agent.code_mode.state import WorkerOutcome
+from wellplot.agent.code_mode.typed_section_worker import CanonicalSectionWorker
+from wellplot.agent.code_mode.worker_contracts import SectionWorkContract
 from wellplot.agent.code_mode.workflow import (
     CodeModeGraphDependencies,
     _planner_source_summary,
@@ -705,6 +707,64 @@ def test_s06_between_curves_request_stops_before_enrichment_and_workers() -> Non
     assert failure.value.code == "dependency_execution_not_authorized"
     assert not enricher.contexts
     assert not workers.completion_order
+
+
+@pytest.mark.parametrize("count", [1, 2, 3])
+@pytest.mark.parametrize("mismatch", [False, True])
+def test_dispatch_reuses_section_worker_with_task_local_context(
+    count: int, mismatch: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Exercise canonical dispatch with a spy at the existing worker boundary."""
+    names = ("East", "West", "Central")[:count]
+    received = {}
+    worker = CanonicalSectionWorker(backend=None)  # type: ignore[arg-type]
+
+    async def compile_spy(
+        self: CanonicalSectionWorker,
+        *,
+        context: EnrichedSemanticContext,
+        work_contract: SectionWorkContract,
+        **_kwargs: object,
+    ) -> ProgramExecutionResult:
+        assert self is worker
+        (task,) = context.plan.section_tasks
+        (section,) = context.sections
+        (source,) = section.sources
+        received[task.goal] = (source.candidate_id, work_contract.source_handle)
+        return _result(AuthoringDocumentIntent(sections=[{"section_id": task.goal}]))
+
+    monkeypatch.setattr(CanonicalSectionWorker, "compile", compile_spy)
+
+    class ScopedEnricher:
+        def enrich(self, *, plan: SemanticPlan, **_kwargs: object) -> EnrichedSemanticContext:
+            contexts = []
+            for name, section in zip(names, _section_contexts(plan), strict=True):
+                source = section.sources[0].model_copy(update={"candidate_id": name})
+                index = 9 if mismatch and not contexts else section.task_index
+                contexts.append(
+                    section.model_copy(update={"sources": (source,), "task_index": index})
+                )
+            return EnrichedSemanticContext(
+                plan=plan, sections=tuple(contexts), report=ReportContext()
+            )
+
+    plan = SemanticPlan(
+        summary="Scoped sections",
+        section_tasks=tuple(
+            SectionTask(goal=name, capability_ids=("section.log_plot",)) for name in names
+        ),
+    )
+    graph = _graph(plan, _Workers(), section_compiler=worker, enricher=ScopedEnricher())
+    if mismatch:
+        with pytest.raises(ValueError, match="context order"):
+            asyncio.run(graph.ainvoke(_state(plan)))
+        assert not received
+    else:
+        asyncio.run(graph.ainvoke(_state(plan)))
+        assert {goal: source for goal, (source, _) in received.items()} == {
+            name: name for name in names
+        }
+        assert all(handle for _, handle in received.values())
 
 
 def test_dispatch_failure_records_context_order_error() -> None:
