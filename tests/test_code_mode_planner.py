@@ -642,6 +642,72 @@ def test_provider_schema_requires_work_unit_and_revision_hint_key() -> None:
         )
 
 
+def test_report_wire_schema_requires_explicit_operation_or_delegation_form() -> None:
+    """Advertise and validate the two exclusive report-task representations."""
+    schema = _PlannerWirePlan.model_json_schema()
+    delegation = {
+        "version": "wellplot.semantic-plan.v2",
+        "summary": "Update compiled report fields.",
+        "report_task": {
+            "goal": "Update compiled report fields.",
+            "capability_ids": ["report.standard"],
+            "delegation": "compiled_obligations",
+            "operations": [],
+        },
+    }
+    explicit_operation = {
+        "version": "wellplot.semantic-plan.v2",
+        "summary": "Update the report title.",
+        "report_task": {
+            "goal": "Update the report title.",
+            "operations": [
+                {
+                    "local_ref": "set-title",
+                    "scope_ref": "report",
+                    "verb": "SET",
+                    "object_kind": "report_field",
+                    "target_clue": "title",
+                    "field_values": [{"field": "title", "state": "SET", "value": "Review"}],
+                }
+            ],
+        },
+    }
+    invalid_forms = []
+    unmarked_empty = json.loads(json.dumps(delegation))
+    del unmarked_empty["report_task"]["delegation"]
+    invalid_forms.append(unmarked_empty)
+    delegated_with_operations = json.loads(json.dumps(delegation))
+    delegated_with_operations["report_task"]["operations"] = explicit_operation["report_task"][
+        "operations"
+    ]
+    invalid_forms.append(delegated_with_operations)
+    delegated_with_presentation = json.loads(json.dumps(delegation))
+    delegated_with_presentation["report_task"]["presentation_constraints"] = [
+        {
+            "scope_ref": "report",
+            "item_ref": "set-title",
+            "relation": "before",
+            "anchor_ref": "set-title",
+        }
+    ]
+    invalid_forms.append(delegated_with_presentation)
+    delegated_unknown = json.loads(json.dumps(delegation))
+    delegated_unknown["report_task"]["delegation"] = "all_report_facts"
+    invalid_forms.append(delegated_unknown)
+    delegated_extra_field = json.loads(json.dumps(delegation))
+    delegated_extra_field["report_task"]["operation_mode"] = "host"
+    invalid_forms.append(delegated_extra_field)
+
+    assert Draft202012Validator(schema).is_valid(delegation)
+    assert _PlannerWirePlan.model_validate(delegation).report_task is not None
+    assert Draft202012Validator(schema).is_valid(explicit_operation)
+    assert _PlannerWirePlan.model_validate(explicit_operation).report_task is not None
+    for payload in invalid_forms:
+        assert not Draft202012Validator(schema).is_valid(payload)
+        with pytest.raises(ValidationError):
+            _PlannerWirePlan.model_validate(payload)
+
+
 _CAPTURED_D4_L01_T2_RESPONSES = (
     json.loads(
         r"""{

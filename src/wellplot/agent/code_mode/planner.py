@@ -49,9 +49,11 @@ from .obligations import (
     ScopeBindingStatus,
     ScopeDeclaration,
     compile_request_contract,
+    extract_supported_anchors,
     is_bounded_baseline_split,
     is_dependency_bearing_request,
     verify_anchor_coverage,
+    verify_obligation_spans,
     verify_standalone_baseline_split,
 )
 
@@ -85,8 +87,13 @@ _COMPILED_REQUEST_GUIDANCE = (
     "section tasks and checks scope coverage. Select all required tasks and scopes; "
     "for mixed work, include both report_task and the matching section_tasks. "
     "do not serialize fact provenance or repeat shared section facts as operations "
-    "in delegated reconstruction. Report operations must still cover every report "
-    "obligation exactly once. Do not omit, weaken, or reassign requested work. "
+    "in delegated reconstruction. For report work, use exactly one form: explicit "
+    "nonempty operations covering every compiled report obligation, or the explicit "
+    "delegation value 'compiled_obligations' with an empty operations list and no "
+    "presentation constraints when all requested report work is fully covered by "
+    "compiled facts. The host materializes those operations; do not repeat them. "
+    "Never use delegation for unresolved, unsupported, or residual report work. "
+    "Do not omit, weaken, or reassign requested work. "
     "Facts are not exhaustive: preserve other explicit objectives, selectors, "
     "constraints, and exclusions in USER REQUEST. They do not authorize additional "
     "work. If a fact cannot be represented faithfully, abstain rather than inventing "
@@ -216,6 +223,7 @@ class ReportTask(_SemanticModel):
     capability_ids: tuple[str, ...] = ()
     requirements: tuple[str, ...] = ()
     constraints: tuple[str, ...] = ()
+    delegation: Literal["compiled_obligations"] | None = Field(default=None, exclude=True)
     operations: tuple[SemanticOperation, ...] = Field(
         default=(), max_length=MAX_SEMANTIC_OPERATIONS
     )
@@ -279,6 +287,28 @@ class SectionTask(_SemanticModel):
         return values
 
 
+def _report_delegation_schema(schema: dict[str, object]) -> None:
+    """Advertise the mutually exclusive report operation representations."""
+    constraints = schema.setdefault("allOf", [])
+    if not isinstance(constraints, list):
+        raise TypeError("Report task schema allOf must be a list.")
+    constraints.append(
+        {
+            "if": {
+                "properties": {"delegation": {"const": "compiled_obligations"}},
+                "required": ["delegation"],
+            },
+            "then": {
+                "properties": {
+                    "operations": {"maxItems": 0},
+                    "presentation_constraints": {"maxItems": 0},
+                }
+            },
+            "else": {"properties": {"operations": {"minItems": 1}}},
+        }
+    )
+
+
 class _PlannerWireReportTask(_SemanticModel):
     """Provider-facing report task without host-owned provenance."""
 
@@ -286,10 +316,16 @@ class _PlannerWireReportTask(_SemanticModel):
     capability_ids: tuple[str, ...] = ()
     requirements: tuple[str, ...] = ()
     constraints: tuple[str, ...] = ()
-    operations: tuple[SemanticOperation, ...] = Field(
-        min_length=1, max_length=MAX_SEMANTIC_OPERATIONS
-    )
+    delegation: Literal["compiled_obligations"] | None = None
+    operations: tuple[SemanticOperation, ...] = Field(max_length=MAX_SEMANTIC_OPERATIONS)
     presentation_constraints: tuple[PresentationConstraint, ...] = ()
+
+    model_config = ConfigDict(
+        extra="forbid",
+        frozen=True,
+        str_strip_whitespace=True,
+        json_schema_extra=_report_delegation_schema,
+    )
 
     @field_validator("capability_ids", "requirements", "constraints")
     @classmethod
@@ -297,6 +333,17 @@ class _PlannerWireReportTask(_SemanticModel):
         """Keep wire text collections aligned with canonical validation."""
         _require_nonempty_items(values)
         return values
+
+    @model_validator(mode="after")
+    def validate_operation_representation(self) -> _PlannerWireReportTask:
+        """Keep operation form and explicit compiled delegation mutually exclusive."""
+        if self.delegation is None and not self.operations:
+            raise ValueError("Report operation form requires a nonempty operation inventory.")
+        if self.delegation is not None and self.operations:
+            raise ValueError("Compiled report delegation cannot include model operations.")
+        if self.delegation is not None and self.presentation_constraints:
+            raise ValueError("Compiled report delegation cannot include presentation constraints.")
+        return self
 
 
 class _PlannerScalarIntent(_SemanticModel):
@@ -1710,7 +1757,11 @@ class SemanticPlanner:
             )
             self._trace("COMPILED_REQUIREMENT_ATTACHMENT_ENTER", **trace_fields)
             try:
-                candidate = _attach_compiled_requirements(candidate, compilation)
+                candidate = _attach_compiled_requirements(
+                    candidate,
+                    compilation,
+                    request=request,
+                )
             except PlannerSemanticError as error:
                 self._trace(
                     "COMPILED_REQUIREMENT_ATTACHMENT_FAIL",
@@ -1964,7 +2015,11 @@ class SemanticPlanner:
             self._trace("CORRECTION_SCOPE_PASS", attempt=2)
             self._trace("COMPILED_REQUIREMENT_ATTACHMENT_ENTER", attempt=2)
             try:
-                corrected_plan = _attach_compiled_requirements(corrected_plan, compilation)
+                corrected_plan = _attach_compiled_requirements(
+                    corrected_plan,
+                    compilation,
+                    request=request,
+                )
             except PlannerSemanticError as error:
                 self._trace(
                     "COMPILED_REQUIREMENT_ATTACHMENT_FAIL",
@@ -2017,7 +2072,11 @@ class SemanticPlanner:
             self._trace("WIRE_TO_CANONICAL_PASS", attempt=2)
             self._trace("COMPILED_REQUIREMENT_ATTACHMENT_ENTER", attempt=2)
             try:
-                corrected_plan = _attach_compiled_requirements(corrected_plan, compilation)
+                corrected_plan = _attach_compiled_requirements(
+                    corrected_plan,
+                    compilation,
+                    request=request,
+                )
             except PlannerSemanticError as error:
                 self._trace(
                     "COMPILED_REQUIREMENT_ATTACHMENT_FAIL",
@@ -2098,6 +2157,13 @@ def _attach_compiled_requirements(
                 )
             }
         )
+        if report.delegation == "compiled_obligations":
+            report = _materialize_compiled_report_operations(
+                plan,
+                report,
+                compilation,
+                request=request,
+            )
     non_report = tuple(item for item in requirements if item.owner_kind.value != "report")
     scopes = compilation.requirements.scopes.scopes
     if (
@@ -2215,13 +2281,284 @@ def _attach_compiled_requirements(
     bound_requirements = tuple(
         item for item in requirements if item.owner_kind.value == "report"
     ) + tuple(item for task in sections for item in task.obligations)
-    return plan.model_copy(
+    attached = plan.model_copy(
         update={
             "report_task": report,
             "section_tasks": tuple(sections),
             "obligations": bound_requirements,
             "requirement_compilation": compilation,
             "scope_binding": binding,
+        }
+    )
+    if plan.report_task is not None and plan.report_task.delegation is not None:
+        try:
+            return SemanticPlan.model_validate(attached.model_dump(mode="python"))
+        except ValidationError as error:
+            raise PlannerSemanticError(
+                "compiled_report_plan_invalid",
+                "Host-materialized report operations failed canonical plan validation.",
+                affected_paths=("/report_task/operations",),
+            ) from error
+    return attached
+
+
+_COMPILED_REPORT_FIELDS: dict[str, Literal["report_field", "service_title", "remark"]] = {
+    "metadata": "report_field",
+    "service_title": "service_title",
+    "remark": "remark",
+    "tail_enabled": "report_field",
+}
+_REPORT_ANCHOR_FIELDS = {
+    *_COMPILED_REPORT_FIELDS,
+    "title",
+    "subtitle",
+    "page_presentation_allowed",
+    "depth_presentation_allowed",
+}
+
+
+def _materialize_compiled_report_operations(
+    plan: SemanticPlan,
+    task: ReportTask,
+    compilation: RequestCompilationResult,
+    *,
+    request: str | None,
+) -> ReportTask:
+    """Build bounded existing report operations only for explicitly delegated facts."""
+
+    def reject(code: str, message: str) -> PlannerSemanticError:
+        return PlannerSemanticError(
+            code,
+            message,
+            affected_paths=("/report_task/delegation",),
+        )
+
+    if request is None:
+        raise reject(
+            "compiled_report_request_missing",
+            "Compiled report delegation requires the authoritative request.",
+        )
+    if compilation.status is not RequestCompilationStatus.EXTRACTION_COMPLETE:
+        raise reject(
+            "compiled_report_extraction_incomplete",
+            "Compiled report delegation requires complete request extraction.",
+        )
+    if compilation.diagnostic_codes:
+        raise reject(
+            "compiled_report_extraction_diagnostic",
+            "Compiled report delegation cannot consume a diagnostic request compilation.",
+        )
+    if compilation.requirements.dependencies:
+        raise reject(
+            "compiled_report_dependencies_unsupported",
+            "Compiled report delegation does not authorize dependent work.",
+        )
+    if task.operations or task.presentation_constraints:
+        raise reject(
+            "compiled_report_operation_form_conflict",
+            "Compiled report delegation cannot include operations or presentation constraints.",
+        )
+    if task.requirements or task.constraints or plan.unresolved_requirements:
+        raise reject(
+            "compiled_report_residual_work_unsupported",
+            "Report delegation cannot discard residual or unresolved report requirements.",
+        )
+    if any(item.scope_ref == "report" for item in plan.unresolved_semantics):
+        raise reject(
+            "compiled_report_residual_work_unsupported",
+            "Report delegation cannot discard unresolved report semantics.",
+        )
+
+    try:
+        verify_obligation_spans(request, compilation.requirements.requirements)
+        fresh_anchors = extract_supported_anchors(request)
+        if fresh_anchors != compilation.anchors:
+            raise ValueError("Compiled request anchors are stale.")
+        verify_anchor_coverage(
+            request,
+            compilation.requirements,
+            anchors=compilation.anchors,
+        )
+    except ValueError as error:
+        raise reject(
+            "compiled_report_request_coverage_invalid",
+            "Compiled report delegation lacks current request and anchor coverage.",
+        ) from error
+
+    report_facts = tuple(
+        item
+        for item in compilation.requirements.requirements
+        if item.owner_kind is OwnerKind.REPORT
+    )
+    if not report_facts or report_facts != task.obligations:
+        raise reject(
+            "compiled_report_obligation_ownership_invalid",
+            "Report task does not own the complete compiled report obligation set.",
+        )
+
+    for anchor in compilation.anchors:
+        if anchor.field not in _REPORT_ANCHOR_FIELDS:
+            continue
+        if not any(
+            item.field == anchor.field
+            and item.start_byte <= anchor.start_byte
+            and item.end_byte >= anchor.end_byte
+            for item in report_facts
+        ):
+            raise reject(
+                "compiled_report_anchor_ownership_invalid",
+                "A recognized report request anchor lacks report-owned compiled coverage.",
+            )
+
+    supported: list[RequestObligation] = []
+    for item in report_facts:
+        if item.state is ObligationState.FORBIDDEN:
+            continue
+        if (
+            item.state is not ObligationState.SET
+            or item.kind is not ObligationKind.EXPLICIT_FIELD
+            or item.field not in _COMPILED_REPORT_FIELDS
+        ):
+            raise reject(
+                "compiled_report_obligation_unsupported",
+                "A report obligation cannot be represented by the supported compiled operation "
+                "form.",
+            )
+        supported.append(item)
+    if len({item.requirement_id for item in supported}) != len(supported):
+        raise reject(
+            "compiled_report_requirement_identity_duplicate",
+            "Compiled report requirements do not have unique identities.",
+        )
+    claim_keys = [(item.field, item.owner_ref, item.slot_key) for item in supported]
+    if len(set(claim_keys)) != len(claim_keys):
+        raise reject(
+            "compiled_report_claim_duplicate",
+            "Compiled report facts contain a duplicate owner and slot claim.",
+        )
+
+    existing_operations = [
+        operation for section_task in plan.section_tasks for operation in section_task.operations
+    ]
+    used_local_refs = {
+        *[item.local_ref for item in existing_operations],
+        *[item.local_ref for item in plan.unresolved_semantics],
+    }
+    used_semantic_refs = {
+        item.semantic_ref for item in existing_operations if item.semantic_ref is not None
+    }
+
+    def allocate_ref(prefix: str, used: set[str]) -> str:
+        index = 1
+        candidate = f"{prefix}-{index}"
+        while candidate in used:
+            index += 1
+            candidate = f"{prefix}-{index}"
+        used.add(candidate)
+        return candidate
+
+    operations: list[SemanticOperation] = []
+
+    def make_operation(
+        *,
+        prefix: str,
+        object_kind: Literal["report_field", "service_title", "remark"],
+        facts: tuple[RequestObligation, ...],
+        target_clue: str | None = None,
+        semantic_ref: str | None = None,
+        verb: Literal["ENSURE", "SET"] = "SET",
+    ) -> None:
+        if not facts:
+            return
+        local_ref = allocate_ref(prefix, used_local_refs)
+        if semantic_ref is not None:
+            semantic_ref = allocate_ref(semantic_ref, used_semantic_refs)
+        if verb == "ENSURE" and semantic_ref is None:
+            raise reject(
+                "compiled_report_reference_invalid",
+                "Grouped report metadata lacks a request-local semantic reference.",
+            )
+        if verb == "SET" and target_clue is None:
+            raise reject(
+                "compiled_report_target_invalid",
+                "A compiled report operation lacks its owner or slot clue.",
+            )
+        operations.append(
+            SemanticOperation(
+                local_ref=local_ref,
+                scope_ref="report",
+                verb=verb,
+                object_kind=object_kind,
+                semantic_ref=semantic_ref,
+                target_clue=target_clue,
+                field_values=tuple(
+                    SemanticFieldValue(
+                        field=item.field,
+                        state="SET",
+                        value=item.value,
+                    )
+                    for item in facts
+                ),
+            )
+        )
+
+    metadata = tuple(item for item in supported if item.field == "metadata")
+    unique_metadata: list[RequestObligation] = []
+    duplicate_metadata: list[RequestObligation] = []
+    for item in metadata:
+        matches = [candidate for candidate in metadata if candidate.value == item.value]
+        (duplicate_metadata if len(matches) > 1 else unique_metadata).append(item)
+    make_operation(
+        prefix="compiled-report-metadata",
+        object_kind="report_field",
+        facts=tuple(unique_metadata),
+        semantic_ref="compiled-report-metadata",
+        verb="ENSURE",
+    )
+    for item in duplicate_metadata:
+        make_operation(
+            prefix="compiled-report-metadata-owner",
+            object_kind="report_field",
+            facts=(item,),
+            target_clue=item.owner_ref,
+        )
+
+    for field, prefix in (
+        ("service_title", "compiled-service-title"),
+        ("remark", "compiled-remark"),
+        ("tail_enabled", "compiled-tail"),
+    ):
+        for item in supported:
+            if item.field != field:
+                continue
+            target = item.slot_key if field in {"service_title", "remark"} else item.owner_ref
+            if not target:
+                raise reject(
+                    "compiled_report_target_invalid",
+                    "A compiled ordered report assignment lacks its request-local slot.",
+                )
+            make_operation(
+                prefix=prefix,
+                object_kind=_COMPILED_REPORT_FIELDS[field],
+                facts=(item,),
+                target_clue=target,
+            )
+
+    if not operations:
+        raise reject(
+            "compiled_report_operations_missing",
+            "Compiled report delegation has no supported report effects.",
+        )
+    if len(operations) > MAX_SEMANTIC_OPERATIONS:
+        raise reject(
+            "compiled_report_operation_limit",
+            "Compiled report delegation exceeds the existing operation limit.",
+        )
+
+    return task.model_copy(
+        update={
+            "delegation": None,
+            "operations": tuple(operations),
         }
     )
 
@@ -3262,13 +3599,20 @@ the section specialist decides detailed presentation within those requirements.
 Preserve residual requirements in the task goal or constraints, including
 distinct requested presentations of the same physical channel. Do not enumerate
 track and binding operations for this delegated form. This is not sparse revision.
-Report work still needs operations covering each compiled obligation exactly once.
-Group metadata assignments in an ENSURE report_field only when every value maps
-unambiguously to its compiled field. For equal values owned by different fields,
-use individually addressed SETs with the exact field clues. semantic_ref names a
-request-local declaration; target_clue addresses the requested object or slot.
-Preserve ordered service-title and remark slots; encode each structured remark
-as a JSON string with title and text, and keep tail_enabled separate.
+Report tasks have two mutually exclusive operation forms. When the supported
+report work is fully represented by the attached compiled requirements, set
+"delegation":"compiled_obligations", operations to an empty array, and omit
+presentation_constraints; the host materializes the supported operations from
+those requirements. Do not repeat compiled values in this form. Otherwise use
+the explicit-operation form with a nonempty inventory covering each compiled
+report obligation exactly once; never use delegation for residual or unresolved
+report work. In explicit-operation form, group metadata assignments in an
+ENSURE report_field only when every value maps unambiguously to its compiled
+field. For equal values owned by different fields, use individually addressed
+SETs with exact field clues. semantic_ref names a request-local declaration;
+target_clue addresses the requested object or slot. Preserve ordered
+service-title and remark slots; encode each structured remark as a JSON string
+with title and text, and keep tail_enabled separate.
 
 PRESERVE INTENT OR ABSTAIN
 Keep explicit requirements, exclusions, repeated binding requests, track

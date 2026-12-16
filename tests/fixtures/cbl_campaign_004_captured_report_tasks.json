@@ -1,0 +1,74 @@
+{
+  "source_model_io_sha256": "06dc9961cae781abaf160773f3070563cad5cdc6d1514b487ca3f29a5a2a40f5",
+  "responses": [
+    {
+      "logical_call_index": 1,
+      "response_sha256": "3813b1205bb648d69de53107ee556ee3e8d84a49feff9bf07fc12a30b3f32b4f",
+      "report_task": {
+        "goal": "Populate heading, three service titles, three remarks, and tail for the supported CBL/VDL report.",
+        "capability_ids": ["report.standard"],
+        "operations": [
+          {"local_ref": "svc-1", "scope_ref": "report", "verb": "SET", "object_kind": "report_field", "target_clue": "service_title.1", "field_values": [{"field": "service_title", "state": "SET", "value": "Cement Bond Log"}]},
+          {"local_ref": "svc-2", "scope_ref": "report", "verb": "SET", "object_kind": "report_field", "target_clue": "service_title.2", "field_values": [{"field": "service_title", "state": "SET", "value": "Variable Density Log"}]},
+          {"local_ref": "svc-3", "scope_ref": "report", "verb": "SET", "object_kind": "report_field", "target_clue": "service_title.3", "field_values": [{"field": "service_title", "state": "SET", "value": "Gamma Ray - CCL"}]},
+          {"local_ref": "remark-1", "scope_ref": "report", "verb": "SET", "object_kind": "report_field", "target_clue": "remark.1", "field_values": [{"field": "remark", "state": "SET", "value": "{\"title\": \"Supported Reconstruction Scope\", \"text\": \"reconstruct only the supported heading, remarks, main pass, repeat pass, and tail; do not invent unsupported well diagrams, calibration reports, or vendor parameter tables.\"}"}]},
+          {"local_ref": "remark-2", "scope_ref": "report", "verb": "SET", "object_kind": "report_field", "target_clue": "remark.2", "field_values": [{"field": "remark", "state": "SET", "value": "{\"title\": \"Data Sources\", \"text\": \"use the staged DLIS files for the main and repeat passes.\"}"}]},
+          {"local_ref": "remark-3", "scope_ref": "report", "verb": "SET", "object_kind": "report_field", "target_clue": "remark.3", "field_values": [{"field": "remark", "state": "SET", "value": "{\"title\": \"Public Data and IP Notice\", \"text\": \"keep the WellPlot reproduction boundary explicit and do not recreate vendor disclaimer artwork.\"}"}]},
+          {"local_ref": "tail", "scope_ref": "report", "verb": "SET", "object_kind": "report_field", "target_clue": "tail", "field_values": [{"field": "tail_enabled", "state": "SET", "value": true}]}
+        ]
+      }
+    },
+    {
+      "logical_call_index": 4,
+      "response_sha256": "41d7b44d279906f27ff8a71fc32f9d3f0c73af6bd3d7967880846f94b5519be1",
+      "report_task": {
+        "goal": "Populate heading, three service titles, three remarks and tail for the supported CBL/VDL report.",
+        "capability_ids": ["report.standard"],
+        "operations": [
+          {
+            "local_ref": "heading",
+            "scope_ref": "report",
+            "verb": "ENSURE",
+            "object_kind": "report_field",
+            "semantic_ref": "metadata",
+            "field_values": [
+              {"field": "metadata", "state": "SET", "value": "University of Utah"},
+              {"field": "metadata", "state": "SET", "value": "FORGE 16B (78)-32"},
+              {"field": "metadata", "state": "SET", "value": "Utah Forge"},
+              {"field": "metadata", "state": "SET", "value": "Beaver"},
+              {"field": "metadata", "state": "SET", "value": "Utah"},
+              {"field": "metadata", "state": "SET", "value": "NWSW 32"},
+              {"field": "metadata", "state": "SET", "value": "26"},
+              {"field": "metadata", "state": "SET", "value": "9"},
+              {"field": "metadata", "state": "SET", "value": "972' FSL & 523' FWL"},
+              {"field": "metadata", "state": "SET", "value": "38.501242"},
+              {"field": "metadata", "state": "SET", "value": "-112.882661"},
+              {"field": "metadata", "state": "SET", "value": "08-May-2023"},
+              {"field": "metadata", "state": "SET", "value": "5445.50 ft"},
+              {"field": "metadata", "state": "SET", "value": "5415.00 ft"},
+              {"field": "metadata", "state": "SET", "value": "5445.00 ft"},
+              {"field": "metadata", "state": "SET", "value": "Kelly Bushing"},
+              {"field": "metadata", "state": "SET", "value": "25.00 ft"},
+              {"field": "metadata", "state": "SET", "value": "4845.00 ft"},
+              {"field": "metadata", "state": "SET", "value": "Fresh Water"},
+              {"field": "metadata", "state": "SET", "value": "ONE"},
+              {"field": "metadata", "state": "SET", "value": "4980.00 ft"},
+              {"field": "metadata", "state": "SET", "value": "TD Not Tag"},
+              {"field": "metadata", "state": "SET", "value": "8.4 lbm/gal"},
+              {"field": "metadata", "state": "SET", "value": "177.2 degF"},
+              {"field": "metadata", "state": "SET", "value": "D. May / D. Jones"},
+              {"field": "metadata", "state": "SET", "value": "Leroy Swearingen"}
+            ]
+          },
+          {"local_ref": "service-1", "scope_ref": "report", "verb": "SET", "object_kind": "report_field", "target_clue": "service_title.1", "field_values": [{"field": "service_title", "state": "SET", "value": "Cement Bond Log"}]},
+          {"local_ref": "service-2", "scope_ref": "report", "verb": "SET", "object_kind": "report_field", "target_clue": "service_title.2", "field_values": [{"field": "service_title", "state": "SET", "value": "Variable Density Log"}]},
+          {"local_ref": "service-3", "scope_ref": "report", "verb": "SET", "object_kind": "report_field", "target_clue": "service_title.3", "field_values": [{"field": "service_title", "state": "SET", "value": "Gamma Ray - CCL"}]},
+          {"local_ref": "remark-1", "scope_ref": "report", "verb": "SET", "object_kind": "report_field", "target_clue": "remark.1", "field_values": [{"field": "remark", "state": "SET", "value": "{\"title\": \"Supported Reconstruction Scope\", \"text\": \"reconstruct only the supported heading, remarks, main pass, repeat pass, and tail; do not invent unsupported well diagrams, calibration reports, or vendor parameter tables.\"}"}]},
+          {"local_ref": "remark-2", "scope_ref": "report", "verb": "SET", "object_kind": "report_field", "target_clue": "remark.2", "field_values": [{"field": "remark", "state": "SET", "value": "{\"title\": \"Data Sources\", \"text\": \"use the staged DLIS files for the main and repeat passes.\"}"}]},
+          {"local_ref": "remark-3", "scope_ref": "report", "verb": "SET", "object_kind": "report_field", "target_clue": "remark.3", "field_values": [{"field": "remark", "state": "SET", "value": "{\"title\": \"Public Data and IP Notice\", \"text\": \"keep the WellPlot reproduction boundary explicit and do not recreate vendor disclaimer artwork.\"}"}]},
+          {"local_ref": "tail", "scope_ref": "report", "verb": "SET", "object_kind": "report_field", "target_clue": "tail", "field_values": [{"field": "tail_enabled", "state": "SET", "value": true}]}
+        ]
+      }
+    }
+  ]
+}

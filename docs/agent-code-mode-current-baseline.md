@@ -1922,6 +1922,48 @@ Campaign 004 proposal, descriptor, authority, or namespace is prepared. No
 endpoint, credential, or inference was used. C2 remains inactive and
 `well_log_os-bdn.7` remains IN_PROGRESS. DRIFT_CHECK: PASS.
 
+**Compiler-owned report delegation accepted for publication; Campaign 005
+prepared (EMPIRICALLY_SUPPORTED):** SOL accepts the bounded corrective and
+provider-free qualification from base `b263fddf33aba5133878ca3154eee19b1c0404bb`
+for scoped publication and independent source review. Preserve Campaign 004 as
+terminal `INCONCLUSIVE / HARNESS`, consumed, and permanently closed. The
+corrective adds an explicit, mutually exclusive provider-facing
+`compiled_obligations` report form and consumes it during existing requirement
+attachment to materialize exact compiler-owned report operations. Normal plan
+validation, exact obligation coverage, report contract, worker, lowering,
+admission, publication, and verification remain mandatory. The provider-free
+success rehearsal passed once; both historical Campaign 004 planner responses
+remain unmarked negative evidence. The existing 20-operation bound, freshness,
+ownership, residual-work and explicit-CLEAR rejection remain in force.
+
+The fixed D5 scientific proposal path is rebound to
+`docs/research/WELLPLOT_CBL_CONSTRUCT_QWEN4_SCIENTIFIC_PROPOSAL_005.md`.
+Proposal 005 SHA-256:
+`b0aec7b2d580af0a7483cd12ccf254e34f33666800a41af47dbc1279a2155a35`.
+Proposed authority `HA-CBL-CONSTRUCT-QWEN4-SCIENTIFIC-005` and namespace
+`wellplot-cbl-construct-qwen4-scientific-live-005` remain unallocated and
+unauthorized; the namespace was absent at preparation. No descriptor is
+created. Retain frozen D4-C01:C01 inputs, runtime and budgets. Proposal 005
+bundles the schema discriminator, guidance, and deterministic host
+materialization; it makes no per-component causal or unseen-case claim.
+
+The pre-rebind rehearsal harness remains
+`01b5c6427bc14f9add8429fb445c5376ed05c65e69626f3ce5c54963519b0049`. The
+proposal-path rebind produces harness
+`aa774dbc7d2d555102927c93e138d66865edb6b68653d5daebbb66ce8eb8217d`, with
+components D4 `958b49b48feae789039287a01cc191ff7f9900ebbfae7c2f75c4deae4c496d43`,
+D5 `0a4cffccb5fd058ada9b30acd0d70a7625811afda56d59c76731250e207bade5`,
+launcher `198acdf78f213fb67ea1693120a2b55bc0935981ec0b404b5b256d8136a2f206`,
+and rehearsal test
+`69eebfc64a84f6b68413eb3b546fed1dc4c380450deea1764818bf92c3936342`. The
+production manifest remains `7466b373385a62a7db1a5187bf0fb92aa3299e5aaefa6e0a48af2186cfea8008`.
+Smoke 005 supports the previously accepted provider/runtime and canonical
+execution boundary; the report delegation schema and host materialization
+remain provider-free-qualified only. Final K-06 applicability remains for SOL
+after source review. No endpoint, credential, live inference, engineering
+smoke, new authorization descriptor, historical replay, or C2 activity
+occurred. `well_log_os-bdn.7` remains IN_PROGRESS. DRIFT_CHECK: PASS.
+
 **Campaign 003 corrective accepted; Campaign 004 proposal prepared (provider-free):**
 SOL accepted the bounded planner/continuation corrective and its provider-free
 qualification on base `121dfc06f91a50841a0fb5490f0f3c8a0241d2a5`. Campaign 003
@@ -1997,4 +2039,162 @@ their outcomes remain byte-for-byte historical evidence. This entry
 supersedes only the preceding statement that no Campaign 004 proposal was
 prepared; it does not create or authorize a descriptor. No endpoint,
 credential, live inference, or further replay was used. C2 remains inactive and
+`well_log_os-bdn.7` remains IN_PROGRESS. DRIFT_CHECK: PASS.
+
+**Campaign 004 report-contract forensic findings (SOL independently verified; diagnosis only):**
+Campaign 004 remains terminal `INCONCLUSIVE / HARNESS`, consumed, and
+permanently closed. Preserve the archive SHA-256
+`8a5f51996be4cf23143b2d259be3da5f8a7a12403ae2553d91acbc6908e4bb87`, terminal
+SHA-256 `acbdab14fa7857f4b991b97deb6c725560bbce3bec3ddec4067a3237b98835f8`,
+and model-I/O SHA-256
+`06dc9961cae781abaf160773f3070563cad5cdc6d1514b487ca3f29a5a2a40f5`.
+All six actual responses passed provider response validation; there was no
+native correction, report worker generation, or publication. Both captured
+planner requests were byte-identical at 56,405 bytes, but generated different
+report inventories. Initial plan: 7 report operations and 7 assignments (3
+service titles, 3 remarks, tail), omitting all 26 compiled metadata
+assignments; 2 section operations. Continuation: 8 report operations and 33
+assignments, with 26 metadata, 3 service-title, and tail assignments matching
+compiled obligations; 2 section operations. Exact field/value comparison
+matches 4/33 initial assignments and 30/33 continuation assignments. The
+three remarks fail exact string comparison in both plans.
+
+Both plans first fail at operation `remark-1`, field `remark`, clue
+`remark.1`; the compiled fact is owned by `remark_1` with slot `remark.1`.
+There are zero exact field/value candidates before and after clue filtering,
+and the fact was not consumed. This is a value-representation mismatch, not
+ambiguous ownership, duplicate assignment, or prior consumption. For
+`remark-2`, parsed JSON objects are equivalent and only key order differs;
+`remark-1` and `remark-3` also differ in line wrapping. Fixing JSON equivalence
+alone would not fix the initial plan's 26 missing metadata assignments.
+
+Source-grounded responsibility boundary: `obligations.py` compiles exact
+request-owned facts and provenance. `_PlannerWireReportTask` in `planner.py`
+requires at least one operation, while canonical `ReportTask.operations`
+defaults to empty. `_attach_compiled_requirements()` attaches all compiled
+report obligations to a planner-selected report task, and
+`_validate_extraction_coverage()` checks task-level ownership, not operation
+coverage. `build_report_operation_contract()` in `worker_contracts.py` then
+requires model operations to reproduce every SET obligation using exact field
+and value matching; clues disambiguate only among multiple matching facts.
+It binds metadata to uniquely inspected slots and derives ordered service and
+remark targets. The report worker's
+`_apply_compiled_report_requirements()` in `canonical_workers.py` already
+applies exact host-compiled metadata, service titles, parsed remarks, and tail
+values, but runs only after contract construction and worker dispatch. The
+failure is therefore at redundant planner serialization before that
+deterministic application.
+
+An empty operation list alone is not a safe delegation signal. In
+`workflow.py::dispatch_workers`, contract construction is conditional on a
+nonempty operation list; accepting empty operations without another explicit
+signal would omit the `ReportOperationContract` and its exact-effect guard.
+The narrowest candidate design is an in-place, explicit opt-in on the
+existing report wire task, for example a bounded
+`compiled_obligation_delegation` marker. The existing wire DTO and
+`ReportTask` conversion must carry this marker into
+`_attach_compiled_requirements()`; the attachment step consumes it before
+worker dispatch. In that mode only, the wire task may have zero operations.
+Absence of the marker must continue to require the current nonempty operation
+form; a marker combined with model-supplied operations is invalid. The planner
+must still select the report task and retain its goal, capabilities,
+requirements, and constraints.
+
+After complete extraction and attachment, `_attach_compiled_requirements()`
+could materialize host-owned `SemanticOperation` entries from the exact,
+supported report obligations, using request-local refs, owner/slot clues,
+and the original typed values. This keeps the internal operation inventory
+nonempty, so the existing dispatcher, `build_report_operation_contract()`,
+worker, deterministic applier, lowering, admission, and publication path can
+remain in force. Exact coverage, request provenance, metadata-slot
+uniqueness, service/remark order, snapshot freshness, and the report worker's
+exact-effect validation remain mandatory. Do not normalize or relax captured
+operation-form responses: the unmarked historical responses must retain their
+current rejection, and incomplete operation-form plans must not be silently
+reinterpreted as delegation.
+
+Provider-free qualification should prove that explicit delegation builds an
+exact host operation inventory and contract for all eligible compiled facts,
+including equal-valued metadata on distinct owners and original ordered
+remark text; then exercise the existing report worker, lowering, publication,
+readback, and rendering path. Negative cases must retain rejection of both
+unmarked captured plans, empty operation-form tasks, marker/operation
+conflicts, incomplete or unsupported compiled facts, unresolved or ambiguous
+metadata slots, duplicate owner/slot claims, stale request or snapshot, and
+any extra report effect. Preservation/forbidden constraints and explicit
+clears must not be silently omitted or converted to SET; where no existing
+clear contract applies, delegation must reject without publication.
+
+Delegation must be eligible only when compiled facts completely cover the
+supported report effects and no unresolved residual report semantics are
+discarded. Preservation and forbidden facts remain constraints, not generated
+mutations. One existing limitation is explicit `CLEAR`: the report operation
+contract currently matches SET obligations, and `ReportSemanticResponse`
+uses omission to mean preserve rather than clear. A delegated path must not
+drop or convert a clear into a no-op; such requests remain ineligible and
+fail closed unless an already-supported clear representation is established.
+This diagnostic does not authorize broadening clear semantics.
+
+The failed report contract is projected as a failed report-worker outcome,
+but dispatch continues to independent section tasks, explaining four section
+generations and zero report-worker generations. The initial grouped
+clarification remained available because its existing projection and D5 gate
+accept valid unresolved physical choices independently of this report error;
+continuation encountered the same contract failure. D5 classifies
+`compile_failed` as `HOST_SEMANTIC_APPLICATION`, records `HOST_EXECUTION` as
+first divergence, and produces `INCONCLUSIVE / HARNESS`. Its generic
+`infrastructure_failure` flag is also set for any non-null failure category,
+not only network failures. No production code, prompt, schema, dispatcher,
+classifier, replay, endpoint access, or authority allocation occurred in this
+diagnosis. The explicit-delegation design and its qualification matrix are a
+recommendation for review, not an accepted implementation decision. Keep
+`well_log_os-bdn.7` IN_PROGRESS and C2 inactive. DRIFT_CHECK: PASS.
+
+**Campaign 004 bounded compiler-owned report delegation (provider-free candidate):**
+Following the accepted forensic decision, the planner report wire task now has
+two explicit mutually exclusive forms: a nonempty explicit operation inventory,
+or `delegation="compiled_obligations"` with no model operations and no
+presentation constraints. The planner JSON Schema advertises the same
+conditional contract. At existing compiled-requirement attachment, the host
+consumes this marker and materializes bounded existing `SemanticOperation`
+objects from exact request-owned report obligations. The normal canonical plan
+validation, extraction coverage, report operation contract, report worker,
+lowering, admission, publication and verification paths remain in place. The
+wire marker cannot reach worker dispatch as an empty executable task.
+
+Delegation fails closed without the original request, complete and diagnostic-
+free extraction, current byte spans and anchors, complete report obligation
+ownership, supported SET facts, unique identities/claims, and an operation
+inventory within the existing 20-operation limit. Dependencies, residual or
+unresolved report work, extra operations/presentation constraints, unsupported
+fields/states and explicit CLEAR are ineligible. Grouped metadata uses existing
+ENSURE representation when values are unambiguous; equal-valued facts for
+distinct owners receive owner-targeted operations. Service titles and remarks
+retain compiled order, exact values and original remark formatting. Existing
+exact coverage and worker contracts are unchanged.
+
+Both captured Campaign 004 planner report tasks remain unmarked and are still
+rejected at their original first divergent remark; neither historical response
+is reinterpreted as delegation. The existing successful canonical mocked CBL
+rehearsal passed once with explicit delegation in both planning phases: eight
+logical and mocked physical calls (planner 2, report worker 2, section worker
+4, response agent 0), zero retries, grouped source-scoped physical ambiguity,
+the frozen continuation, exact selected references, one-publication limit,
+canonical persistence/readback/rendering, CBL-01–09, custody and cleanup.
+The successful rehearsal is provider-free and does not change Campaign 004's
+terminal `INCONCLUSIVE / HARNESS` disposition, consumed authority or closed
+namespace.
+
+Focused planner and report-contract regressions pass (170 tests); Ruff lint and
+format, compilation, diff checks, production manifest attestation and
+single-engine reachability pass. Production manifest SHA-256:
+`7466b373385a62a7db1a5187bf0fb92aa3299e5aaefa6e0a48af2186cfea8008`.
+The CBL scientific harness fingerprint is
+`01b5c6427bc14f9add8429fb445c5376ed05c65e69626f3ce5c54963519b0049`; its only
+changed component is the provider-free rehearsal test. Existing live Smoke 005
+continues to qualify its accepted provider/runtime boundary; this new host-side
+delegation behavior is qualified only by provider-free canonical rehearsal.
+No proposal, authority, namespace, runtime control or production route changed;
+no endpoint, credentials, live inference, historical replay, C2 activation,
+commit or push occurred. Corrective is returned for independent review;
 `well_log_os-bdn.7` remains IN_PROGRESS. DRIFT_CHECK: PASS.

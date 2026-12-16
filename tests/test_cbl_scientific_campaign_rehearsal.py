@@ -26,6 +26,7 @@ from tests.test_nlp_d5_live_semantic_qualification import (
     _authorization,
 )
 
+from wellplot.agent.code_mode.obligations import OwnerKind, compile_request_contract
 from wellplot.authoring import load_authoring_document
 from wellplot.model import WellDataset
 
@@ -112,11 +113,6 @@ def _cbl_wire_fixtures() -> tuple[dict[str, Any], dict[str, Any], list[dict[str,
             encoding="utf-8"
         )
     )
-    report_fields = json.loads(
-        (REPO_ROOT / "tests/fixtures/agentic_cbl/construction_report_operations.json").read_text(
-            encoding="utf-8"
-        )
-    )
     report = captured["report"]
     report["detail_fields"] = [
         field for field in report["general_fields"] if field["slot_id"].startswith("detail.")
@@ -146,32 +142,8 @@ def _cbl_wire_fixtures() -> tuple[dict[str, Any], dict[str, Any], list[dict[str,
         "report_task": {
             "goal": "Set report metadata, service titles and remarks.",
             "capability_ids": ["report.standard"],
-            "operations": [
-                {
-                    "local_ref": f"report-{index}",
-                    "scope_ref": "report",
-                    "verb": "SET",
-                    "object_kind": "report_field",
-                    "target_clue": target,
-                    "field_values": [{"field": field, "state": "SET", "value": value}],
-                }
-                for index, (target, field, value) in enumerate(report_fields)
-                if field != "metadata"
-            ]
-            + [
-                {
-                    "local_ref": "metadata",
-                    "scope_ref": "report",
-                    "verb": "ENSURE",
-                    "object_kind": "report_field",
-                    "semantic_ref": "metadata",
-                    "field_values": [
-                        {"field": field, "state": "SET", "value": value}
-                        for _, field, value in report_fields
-                        if field == "metadata"
-                    ],
-                }
-            ],
+            "delegation": "compiled_obligations",
+            "operations": [],
         },
         "section_tasks": [
             {
@@ -326,6 +298,7 @@ def _response_transport(
             )
         else:
             raise AssertionError(f"unexpected model-facing schema: {schema}")
+        request_captures[-1]["mocked_response"] = response
         return httpx.Response(
             200,
             request=request,
@@ -631,6 +604,59 @@ def test_authorized_single_case_cbl_campaign_runs_canonical_cli_and_seals(
             == 2
         )
         assert len(schemas) == 8
+        planner_captures = [
+            capture
+            for capture in request_captures
+            if capture["response_schema_name"] == "PlannerWirePlan"
+        ]
+        assert len(planner_captures) == 2
+        for capture in planner_captures:
+            delegated_task = capture["mocked_response"]["report_task"]
+            assert delegated_task["delegation"] == "compiled_obligations"
+            assert delegated_task["operations"] == []
+            report_schema = capture["response_schema"]["$defs"]["_PlannerWireReportTask"]
+            assert report_schema["allOf"]
+
+        frozen_case = next(
+            case
+            for case in d4.load_cases(REPO_ROOT)
+            if case["turn_id"] == d5.CBL_SCIENTIFIC_TURN_ID
+        )
+        compiled_facts = compile_request_contract(frozen_case["request"]).requirements.requirements
+        expected_report_facts = {
+            item.requirement_id: (item.field, item.value)
+            for item in compiled_facts
+            if item.owner_kind is OwnerKind.REPORT and item.state.value == "SET"
+        }
+        report_captures = [
+            capture
+            for capture in request_captures
+            if capture["response_schema_name"]
+            in {"ReportSemanticResponse", "ReportSpecialistObservation"}
+        ]
+        assert len(report_captures) == 2
+        for capture in report_captures:
+            worker_payload = json.loads(capture["messages"][1]["content"])
+            delegated_task = worker_payload["report_task"]
+            assert "delegation" not in delegated_task
+            assert 0 < len(delegated_task["operations"]) <= 20
+            assert len(delegated_task["operations"]) == 8
+            contract_entries = worker_payload["operation_contract"]["entries"]
+            assert len(contract_entries) == len(expected_report_facts) == 33
+            actual_report_facts = {
+                entry["requirement_id"]: (entry["field"], entry["value"])
+                for entry in contract_entries
+            }
+            assert actual_report_facts == expected_report_facts
+            captured_remarks = [
+                entry["value"] for entry in contract_entries if entry["field"] == "remark"
+            ]
+            expected_remarks = [
+                item.value
+                for item in compiled_facts
+                if item.owner_kind is OwnerKind.REPORT and item.field == "remark"
+            ]
+            assert captured_remarks == expected_remarks
         for body in requests:
             assert set(body) == {
                 "model",

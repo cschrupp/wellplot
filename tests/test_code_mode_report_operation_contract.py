@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
+from pathlib import Path
 
 import pytest
 
@@ -12,12 +14,23 @@ from wellplot.agent.code_mode.canonical_workers import (
     _validate_report_operation_contract,
 )
 from wellplot.agent.code_mode.enrichment import HeaderSlotInspectionSummary, ReportContext
-from wellplot.agent.code_mode.obligations import compile_request_contract
+from wellplot.agent.code_mode.obligations import (
+    ObligationState,
+    OwnerKind,
+    RequestCompilationStatus,
+    RequestObligation,
+    SupportedAnchor,
+    compile_request_contract,
+)
 from wellplot.agent.code_mode.planner import (
     _PLANNER_SYSTEM_PROMPT,
+    PlannerSemanticError,
+    PresentationConstraint,
     ReportTask,
     SemanticFieldValue,
     SemanticOperation,
+    SemanticPlan,
+    UnresolvedSemantic,
     _attach_compiled_requirements,
     _canonical_plan_from_wire,
     _PlannerWirePlan,
@@ -30,6 +43,74 @@ from wellplot.agent.code_mode.worker_contracts import (
     build_report_operation_contract,
     resolve_report_metadata,
 )
+
+
+def _report_context_for_facts(
+    facts: tuple[RequestObligation, ...],
+    *,
+    snapshot_id: str = "delegation-test-snapshot",
+    detail_owners: tuple[str, ...] = (),
+) -> ReportContext:
+    """Build a small inspected report inventory for compiled request facts."""
+    metadata_facts = [
+        item for item in facts if item.owner_kind is OwnerKind.REPORT and item.field == "metadata"
+    ]
+    header_slots = tuple(
+        HeaderSlotInspectionSummary(
+            slot_id=f"header.{index}",
+            key=item.owner_ref,
+            label=item.owner_ref,
+        )
+        for index, item in enumerate(metadata_facts)
+    )
+    general_slot_ids = tuple(
+        slot.slot_id
+        for slot, item in zip(header_slots, metadata_facts, strict=True)
+        if item.owner_ref not in detail_owners
+    )
+    detail_slot_ids = tuple(
+        slot.slot_id
+        for slot, item in zip(header_slots, metadata_facts, strict=True)
+        if item.owner_ref in detail_owners
+    )
+    service_count = sum(
+        item.owner_kind is OwnerKind.REPORT and item.field == "service_title" for item in facts
+    )
+    return ReportContext(
+        snapshot_id=snapshot_id,
+        header_slots=header_slots,
+        general_slot_ids=general_slot_ids,
+        service_title_slot_ids=tuple(
+            f"service-slot.{index}" for index in range(1, service_count + 1)
+        ),
+        detail_slot_ids=detail_slot_ids,
+    )
+
+
+def _report_delegation_plan(
+    *,
+    requirements: tuple[str, ...] = (),
+    constraints: tuple[str, ...] = (),
+    presentation_constraints: tuple[PresentationConstraint, ...] = (),
+    unresolved_semantics: tuple[UnresolvedSemantic, ...] = (),
+    unresolved_requirements: tuple[str, ...] = (),
+) -> SemanticPlan:
+    """Create the minimal explicit report delegation form for unit tests."""
+    report_task = ReportTask(
+        goal="Apply fully compiled report facts.",
+        capability_ids=("report.standard",),
+        requirements=requirements,
+        constraints=constraints,
+        delegation="compiled_obligations",
+        operations=(),
+        presentation_constraints=presentation_constraints,
+    )
+    return SemanticPlan(
+        summary="Apply fully compiled report facts.",
+        report_task=report_task,
+        unresolved_semantics=unresolved_semantics,
+        unresolved_requirements=unresolved_requirements,
+    )
 
 
 def test_compound_prompt_example_report_can_be_grounded() -> None:
@@ -88,6 +169,279 @@ def test_compound_prompt_example_report_can_be_grounded() -> None:
             report.model_copy(update={"operations": (grouped, *remaining)}), context
         )
     assert failure.value.code == "report_operation_fact_unresolved"
+
+
+def test_compiled_report_delegation_materializes_exact_bounded_operations() -> None:
+    """The existing operation contract receives host-built exact report effects."""
+    request = (
+        "Well: Demo\n"
+        "Company: Cedar\n"
+        "Field: Cedar\n"
+        "County: Cedar\n"
+        'Use these service titles, in order: "Survey", "Reference".\n'
+        "Include the remarks:\n"
+        "1. Review — Check calibration.\n"
+        "Include the tail."
+    )
+    compilation = compile_request_contract(request)
+    plan = _report_delegation_plan()
+
+    materialized = _attach_compiled_requirements(plan, compilation, request=request)
+    _validate_extraction_coverage(materialized)
+
+    report = materialized.report_task
+    assert report is not None
+    assert report.delegation is None
+    assert report.obligations == tuple(
+        item
+        for item in compilation.requirements.requirements
+        if item.owner_kind is OwnerKind.REPORT
+    )
+    operations = report.operations
+    assert len(operations) == 8
+    assert len({item.local_ref for item in operations}) == len(operations)
+    assert all(item.scope_ref == "report" for item in operations)
+
+    grouped_metadata = [
+        operation
+        for operation in operations
+        if operation.verb == "ENSURE" and operation.semantic_ref is not None
+    ]
+    assert len(grouped_metadata) == 1
+    assert [(item.field, item.value) for item in grouped_metadata[0].field_values] == [
+        ("metadata", "Demo")
+    ]
+    duplicate_owner_operations = [
+        operation
+        for operation in operations
+        if operation.target_clue in {"company", "field", "county"}
+    ]
+    assert {operation.target_clue for operation in duplicate_owner_operations} == {
+        "company",
+        "field",
+        "county",
+    }
+    assert all(operation.verb == "SET" for operation in duplicate_owner_operations)
+
+    context = _report_context_for_facts(
+        report.obligations,
+        detail_owners=("field",),
+    )
+    contract = build_report_operation_contract(report, context)
+    facts_by_id = {
+        item.requirement_id: item
+        for item in report.obligations
+        if item.state is ObligationState.SET
+    }
+    assert len(contract.entries) == len(facts_by_id) == 8
+    assert {item.requirement_id for item in contract.entries} == set(facts_by_id)
+    assert all(item.value == facts_by_id[item.requirement_id].value for item in contract.entries)
+    assert {item.target for item in contract.entries if item.value == "Cedar"} == {
+        "general.header.1",
+        "detail.header.2",
+        "general.header.3",
+    }
+    assert [item.order_index for item in contract.entries if item.field == "service_title"] == [
+        1,
+        2,
+    ]
+    assert [item.order_index for item in contract.entries if item.field == "remark"] == [1]
+    assert any(item.field == "tail_enabled" and item.value is True for item in contract.entries)
+    assert "delegation" not in report.model_dump(mode="json")
+
+
+@pytest.mark.parametrize(
+    "failure",
+    [
+        "diagnostic",
+        "incomplete_compilation",
+        "missing_request",
+        "stale_request",
+        "stale_anchors",
+        "dependencies",
+        "residual_requirement",
+        "residual_constraint",
+        "unresolved_report_semantics",
+        "unresolved_requirement",
+        "conflicting_operations",
+        "incompatible_presentation",
+        "unsupported_clear",
+        "unsupported_field",
+        "duplicate_claim",
+        "operation_limit",
+        "missing_report_facts",
+    ],
+)
+def test_compiled_report_delegation_fails_closed(failure: str) -> None:
+    """Reject incomplete or unsupported delegation before operation dispatch."""
+    request = "Company: Cedar"
+    compilation = compile_request_contract(request)
+    plan = _report_delegation_plan()
+    actual_request: str | None = request
+
+    if failure == "diagnostic":
+        compilation = compilation.model_copy(update={"diagnostic_codes": ("warning",)})
+    elif failure == "incomplete_compilation":
+        compilation = compilation.model_copy(
+            update={"status": RequestCompilationStatus.COVERAGE_FAILURE}
+        )
+    elif failure == "missing_request":
+        actual_request = None
+    elif failure == "stale_request":
+        actual_request = "Company: Ceder"
+    elif failure == "stale_anchors":
+        compilation = compilation.model_copy(
+            update={
+                "anchors": (
+                    SupportedAnchor(
+                        text="stale value",
+                        start_byte=0,
+                        end_byte=1,
+                        kind="explicit",
+                        field="metadata",
+                    ),
+                )
+            }
+        )
+    elif failure == "dependencies":
+        actual_request = "Plot physical GR. Then split the GR curve fill at baseline 0."
+        compilation = compile_request_contract(actual_request)
+    elif failure == "residual_requirement":
+        plan = _report_delegation_plan(requirements=("Add a logo.",))
+    elif failure == "residual_constraint":
+        plan = _report_delegation_plan(constraints=("Preserve the existing subtitle.",))
+    elif failure == "unresolved_report_semantics":
+        plan = _report_delegation_plan(
+            unresolved_semantics=(
+                UnresolvedSemantic(
+                    local_ref="unresolved-report",
+                    scope_ref="report",
+                    question="Which report page should contain the mark?",
+                ),
+            )
+        )
+    elif failure == "unresolved_requirement":
+        plan = _report_delegation_plan(unresolved_requirements=("Add a logo.",))
+    elif failure == "conflicting_operations":
+        operation = SemanticOperation(
+            local_ref="model-set",
+            scope_ref="report",
+            verb="SET",
+            object_kind="report_field",
+            target_clue="company",
+            field_values=(SemanticFieldValue(field="metadata", state="SET", value="Cedar"),),
+        )
+        plan = plan.model_copy(
+            update={"report_task": plan.report_task.model_copy(update={"operations": (operation,)})}
+        )
+    elif failure == "incompatible_presentation":
+        constraint = PresentationConstraint(
+            scope_ref="report",
+            item_ref="set-company",
+            relation="before",
+            anchor_ref="set-company",
+        )
+        plan = plan.model_copy(
+            update={
+                "report_task": plan.report_task.model_copy(
+                    update={"presentation_constraints": (constraint,)}
+                )
+            }
+        )
+    elif failure == "unsupported_clear":
+        facts = compilation.requirements.requirements
+        cleared = facts[0].model_copy(update={"state": ObligationState.CLEAR, "value": None})
+        requirements = compilation.requirements.model_copy(update={"requirements": (cleared,)})
+        compilation = compilation.model_copy(update={"requirements": requirements})
+    elif failure == "unsupported_field":
+        facts = compilation.requirements.requirements
+        unsupported = facts[0].model_copy(update={"field": "title"})
+        requirements = compilation.requirements.model_copy(update={"requirements": (unsupported,)})
+        compilation = compilation.model_copy(update={"requirements": requirements})
+    elif failure == "duplicate_claim":
+        fact = compilation.requirements.requirements[0]
+        duplicate = fact.model_copy(update={"requirement_id": "duplicate-report-claim"})
+        requirements = compilation.requirements.model_copy(
+            update={"requirements": (fact, duplicate)}
+        )
+        compilation = compilation.model_copy(update={"requirements": requirements})
+    elif failure == "operation_limit":
+        labels = (
+            "Company",
+            "Well",
+            "Field",
+            "County",
+            "State",
+            "Section",
+            "Township",
+            "Range",
+            "Footage",
+            "Latitude",
+            "Longitude",
+            "Logging Date",
+            "KB",
+            "GL",
+            "DF",
+            "Drilling and Log Datum",
+            "Top Log Interval",
+            "Bottom Log Interval",
+            "Fluid",
+            "Run",
+            "Driller Depth",
+        )
+        actual_request = "\n".join(f"{label}: Same" for label in labels)
+        compilation = compile_request_contract(actual_request)
+    elif failure == "missing_report_facts":
+        actual_request = "Plot the CBL curve in Main Pass."
+        compilation = compile_request_contract(actual_request)
+
+    with pytest.raises((PlannerSemanticError, ValueError)):
+        _attach_compiled_requirements(plan, compilation, request=actual_request)
+
+
+def test_campaign_004_captured_report_plans_remain_unmarked_and_rejected() -> None:
+    """Preserve both original planner outputs as negative contract evidence."""
+    fixture_path = Path(__file__).parent / "fixtures/cbl_campaign_004_captured_report_tasks.json"
+    fixture = json.loads(fixture_path.read_text(encoding="utf-8"))
+    assert fixture["source_model_io_sha256"] == (
+        "06dc9961cae781abaf160773f3070563cad5cdc6d1514b487ca3f29a5a2a40f5"
+    )
+    repo_root = Path(__file__).resolve().parents[1]
+    cases = json.loads(
+        (repo_root / "tests/fixtures/nlp_d4_live_cases.json").read_text(encoding="utf-8")
+    )["cases"]
+    captured_case = next(case for case in cases if case["turn_id"] == "D4-C01:C01")
+    request = captured_case["request"]
+    assert captured_case["request_sha256"] == (
+        "5ef3a1e528b2e539dcd895ec09767547151a7706eff911a99cc050c61d7d8f3c"
+    )
+    assert hashlib.sha256(request.encode("utf-8")).hexdigest() == captured_case["request_sha256"]
+    compilation = compile_request_contract(request)
+    report_facts = tuple(
+        item
+        for item in compilation.requirements.requirements
+        if item.owner_kind is OwnerKind.REPORT
+    )
+    context = _report_context_for_facts(report_facts)
+
+    for captured in fixture["responses"]:
+        task_payload = captured["report_task"]
+        assert "delegation" not in task_payload
+        task = ReportTask.model_validate(task_payload).model_copy(
+            update={"obligations": report_facts}
+        )
+        first_remark_operation = next(
+            operation
+            for operation in task.operations
+            if any(item.field == "remark" for item in operation.field_values)
+        )
+        assert first_remark_operation.local_ref == "remark-1"
+        proposed_remark = first_remark_operation.field_values[0].value
+        expected_remark = next(item.value for item in report_facts if item.slot_key == "remark.1")
+        assert proposed_remark != expected_remark
+        with pytest.raises(SectionWorkContractError) as failure:
+            build_report_operation_contract(task, context)
+        assert failure.value.code == "report_operation_fact_unresolved"
 
 
 @pytest.mark.parametrize(
@@ -254,6 +608,20 @@ def test_report_operation_contract_rejects_missing_or_ambiguous_slot() -> None:
             ),
         )
     assert error.value.code == "report_metadata_ambiguous"
+
+
+def test_report_operation_contract_rejects_stale_metadata_binding_snapshot() -> None:
+    """Do not reuse a prior slot resolution against a changed inspection snapshot."""
+    task, context = _report_contract_fixture()
+    resolved = resolve_report_metadata(task.obligations, context)
+    stale_context = context.model_copy(update={"metadata_bindings": ()})
+    assert stale_context.snapshot_id == context.snapshot_id
+    assert resolved
+
+    with pytest.raises(SectionWorkContractError) as failure:
+        build_report_operation_contract(task, stale_context)
+
+    assert failure.value.code == "report_metadata_stale"
 
 
 def test_report_operation_contract_rejects_output_value_drift() -> None:
