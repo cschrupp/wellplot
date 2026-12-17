@@ -90,6 +90,21 @@ controls, and schema above; it asserts that `max_tokens` is absent. No
 serialized request body is retained by the test artifacts; the captured
 model-I/O ledger retains the request digest.
 
+### Successor Adapter Compatibility Binding
+
+The bounded IR-02 corrective at source checkpoint
+`9b39aef090598cdd5940261881c9c34265deba5a` restores selection of the exact
+existing CBL scientific thinking-control mapping when the scientific factory
+supplies it without a smoke-profile marker. Exact option validation remains
+in force; this does not permit arbitrary controls. The Qwen4 schema profile
+continues to require its explicit profile marker and its pinned one-call
+limit. The current successor D5 runner SHA-256 is
+`a7e21bbb1e9d0480da084eee0ae94b2fb52bcf657bf985e00c1928ad3be2a5b3`; the
+complete scientific harness bundle SHA-256 is
+`bdebf4aad581fd39cebfd9c2a9a9abafd40ef3c9e1653eaacb287a6d90e8692f`. Any
+future execution descriptor must bind the published successor HEAD and these
+fingerprints. Smoke 006 remains proposed, unallocated, and unauthorized.
+
 ## Authorization Profile Pins
 
 The existing D5 authorization parser and fixed Qwen4 profile validate:

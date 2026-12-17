@@ -2362,3 +2362,47 @@ pre-existing unrelated worktree modifications remain preserved. The
 provider-free capture files are pytest temporary artifacts, not a sealed live
 archive; full serialized request bodies were not retained. Keep
 `well_log_os-bdn.7` IN_PROGRESS and C2 inactive. DRIFT_CHECK: PASS.
+
+**IR-02 CBL scientific adapter compatibility corrective (2026-12-17,
+provider-free):** The published Qwen4 planner-schema profile exposed an
+adapter-selection regression: the accepted CBL scientific factory supplies
+`enable_thinking=false` and `reasoning_effort=off` without a notebook-smoke or
+planner-profile marker. `create_live_adapter()` now selects the existing CBL
+control contract when, and only when, the supplied request options exactly
+equal that established mapping. `_validated_thinking_control_options()` still
+performs exact validation; no generic override or production change was
+introduced. The Qwen4 schema profile retains its explicit profile guard and
+one-call limit. This is a bounded provider-free compatibility result, not
+provider acceptance or new live evidence.
+
+The actual `execute_live_campaign()` CBL provider-factory path is qualified
+without readiness I/O, credentials, endpoint access, or generation. Its
+constructed adapter retains Qwen4 model identity, temperature zero,
+`max_completion_tokens=16384`, the accepted timeout, JSON-schema mode, and
+zero SDK retries. Focused regression selection also retains Qwen4 serialized
+control/profile and one-call checks, legacy retry/control behavior, and
+rejection of incorrect control overrides: 11 passed, 201 deselected. Ruff
+lint and formatting, Python compilation, and `git diff --check` pass. The
+production manifest remains
+`7466b373385a62a7db1a5187bf0fb92aa3299e5aaefa6e0a48af2186cfea8008`; planner
+and schema remain
+`947886665b87d5582796f2ee458347b5c5ba13fc36cf5e4119717c60b23db383` and
+`0dd988c658139321e3862dd526210a560adf71b2631eaf95863831eecb35b773`.
+
+The successor D5 scientific harness bundle is
+`bdebf4aad581fd39cebfd9c2a9a9abafd40ef3c9e1653eaacb287a6d90e8692f`:
+runner `a7e21bbb1e9d0480da084eee0ae94b2fb52bcf657bf985e00c1928ad3be2a5b3`,
+launcher `f9ec687c0a89378eda16a3eceb096dce1ba432356793cf16d9871e9f73c63928`,
+CBL rehearsal test
+`2682aeedd139b5cbdb2bc779832a335118bc504ad8e015efd36c9c1aebdc6900`, and D4
+runner `958b49b48feae789039287a01cc191ff7f9900ebbfae7c2f75c4deae4c496d43`.
+Administrative proposal bindings are updated: Proposal 005 SHA-256
+`06689eaeb002dbcd907a1c47ff4180ef0ae75cab054d5e1be287af1178f141ea` and
+Smoke 006 proposal SHA-256
+`e986f013da82e90b640c51f1fc485003bfd6c70cfb09204439183266b045953b`.
+Earlier proposal revisions and the prior accepted profile fingerprints
+remain preserved in Git history. Smoke 006 remains proposed, unallocated,
+unauthorized, and has no execution namespace or descriptor allocated by this
+work. No scientific criteria, controls, stimulus, schema, production
+manifest, or runtime identity changed. Keep `well_log_os-bdn.7` IN_PROGRESS.
+DRIFT_CHECK: PASS.

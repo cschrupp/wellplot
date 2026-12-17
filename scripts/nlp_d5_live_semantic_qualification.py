@@ -6547,6 +6547,7 @@ def create_live_adapter(
             CBL_NOTEBOOK_SMOKE_THINKING_CONTROLS
             if notebook_smoke_mode == CBL_NOTEBOOK_SMOKE_MODE
             or planner_smoke_profile == QWEN4_PLANNER_SCHEMA_PROFILE
+            or request_options == CBL_NOTEBOOK_SMOKE_THINKING_CONTROLS
             else _thinking_control_options()
         )
         request_options = _validated_thinking_control_options(

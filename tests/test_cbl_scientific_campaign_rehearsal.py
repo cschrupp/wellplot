@@ -77,6 +77,91 @@ def _campaign_test_suffix(tmp_path: Path) -> str:
     return hashlib.sha256(str(tmp_path.resolve()).encode("utf-8")).hexdigest()[:12]
 
 
+def test_cbl_scientific_adapter_factory_accepts_frozen_thinking_controls(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Construct the real CBL adapter path without endpoint or generation I/O."""
+    from openai import _base_client
+
+    monkeypatch.setattr(_base_client, "get_platform", lambda: "Linux")
+    campaign_id = "wellplot-cbl-construct-qwen4-scientific-adapter-test"
+    authorization = _cbl_authorization(campaign_id)
+    artifact_root = REPO_ROOT / authorization.artifact_root
+    adapters: list[d5._ObservedLiveAdapter] = []
+    clients: list[httpx.AsyncClient] = []
+    requests: list[httpx.Request] = []
+
+    class AdapterCaptured(Exception):
+        """Stop after the canonical campaign factory builds its adapter."""
+
+    async def reject_transport(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        raise AssertionError("adapter construction must not send HTTP requests")
+
+    def client_factory(observer: d5._PhysicalAttemptObserver) -> httpx.AsyncClient:
+        client = httpx.AsyncClient(
+            transport=httpx.MockTransport(reject_transport),
+            event_hooks={"request": [observer.on_request], "response": [observer.on_response]},
+        )
+        client._platform = "Linux"
+        clients.append(client)
+        return client
+
+    original_factory = d5.create_live_adapter
+
+    def capture_factory(**kwargs: object) -> d5._ObservedLiveAdapter:
+        adapter = original_factory(**kwargs, http_client_factory=client_factory)
+        adapters.append(adapter)
+        return adapter
+
+    monkeypatch.setattr(d5, "create_live_adapter", capture_factory)
+    monkeypatch.setattr(d5, "provider_free_preflight", lambda *_args, **_kwargs: {"status": "PASS"})
+
+    def construct_adapter_without_readiness(
+        *, provider_factory: Callable[[str], object], **kwargs: object
+    ) -> None:
+        del kwargs
+        provider_factory("provider-free-adapter-test-token")
+        raise AdapterCaptured
+
+    monkeypatch.setattr(d5, "prepare_readiness", construct_adapter_without_readiness)
+
+    with pytest.raises(AdapterCaptured):
+        d5.execute_live_campaign(
+            repo_root=REPO_ROOT,
+            authorization=authorization,
+            artifact_root=artifact_root,
+            endpoint_get=lambda *_args: pytest.fail(
+                "no endpoint access in adapter construction test"
+            ),
+            api_key_loader=lambda: pytest.fail("no credential access in adapter construction test"),
+            turn_ids=(d5.CBL_SCIENTIFIC_TURN_ID,),
+        )
+
+    assert len(adapters) == len(clients) == 1
+    adapter = adapters[0]
+    counted_backend = adapter.inner.call_source.backends[0]
+    backend = counted_backend.delegate
+    session_config = adapter.inner.session.session.config
+    client = backend.client
+    assert adapter.inner.session.provider == d5.EXPECTED_PROVIDER
+    assert adapter.inner.session.model == d5.CBL_SCIENTIFIC_MODEL
+    assert dict(backend.request_options) == d5.CBL_NOTEBOOK_SMOKE_THINKING_CONTROLS
+    assert counted_backend.mixed_role_observation is True
+    assert counted_backend.mixed_role_max_output_tokens == d5.CBL_SCIENTIFIC_OUTPUT_TOKENS
+    assert backend.max_tokens_parameter == "max_completion_tokens"
+    assert client.max_retries == 0
+    assert session_config.timeout_seconds == d5.CBL_SCIENTIFIC_TIMEOUT_SECONDS
+    assert session_config.planner_temperature == d5.CBL_SCIENTIFIC_TEMPERATURE
+    assert session_config.temperature == d5.CBL_SCIENTIFIC_TEMPERATURE
+    assert session_config.max_output_tokens == d5.CBL_SCIENTIFIC_OUTPUT_TOKENS
+    assert requests == []
+    assert not artifact_root.exists()
+    asyncio.run(client.close())
+    assert clients[0].is_closed
+
+
 def _valid_grouped_tens_clarification() -> SimpleNamespace:
     """Build safe two-pass ambiguity metadata for host projection tests."""
     slots = []

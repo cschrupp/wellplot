@@ -235,7 +235,8 @@ population, holdout, production publication, or C2/S04/S05 activation.
   `7466b373385a62a7db1a5187bf0fb92aa3299e5aaefa6e0a48af2186cfea8008`.
 - Qualified pre-rebind rehearsal harness SHA-256:
   `01b5c6427bc14f9add8429fb445c5376ed05c65e69626f3ce5c54963519b0049`.
-- Post-rebind CBL harness SHA-256:
+- Historical post-rebind CBL harness SHA-256 (before the Qwen4 schema
+  profile; superseded by the current successor bundle below):
   `aa774dbc7d2d555102927c93e138d66865edb6b68653d5daebbb66ce8eb8217d`.
 - Post-rebind harness components:
   - `scripts/nlp_d4_live_acceptance.py`:
@@ -256,19 +257,33 @@ population, holdout, production publication, or C2/S04/S05 activation.
   is test-only, and is not imported into production prompt or request
   construction.
 
-The engineering-only Qwen4 planner-schema profile changes the D5 harness
-bundle to SHA-256
-`1e8db233ed9eb441b3a7fb36992052cad096e05e9abeec782103423fed470329`. Its
-components are runner `039c7f0864ccb4cbd28cf111ec6e6fca65d19d74ad1b1e23730796800a8980c8`,
-launcher `f9ec687c0a89378eda16a3eceb096dce1ba432356793cf16d9871e9f73c63928`,
-and the unchanged CBL rehearsal test
-`69eebfc64a84f6b68413eb3b546fed1dc4c380450deea1764818bf92c3936342`; the
-remaining D4 runner component remains
-`958b49b48feae789039287a01cc191ff7f9900ebbfae7c2f75c4deae4c496d43`. The
-production manifest, planner, schema, and Proposal 005 scientific experiment
-contract remain unchanged. The proposal's raw SHA-256 changes as a result of
-this administrative revision and must be pinned externally by any future
-scientific authorization.
+The engineering-only Qwen4 planner-schema profile was initially published
+with D5 harness bundle SHA-256
+`1e8db233ed9eb441b3a7fb36992052cad096e05e9abeec782103423fed470329` (runner
+`039c7f0864ccb4cbd28cf111ec6e6fca65d19d74ad1b1e23730796800a8980c8`, launcher
+`f9ec687c0a89378eda16a3eceb096dce1ba432356793cf16d9871e9f73c63928`, and
+CBL rehearsal test
+`69eebfc64a84f6b68413eb3b546fed1dc4c380450deea1764818bf92c3936342`). Those
+fingerprints remain historical. The bounded IR-02 adapter compatibility
+corrective restores recognition of the exact existing CBL scientific
+thinking-control mapping in `create_live_adapter()` without relaxing exact
+control validation or changing the Qwen4 profile guard. Its focused
+provider-free regression exercises the CBL scientific adapter factory,
+Qwen4 profile controls and existing legacy-control rejection. The successor
+D5 scientific harness bundle is
+`bdebf4aad581fd39cebfd9c2a9a9abafd40ef3c9e1653eaacb287a6d90e8692f`, with
+components runner
+`a7e21bbb1e9d0480da084eee0ae94b2fb52bcf657bf985e00c1928ad3be2a5b3`, launcher
+`f9ec687c0a89378eda16a3eceb096dce1ba432356793cf16d9871e9f73c63928`, CBL
+rehearsal test
+`2682aeedd139b5cbdb2bc779832a335118bc504ad8e015efd36c9c1aebdc6900`, and D4
+runner `958b49b48feae789039287a01cc191ff7f9900ebbfae7c2f75c4deae4c496d43`.
+The production manifest, planner, schema, and Proposal 005 scientific
+experiment contract remain unchanged. This adapter-selection correction has
+focused provider-free coverage only; no endpoint or model generation was
+used. The proposal's raw SHA-256 changes as a result of this administrative
+revision and must be pinned externally by any future scientific
+authorization.
 
 No descriptor, credential, endpoint check, live inference, authority
 allocation, engineering smoke, or historical replay is part of this proposal
