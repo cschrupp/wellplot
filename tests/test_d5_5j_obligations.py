@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import hashlib
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from scripts import nlp_d4_live_acceptance as d4
 
 from wellplot.agent.code_mode.canonical_workers import ReportSemanticResponse
 from wellplot.agent.code_mode.enrichment import (
@@ -305,6 +307,102 @@ def test_bounded_scalar_candidate_with_extra_or_ambiguous_scope_fails_coverage(
     assert result.status.value == "COVERAGE_FAILURE"
     assert result.diagnostic_codes == ("supported_request_coverage_failure",)
     assert result.requirements.requirements == ()
+
+
+def test_synthesized_line_style_provenance_is_limited_to_omitted_style() -> None:
+    """Only parser-synthesized solid styles use host-default provenance."""
+    named_request = (
+        'On Combo: GR -> "Gamma Ray", linear 0..150, #16a34a, width 0.8. '
+        'On Tension: TENS -> "Cable Tension", linear 0..5000, #111111 dashed, width 0.65.'
+    )
+    named = compile_request_contract(named_request)
+    assert named.status.value == "EXTRACTION_COMPLETE"
+
+    named_styles = [
+        item
+        for item in named.requirements.requirements
+        if item.owner_kind is OwnerKind.BINDING and item.field == "line_style"
+    ]
+    synthesized, explicit = named_styles
+    assert (synthesized.kind, synthesized.state, synthesized.value) == (
+        ObligationKind.EXPLICIT_FIELD,
+        ObligationState.SET,
+        "solid",
+    )
+    assert synthesized.provenance[0].derivation == "HOST_STRUCTURAL_DEFAULT"
+    assert (synthesized.owner_ref, synthesized.slot_key) == ("combo", "combo.binding.1")
+    assert explicit.value == "dashed"
+    assert explicit.provenance[0].derivation == "DIRECT"
+    verify_obligation_spans(named_request, named.requirements.requirements)
+
+    ordinal_request = (
+        'On CBL: Use channel CBL. Both labels are "CBL Amplitude". '
+        "The first is linear 0..100, #111111, width 0.75. "
+        "The second is linear 0..10, #2563eb dashed, width 0.65."
+    )
+    ordinal = compile_request_contract(ordinal_request)
+    ordinal_styles = [
+        item
+        for item in ordinal.requirements.requirements
+        if item.owner_kind is OwnerKind.BINDING and item.field == "line_style"
+    ]
+    first, second = ordinal_styles
+    assert (first.kind, first.state, first.value) == (
+        ObligationKind.EXPLICIT_FIELD,
+        ObligationState.SET,
+        "solid",
+    )
+    assert first.provenance[0].derivation == "HOST_STRUCTURAL_DEFAULT"
+    assert (first.owner_ref, first.slot_key) == ("cbl", "cbl.binding.1")
+    assert second.value == "dashed"
+    assert second.provenance[0].derivation == "ORDINAL_CLAUSE"
+    verify_obligation_spans(ordinal_request, ordinal.requirements.requirements)
+
+
+def test_host_default_line_style_provenance_survives_shared_scope_attachment() -> None:
+    """Shared presentation facts retain provenance independently for both passes."""
+    request = next(
+        row["request"] for row in d4.load_cases(Path.cwd()) if row["turn_id"] == "D4-C01:C01"
+    )
+    plan = SemanticPlan(
+        summary="Construct both requested CBL passes.",
+        section_tasks=(
+            SectionTask(
+                goal="Construct Main Pass.",
+                capability_ids=("section.log_plot",),
+                existing_section_hint="Main Pass",
+            ),
+            SectionTask(
+                goal="Construct Repeat Pass.",
+                capability_ids=("section.log_plot",),
+                existing_section_hint="Repeat Pass",
+            ),
+        ),
+    )
+
+    attached = _attach_request_obligations(plan, request)
+    for task in attached.section_tasks:
+        host_defaults = [
+            item
+            for item in task.obligations
+            if item.owner_kind is OwnerKind.BINDING
+            and item.field == "line_style"
+            and item.provenance[0].derivation == "HOST_STRUCTURAL_DEFAULT"
+        ]
+        assert len(host_defaults) == 5
+        assert all(item.kind is ObligationKind.EXPLICIT_FIELD for item in host_defaults)
+        assert all(
+            item.state is ObligationState.SET and item.value == "solid" for item in host_defaults
+        )
+        assert all(item.scope_key == task.scope_id for item in host_defaults)
+        assert {item.slot_key for item in host_defaults} == {
+            "combo.binding.1",
+            "combo.binding.2",
+            "combo.binding.4",
+            "depth.binding.1",
+            "cbl.binding.1",
+        }
+        assert all(item.requirement_id in task.requirement_refs for item in host_defaults)
 
 
 def test_structural_track_default_requires_its_grounded_created_track() -> None:

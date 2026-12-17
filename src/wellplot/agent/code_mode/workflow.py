@@ -57,6 +57,7 @@ from .worker_contracts import (
     SectionOperationContract,
     SectionWorkContract,
     SectionWorkContractError,
+    _is_host_default_solid_line_style,
     build_preworker_semantic_publication_contract,
     build_report_operation_contract,
     build_section_operation_contract,
@@ -418,6 +419,14 @@ def build_compile_graph(dependencies: CodeModeGraphDependencies) -> CompiledStat
                         section_task=active_task.model_dump(mode="json"),
                         section_context=section_context.model_dump(mode="json"),
                         section_work_contract=work_contract.model_dump(mode="json"),
+                        section_host_default_line_style_claims={
+                            binding.handle: obligation.requirement_id
+                            for binding in work_contract.required_bindings
+                            if (
+                                (obligation := binding._host_default_line_style_obligation)
+                                is not None
+                            )
+                        },
                         **(
                             {
                                 "section_operation_contract": operation_contract.model_dump(
@@ -543,6 +552,50 @@ def build_compile_graph(dependencies: CodeModeGraphDependencies) -> CompiledStat
                 work_contract = SectionWorkContract.model_validate(
                     worker_state["section_work_contract"]
                 )
+                host_default_claims = worker_state.get("section_host_default_line_style_claims", {})
+                host_default_obligations = tuple(
+                    obligation
+                    for obligation in task.obligations
+                    if _is_host_default_solid_line_style(obligation)
+                )
+                obligation_by_id = {
+                    obligation.requirement_id: obligation for obligation in host_default_obligations
+                }
+                contract_bindings = {
+                    binding.handle: binding for binding in work_contract.required_bindings
+                }
+                if (
+                    not isinstance(host_default_claims, dict)
+                    or any(
+                        not isinstance(handle, str) or not isinstance(requirement_id, str)
+                        for handle, requirement_id in host_default_claims.items()
+                    )
+                    or len(obligation_by_id) != len(host_default_obligations)
+                    or len(set(host_default_claims.values())) != len(host_default_claims)
+                    or set(host_default_claims.values()) != set(obligation_by_id)
+                    or any(handle not in contract_bindings for handle in host_default_claims)
+                ):
+                    return _outcome_state(
+                        WorkerOutcome(
+                            kind="section",
+                            plan_order=plan_order,
+                            success=False,
+                            diagnostics=(
+                                SemanticDiagnostic(
+                                    stage="worker_obligation",
+                                    code="section_work_default_authority_invalid",
+                                    message=(
+                                        "Compiler-owned section defaults could not be bound "
+                                        "to their generated request slots."
+                                    ),
+                                ),
+                            ),
+                        )
+                    )
+                for handle, requirement_id in host_default_claims.items():
+                    contract_bindings[
+                        handle
+                    ]._host_default_line_style_obligation = obligation_by_id[requirement_id]
                 operation_contract_data = worker_state.get("section_operation_contract")
                 operation_contract = (
                     SectionOperationContract.model_validate(operation_contract_data)

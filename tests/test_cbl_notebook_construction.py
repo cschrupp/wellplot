@@ -1,6 +1,8 @@
 """Provider-free CBL construction through the public notebook transaction."""
 
 import asyncio
+import base64
+import hashlib
 import json
 import os
 import shutil
@@ -76,7 +78,14 @@ def test_cbl_verifier_uses_exact_report_slot_owner() -> None:
 
 
 @pytest.mark.parametrize(
-    "case", ["full_unaddressable", "full_confirmed", "addressable_subset", "invalid_repeat"]
+    "case",
+    [
+        "full_unaddressable",
+        "full_confirmed",
+        "addressable_subset",
+        "invalid_repeat",
+        "campaign_005_captured",
+    ],
 )
 def test_cbl_notebook_construction(case: str, monkeypatch: pytest.MonkeyPatch) -> None:
     """Exercise full-request denial, addressable construction and atomic rejection."""
@@ -93,7 +102,8 @@ def test_cbl_notebook_construction(case: str, monkeypatch: pytest.MonkeyPatch) -
         return result
 
     monkeypatch.setattr(service, "persist_authoring_document", observe_publication)
-    for name in () if case == "full_unaddressable" else ("CBL_Main.dlis", "CBL_Repeat.dlis"):
+    synthetic_source_case = case in {"full_unaddressable", "campaign_005_captured"}
+    for name in () if synthetic_source_case else ("CBL_Main.dlis", "CBL_Repeat.dlis"):
         if not (
             REPO_ROOT / "workspace/tutorials/agent_cbl_log_example_from_prompt" / name
         ).is_file():
@@ -104,7 +114,10 @@ def test_cbl_notebook_construction(case: str, monkeypatch: pytest.MonkeyPatch) -
     captured = json.loads(
         (REPO_ROOT / "tests/fixtures/d5_5j_qwen_smoke_003_report_sections.json").read_text()
     )
-    if case not in {"full_unaddressable", "full_confirmed"}:
+    captured_campaign_005 = json.loads(
+        (REPO_ROOT / "tests/fixtures/cbl_campaign_005_section_responses.json").read_text()
+    )
+    if case not in {"full_unaddressable", "full_confirmed", "campaign_005_captured"}:
         request = "\n".join(line for line in request.splitlines() if not line.startswith("TENS"))
         for section in captured["sections"]:
             for track in section["section"]["tracks"]:
@@ -201,76 +214,112 @@ def test_cbl_notebook_construction(case: str, monkeypatch: pytest.MonkeyPatch) -
             elif name == "ReportSemanticResponse":
                 response = report
             elif name == "ReconstructSectionAction":
+                if case == "campaign_005_captured":
+                    assert "section_host_default_line_style_claims" not in prompt.user_prompt
+                    assert "host_default_line_style_obligation" not in prompt.user_prompt
+                    assert "HOST_STRUCTURAL_DEFAULT" not in prompt.user_prompt
                 context = json.loads(prompt.user_prompt)
-                is_repeat = "repeat" in context["section_task"]["goal"].casefold()
-                response = captured["sections"][int(is_repeat)]
-                response["section"]["title"] = "Repeat Pass" if is_repeat else "Main Pass"
-                contract = context["section_work_contract"]
-                response["section"]["source_candidate"] = contract["source_handle"]
-                for track, target in zip(
-                    response["section"]["tracks"], contract["required_tracks"], strict=True
-                ):
-                    track["semantic_id"] = target["handle"]
-                    track_name = track["title"].lower()
-                    track["width_mm"] = next(
-                        width for name, _, width in _EXPECTED_TRACKS if name == track_name
+                if case == "campaign_005_captured":
+                    bindings_by_handle = {
+                        item["handle"]: item
+                        for item in context["section_work_contract"]["required_bindings"]
+                    }
+                    assert all(
+                        bindings_by_handle[handle]["line_style"] == "solid"
+                        for handle in (
+                            "combo.binding.1",
+                            "combo.binding.2",
+                            "combo.binding.4",
+                            "depth.binding.1",
+                            "cbl.binding.1",
+                        )
                     )
-                    expected = [
-                        binding
-                        for binding in contract["required_bindings"]
-                        if binding["track_handle"] == target["handle"]
-                    ]
-                    for binding, slot in zip(track["bindings"], expected, strict=True):
-                        assert binding["channel"] == slot["channel"]
-                        binding["semantic_id"] = slot["handle"]
-                    if track_name == "vdl":
-                        track["x_scale"] = {"kind": "linear", "minimum": 200, "maximum": 1200}
-                        track["grid"] = {
-                            "vertical_main_visible": False,
-                            "vertical_secondary_visible": False,
-                        }
-                        track["bindings"][0].update(
-                            label="VDL VariableDensity (VDL) QSLT-B",
-                            profile="vdl",
-                            colormap="gray_r",
-                            colorbar_enabled=True,
-                            colorbar_label="Amplitude",
-                            colorbar_position="header",
-                            sample_axis={
-                                "unit": "us",
+                is_repeat = "repeat" in context["section_task"]["goal"].casefold()
+                if case == "campaign_005_captured":
+                    phase = "repeat_pass" if is_repeat else "main_pass"
+                    captured_response = captured_campaign_005[phase]
+                    body = base64.b64decode(
+                        captured_response["response_body_base64"], validate=True
+                    )
+                    assert hashlib.sha256(body).hexdigest() == captured_response["response_sha256"]
+                    envelope = json.loads(body)
+                    response = json.loads(envelope["choices"][0]["message"]["content"])
+                else:
+                    response = captured["sections"][int(is_repeat)]
+                    response["section"]["title"] = "Repeat Pass" if is_repeat else "Main Pass"
+                    contract = context["section_work_contract"]
+                    response["section"]["source_candidate"] = contract["source_handle"]
+                    for track, target in zip(
+                        response["section"]["tracks"], contract["required_tracks"], strict=True
+                    ):
+                        track["semantic_id"] = target["handle"]
+                        track_name = track["title"].lower()
+                        track["width_mm"] = next(
+                            width for name, _, width in _EXPECTED_TRACKS if name == track_name
+                        )
+                        expected = [
+                            binding
+                            for binding in contract["required_bindings"]
+                            if binding["track_handle"] == target["handle"]
+                        ]
+                        for binding, slot in zip(track["bindings"], expected, strict=True):
+                            assert binding["channel"] == slot["channel"]
+                            binding["semantic_id"] = slot["handle"]
+                        if track_name == "vdl":
+                            track["x_scale"] = {
+                                "kind": "linear",
                                 "minimum": 200,
                                 "maximum": 1200,
-                                "tick_count": 7,
-                                "source_origin": 40,
-                                "source_step": 10,
-                            },
-                        )
-                    else:
-                        curves = [
-                            item
-                            for item in _EXPECTED_CURVES[track_name]
-                            if case in {"full_unaddressable", "full_confirmed"} or item[0] != "TENS"
-                        ]
-                        for binding, spec in zip(track["bindings"], curves, strict=True):
-                            _, label, minimum, maximum, reverse, color, style, width = spec
-                            binding.update(
-                                label=label,
-                                scale={
-                                    "kind": "linear",
-                                    "minimum": minimum,
-                                    "maximum": maximum,
-                                    "reverse": reverse,
-                                },
-                                style={
-                                    "color": color,
-                                    "line_style": {"-": "solid", "--": "dashed", ":": "dotted"}[
-                                        style
-                                    ],
-                                    "line_width": width,
+                            }
+                            track["grid"] = {
+                                "vertical_main_visible": False,
+                                "vertical_secondary_visible": False,
+                            }
+                            track["bindings"][0].update(
+                                label="VDL VariableDensity (VDL) QSLT-B",
+                                profile="vdl",
+                                colormap="gray_r",
+                                colorbar_enabled=True,
+                                colorbar_label="Amplitude",
+                                colorbar_position="header",
+                                sample_axis={
+                                    "unit": "us",
+                                    "minimum": 200,
+                                    "maximum": 1200,
+                                    "tick_count": 7,
+                                    "source_origin": 40,
+                                    "source_step": 10,
                                 },
                             )
-                if is_repeat and case == "invalid_repeat":
-                    response["section"]["source_candidate"] = "source-1"
+                        else:
+                            curves = [
+                                item
+                                for item in _EXPECTED_CURVES[track_name]
+                                if case in {"full_unaddressable", "full_confirmed"}
+                                or item[0] != "TENS"
+                            ]
+                            for binding, spec in zip(track["bindings"], curves, strict=True):
+                                _, label, minimum, maximum, reverse, color, style, width = spec
+                                binding.update(
+                                    label=label,
+                                    scale={
+                                        "kind": "linear",
+                                        "minimum": minimum,
+                                        "maximum": maximum,
+                                        "reverse": reverse,
+                                    },
+                                    style={
+                                        "color": color,
+                                        "line_style": {
+                                            "-": "solid",
+                                            "--": "dashed",
+                                            ":": "dotted",
+                                        }[style],
+                                        "line_width": width,
+                                    },
+                                )
+                    if is_repeat and case == "invalid_repeat":
+                        response["section"]["source_candidate"] = "source-1"
             else:
                 pytest.fail(f"Unexpected provider call: {name}")
             return StructuredGenerationResult(
@@ -282,7 +331,7 @@ def test_cbl_notebook_construction(case: str, monkeypatch: pytest.MonkeyPatch) -
         scaffold, output = root / "scaffold.log.yaml", root / "packet.log.yaml"
         d4.D4CampaignAdapter(REPO_ROOT, root, None, None)._write_cbl_scaffold(scaffold)
         seed = yaml.safe_load(scaffold.read_text())
-        if case == "full_unaddressable":
+        if synthetic_source_case:
             from dlis_synthetic import build
 
             depth = [1000.0, 1001.0]
@@ -341,7 +390,7 @@ def test_cbl_notebook_construction(case: str, monkeypatch: pytest.MonkeyPatch) -
         assert not [
             (entry.semantic_field, entry.status) for entry in declared if entry.status != "resolved"
         ]
-        runtime_root = root if case == "full_unaddressable" else REPO_ROOT
+        runtime_root = root if synthetic_source_case else REPO_ROOT
         notebook = DirectNotebookSession(
             session=AgentSession(
                 compiler=create_canonical_compile_facade(
@@ -378,24 +427,44 @@ def test_cbl_notebook_construction(case: str, monkeypatch: pytest.MonkeyPatch) -
             expected_count = 2
             assert calls.count("ReconstructSectionAction") == expected_count, calls
             assert result.report_facts["compilation"]["metrics"]["successful_workers"] == (
-                1 if case == "full_unaddressable" else 2
+                1 if case in {"full_unaddressable", "campaign_005_captured"} else 2
             )
             codes = {item["code"] for item in result.report_facts["compilation"]["diagnostics"]}
-            assert (
+            expected_diagnostic = (
                 "physical_channel_clarification"
-                if case == "full_unaddressable"
+                if case in {"full_unaddressable", "campaign_005_captured"}
                 else "worker_contract_source_mismatch"
-            ) in codes
-            if case == "full_unaddressable":
+            )
+            assert expected_diagnostic in codes, result.report_facts["compilation"]["diagnostics"]
+            if case in {"full_unaddressable", "campaign_005_captured"}:
                 assert result.submitted_intent is None
                 (clarification,) = result.needs_clarification
                 slots = clarification["slots"]
-                assert {slot["source"] for slot in slots} == {"CBL_Main.dlis", "CBL_Repeat.dlis"}
+                assert {slot["source"] for slot in slots} == {
+                    "CBL_Main.dlis",
+                    "CBL_Repeat.dlis",
+                }, result.report_facts["compilation"]["diagnostics"]
                 assert (
                     len({choice["handle"] for slot in slots for choice in slot["candidates"]}) == 4
                 )
                 assert str(root) not in json.dumps(clarification)
-                print(json.dumps(clarification))
+                if case == "campaign_005_captured":
+                    diagnostics = result.report_facts["compilation"]["diagnostics"]
+                    assert (
+                        sum(
+                            item["code"] == "physical_channel_clarification" for item in diagnostics
+                        )
+                        == 2
+                    )
+                    assert {slot["section"] for slot in slots} == {"main_pass", "repeat_pass"}
+                    assert not published_paths
+                    for slot in slots:
+                        frames = {choice["frame"] for choice in slot["candidates"]}
+                        assert len(frames) == 2
+                        assert any("10B" in frame for frame in frames)
+                        assert any("60B" in frame for frame in frames)
+                else:
+                    print(json.dumps(clarification))
                 loader = LogfileSourceLoader(runtime_root=REPO_ROOT)
                 for section in seed["document"]["layout"]["log_sections"]:
                     source = scaffold.parent / section["data"]["source_path"]
@@ -411,8 +480,9 @@ def test_cbl_notebook_construction(case: str, monkeypatch: pytest.MonkeyPatch) -
                 str(seed_copy), source_logfile_path=str(scaffold), overwrite=True, root=REPO_ROOT
             )
             before, after = map(load_authoring_document, (seed_copy, output))
-            if case == "full_unaddressable":
+            if case in {"full_unaddressable", "campaign_005_captured"}:
                 assert output.read_bytes() == seed_copy.read_bytes()
+            if case == "full_unaddressable":
                 selections = [
                     next(
                         choice["handle"]

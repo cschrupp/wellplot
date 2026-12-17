@@ -2406,3 +2406,70 @@ unauthorized, and has no execution namespace or descriptor allocated by this
 work. No scientific criteria, controls, stimulus, schema, production
 manifest, or runtime identity changed. Keep `well_log_os-bdn.7` IN_PROGRESS.
 DRIFT_CHECK: PASS.
+
+**Campaign 005 section responsibility forensic finding (2026-12-17; diagnosis
+only):** Preserve Campaign 005 at checkpoint
+`3312c29f53c07691125924da7ec37d2855baafbd` as terminal
+`INCONCLUSIVE / HARNESS`, with consumed authority and permanently closed
+namespace. The independently verified archive is
+`a614d8fb909a70eed963c3981e220a8bd37e711b888c2bd0b29d7c89e6cbe33e`; terminal
+SHA-256 `cc61d7a6419798bf404c71c0c82396a183537e95a15bdee875fa506f4ab25b8f`;
+model-I/O SHA-256
+`44403032b815c0706d92316dffe638b8059abe275e5216a5dc208d240edcf250`.
+The Main Pass specialist proposal omitted `line_style` on exactly five
+compiler-required solid bindings; Repeat Pass supplied all compared binding
+fields. The strict section contract rejected Main before physical clarification
+or compiled-requirement application, while Repeat reached the existing TENS
+ambiguity. The incomplete clarification correctly prevented continuation and
+publication; clarification logic is not implicated. The request compiler
+already synthesizes solid and `apply_compiled_requirements()` already applies
+it, but the synthesized fact is currently marked explicit/direct. Existing
+provenance supports `HOST_STRUCTURAL_DEFAULT`, and the accepted Slice 1 design
+requires provenance to distinguish scientist-explicit facts from host-owned
+defaults. Recommended for SOL review, not yet an accepted implementation
+decision: classify only omitted curve line style as a host default; preserve
+the current binding-field verification path; allow omission only for exact
+reconstruct binding handles backed by that current host-default obligation;
+then rely on existing physical clarification, object grounding, compiled
+application, final verification and lowering. Never overwrite a present
+conflicting or explicitly cleared value. Keep sparse-update omission semantics,
+the provider-facing DTO/schema, prompts, report path, and continuation
+unchanged. Provider observation remains separate: the first planner content
+was `{}` and local typing failed; the native correction selected explicit
+report operations, so no live report-delegation success is established. No
+production-code change, endpoint access, credentials, replay, or generation
+occurred.
+Focused regression requirements and K-06 applicability remain pending SOL
+adjudication. Keep `well_log_os-bdn.7` IN_PROGRESS; C2 inactive. DRIFT_CHECK:
+PASS.
+
+**Campaign 005 section-default corrective candidate (2026-12-17;
+provider-free, pending independent review):** On base
+`3312c29f53c07691125924da7ec37d2855baafbd`, omitted named and ordinal curve
+line styles are now tagged `HOST_STRUCTURAL_DEFAULT` while retaining
+`EXPLICIT_FIELD`, `SET`, and `solid`. Section admission accepts an omitted
+style only when a current compiler obligation authorizes that exact generated
+binding slot in a reconstruct action; explicit conflict, clear/null, wrong
+handle/track/channel, missing/extra binding, stale request/snapshot, and
+duplicate claims remain rejected. The host-only slot-to-obligation mapping is
+preserved across the graph's JSON-safe worker handoff and is not included in
+the model-facing contract. Existing `apply_compiled_requirements()`, physical
+clarification, final obligation verification and lowering remain in use.
+The captured Main and Repeat Campaign 005 responses are retained verbatim as
+test fixtures: both reach their independent TENS ambiguities, yielding one
+grouped clarification with both sources and 10B/60B candidates, zero
+publication, and byte-identical starting state. Scoped regressions passed:
+15 section-contract cases, 2 compiler-provenance cases, 2 public notebook
+clarification cases, and 2 existing sparse-revision cases. Ruff, formatting,
+compilation and diff checks pass. Production manifest attestation passes at
+SHA-256 `16a460be8e702101f8f323f5611cb2a486917009ec487a03f2cb3ff08a554abb`;
+PlannerWirePlan schema remains
+`0dd988c658139321e3862dd526210a560adf71b2631eaf95863831eecb35b773`.
+Provider prompts, schemas and generation controls are unchanged. Compiler
+obligations retain the new provenance host-side; the provider projection omits
+obligations/provenance and continues to expose the same required `solid`
+binding values. The model-facing payload is unchanged. This does not establish
+live specialist behavior or alter Campaign 005's terminal
+`INCONCLUSIVE / HARNESS` disposition. No endpoint or credentials were used.
+No commit or push; independent review is next. Keep `well_log_os-bdn.7`
+IN_PROGRESS and C2 inactive. DRIFT_CHECK: PASS.

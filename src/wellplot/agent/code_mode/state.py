@@ -143,6 +143,7 @@ class CodeModeWorkerState(TypedDict, total=False):
     section_task: NotRequired[dict[str, Any]]
     section_context: NotRequired[dict[str, Any]]
     section_work_contract: NotRequired[dict[str, Any]]
+    section_host_default_line_style_claims: NotRequired[dict[str, str]]
     section_operation_contract: NotRequired[dict[str, Any]]
     conditional_omissions: NotRequired[list[dict[str, Any]]]
     conditional_noop: NotRequired[bool]

@@ -1886,7 +1886,9 @@ def _extract_presentation_obligations(
         field: FieldName,
         value: str | float | int | bool,
         slot_key: str | None = None,
-        derivation: Literal["DIRECT", "SHARED_CLAUSE", "ORDINAL_CLAUSE"] = "DIRECT",
+        derivation: Literal[
+            "DIRECT", "SHARED_CLAUSE", "ORDINAL_CLAUSE", "HOST_STRUCTURAL_DEFAULT"
+        ] = "DIRECT",
     ) -> None:
         item = _make_obligation(
             request=request,
@@ -1941,6 +1943,9 @@ def _extract_presentation_obligations(
                 ("line_style", (match.group("line_style") or "solid").casefold()),
             )
             for field, value in values:
+                field_derivation = "DIRECT"
+                if field == "line_style" and match.group("line_style") is None:
+                    field_derivation = "HOST_STRUCTURAL_DEFAULT"
                 add(
                     _re_span_match(request, block_start, block_end),
                     owner_kind=OwnerKind.BINDING,
@@ -1948,6 +1953,7 @@ def _extract_presentation_obligations(
                     field=field,
                     value=value,
                     slot_key=slot,
+                    derivation=field_derivation,
                 )
             if label:
                 add(
@@ -1974,6 +1980,9 @@ def _extract_presentation_obligations(
                 ("line_width", float(match.group("line_width"))),
                 ("line_style", (match.group("line_style") or "solid").casefold()),
             ):
+                field_derivation = "ORDINAL_CLAUSE"
+                if field == "line_style" and match.group("line_style") is None:
+                    field_derivation = "HOST_STRUCTURAL_DEFAULT"
                 add(
                     _re_span_match(request, block_start, block_end),
                     owner_kind=OwnerKind.BINDING,
@@ -1981,7 +1990,7 @@ def _extract_presentation_obligations(
                     field=field,
                     value=value,
                     slot_key=slot,
-                    derivation="ORDINAL_CLAUSE",
+                    derivation=field_derivation,
                 )
 
         shared_label = _SHARED_LABEL_RE.search(body)

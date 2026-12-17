@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, model_validator
 
 from ...authoring_context import AuthoringChannelCandidate, source_bound_request_mnemonic
 from ...authoring_defaults import inspect_curve_family_defaults
@@ -165,6 +165,7 @@ class SectionWorkBinding(BaseModel):
     sample_axis_tick_count: int | None = None
     sample_axis_source_origin: float | None = None
     sample_axis_source_step: float | None = None
+    _host_default_line_style_obligation: RequestObligation | None = PrivateAttr(default=None)
 
 
 class SectionWorkChannel(BaseModel):
@@ -391,6 +392,27 @@ def _track_handle_from_slot(slot_key: str | None, fallback_owner: str) -> str:
     if slot_key and ".binding." in slot_key:
         return _work_handle(slot_key.split(".binding.", 1)[0])
     return _work_handle(fallback_owner)
+
+
+def _is_host_default_solid_line_style(item: RequestObligation) -> bool:
+    """Recognize only the compiler's span-bound omitted-style default."""
+    return (
+        item.kind is ObligationKind.EXPLICIT_FIELD
+        and item.state is ObligationState.SET
+        and item.owner_kind is OwnerKind.BINDING
+        and item.field == "line_style"
+        and item.value == "solid"
+        and item.slot_key is not None
+        and bool(item.provenance)
+        and all(
+            evidence.derivation == "HOST_STRUCTURAL_DEFAULT"
+            and evidence.request_sha256 == item.request_sha256
+            and evidence.start_byte == item.start_byte
+            and evidence.end_byte == item.end_byte
+            and evidence.span_sha256 == item.span_sha256
+            for evidence in item.provenance
+        )
+    )
 
 
 def _source_handle(
@@ -1486,32 +1508,51 @@ def build_section_work_contract(
                         str(channel), section_context, selected_source_handle
                     ),
                 )
-            work_bindings.append(
-                SectionWorkBinding(
-                    handle=f"{handle}.binding.{index}",
-                    track_handle=handle,
-                    kind="raster" if channel_kind == "array" else "curve",
-                    channel=channel,
-                    label=values.pop("label"),
-                    scale=scale,
-                    color=color,
-                    line_width=values.pop("line_width"),
-                    line_style=values.pop("line_style"),
-                    alpha=values.pop("alpha"),
-                    raster_profile=values.pop("raster_profile"),
-                    raster_colormap=values.pop("raster_colormap"),
-                    colorbar_enabled=values.pop("colorbar_enabled"),
-                    colorbar_label=values.pop("colorbar_label"),
-                    colorbar_position=values.pop("colorbar_position"),
-                    sample_axis_enabled=values.pop("sample_axis_enabled"),
-                    sample_axis_unit=values.pop("sample_axis_unit"),
-                    sample_axis_minimum=values.pop("sample_axis_minimum"),
-                    sample_axis_maximum=values.pop("sample_axis_maximum"),
-                    sample_axis_tick_count=values.pop("sample_axis_tick_count"),
-                    sample_axis_source_origin=values.pop("sample_axis_source_origin"),
-                    sample_axis_source_step=values.pop("sample_axis_source_step"),
+            line_style_facts = [item for item in slot_facts if item.field == "line_style"]
+            host_default_claims = [
+                item
+                for item in line_style_facts
+                if any(
+                    evidence.derivation == "HOST_STRUCTURAL_DEFAULT" for evidence in item.provenance
                 )
+            ]
+            if host_default_claims and (
+                len(host_default_claims) != 1
+                or len(line_style_facts) != 1
+                or channel_kind != "scalar"
+                or not _is_host_default_solid_line_style(host_default_claims[0])
+            ):
+                raise SectionWorkContractError(
+                    "section_work_default_ambiguous",
+                    "A host line-style default is duplicated, conflicting, or not a curve slot.",
+                )
+            binding = SectionWorkBinding(
+                handle=f"{handle}.binding.{index}",
+                track_handle=handle,
+                kind="raster" if channel_kind == "array" else "curve",
+                channel=channel,
+                label=values.pop("label"),
+                scale=scale,
+                color=color,
+                line_width=values.pop("line_width"),
+                line_style=values.pop("line_style"),
+                alpha=values.pop("alpha"),
+                raster_profile=values.pop("raster_profile"),
+                raster_colormap=values.pop("raster_colormap"),
+                colorbar_enabled=values.pop("colorbar_enabled"),
+                colorbar_label=values.pop("colorbar_label"),
+                colorbar_position=values.pop("colorbar_position"),
+                sample_axis_enabled=values.pop("sample_axis_enabled"),
+                sample_axis_unit=values.pop("sample_axis_unit"),
+                sample_axis_minimum=values.pop("sample_axis_minimum"),
+                sample_axis_maximum=values.pop("sample_axis_maximum"),
+                sample_axis_tick_count=values.pop("sample_axis_tick_count"),
+                sample_axis_source_origin=values.pop("sample_axis_source_origin"),
+                sample_axis_source_step=values.pop("sample_axis_source_step"),
             )
+            if host_default_claims:
+                binding._host_default_line_style_obligation = host_default_claims[0]
+            work_bindings.append(binding)
         if not slots:
             raise SectionWorkContractError(
                 "section_work_binding_missing",
@@ -2430,6 +2471,8 @@ def validate_section_action_contract(
     operation_contract: SectionOperationContract | None = None,
     *,
     allow_omitted_binding_color: bool = False,
+    task_obligations: tuple[RequestObligation, ...] = (),
+    current_snapshot_id: str | None = None,
 ) -> None:
     """Reject provider output that violates the deterministic work contract."""
     if getattr(action, "action", None) != contract.required_action:
@@ -2760,6 +2803,19 @@ def validate_section_action_contract(
                 and "color" not in getattr(getattr(actual, "style", None), "model_fields_set", ())
             ):
                 continue
+            if (
+                contract.required_action == "reconstruct"
+                and field == "line_style"
+                and _authorized_omitted_host_default_line_style(
+                    action,
+                    expected,
+                    actual,
+                    contract,
+                    task_obligations,
+                    current_snapshot_id,
+                )
+            ):
+                continue
             if actual_value != expected_value:
                 raise SectionWorkContractError(
                     "worker_contract_binding_mismatch",
@@ -2804,6 +2860,84 @@ def _actual_binding_value(binding: object, field: str) -> object | None:
         axis_field = field.removeprefix("sample_axis_")
         return getattr(getattr(binding, "sample_axis", None), axis_field, None)
     return getattr(binding, field, None)
+
+
+def _authorized_omitted_host_default_line_style(
+    action: object,
+    expected: SectionWorkBinding,
+    actual: object,
+    contract: SectionWorkContract,
+    task_obligations: tuple[RequestObligation, ...],
+    current_snapshot_id: str | None,
+) -> bool:
+    """Authorize only a truly omitted, uniquely grounded reconstruct default."""
+    obligation = expected._host_default_line_style_obligation
+    if (
+        getattr(action, "action", None) != "reconstruct"
+        or expected.kind != "curve"
+        or expected.line_style != "solid"
+        or obligation is None
+        or not _is_host_default_solid_line_style(obligation)
+        or contract.snapshot_id is None
+        or current_snapshot_id != contract.snapshot_id
+        or expected.track_handle
+        != _track_handle_from_slot(obligation.slot_key, obligation.owner_ref)
+        or getattr(actual, "kind", None) != "curve"
+        or getattr(actual, "channel", None) != expected.channel
+    ):
+        return False
+
+    matching_ids = [
+        item for item in task_obligations if item.requirement_id == obligation.requirement_id
+    ]
+    if len(matching_ids) != 1 or matching_ids[0] != obligation:
+        return False
+    if any(item.request_sha256 != obligation.request_sha256 for item in task_obligations):
+        return False
+
+    same_slot_styles = [
+        item
+        for item in task_obligations
+        if item.owner_kind is OwnerKind.BINDING
+        and item.owner_ref == obligation.owner_ref
+        and item.field == "line_style"
+        and item.slot_key == obligation.slot_key
+    ]
+    same_slot_channels = [
+        item
+        for item in task_obligations
+        if item.owner_kind is OwnerKind.BINDING
+        and item.owner_ref == obligation.owner_ref
+        and item.field == "channel"
+        and item.slot_key == obligation.slot_key
+        and item.scope_key == obligation.scope_key
+        and item.state is ObligationState.SET
+    ]
+    shared_channel_facts = [
+        item
+        for item in task_obligations
+        if item.owner_kind is OwnerKind.BINDING
+        and item.owner_ref == obligation.owner_ref
+        and item.field == "channel"
+        and item.slot_key is None
+        and item.scope_key == obligation.scope_key
+        and item.state is ObligationState.SET
+    ]
+    channel_facts = same_slot_channels or shared_channel_facts
+    if (
+        len(same_slot_styles) != 1
+        or same_slot_styles[0] != obligation
+        or len(channel_facts) != 1
+        or bool(same_slot_channels and shared_channel_facts)
+        or channel_facts[0].value != expected.channel
+    ):
+        return False
+
+    fields_set = getattr(actual, "model_fields_set", set())
+    style = getattr(actual, "style", None)
+    if style is None:
+        return "style" not in fields_set
+    return "line_style" not in getattr(style, "model_fields_set", set())
 
 
 def _scale_matches(actual: object | None, expected: SectionWorkScale | None) -> bool:

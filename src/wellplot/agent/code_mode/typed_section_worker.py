@@ -356,6 +356,8 @@ class CanonicalSectionWorker:
         contract: SectionWorkContract,
         operation_contract: SectionOperationContract | None,
         *,
+        task_obligations: tuple[RequestObligation, ...],
+        current_snapshot_id: str | None,
         task_index: int,
         attempt: int,
         logical_call_index: int | None,
@@ -416,6 +418,8 @@ class CanonicalSectionWorker:
                 contract,
                 operation_contract,
                 allow_omitted_binding_color=self.independent_decision_manual is not None,
+                task_obligations=task_obligations,
+                current_snapshot_id=current_snapshot_id,
             )
             if self.independent_decision_manual is not None and isinstance(action, AddTrackAction):
                 track = action.track
@@ -714,6 +718,8 @@ class CanonicalSectionWorker:
                 raw_action,
                 work_contract,
                 operation_contract,
+                task_obligations=task.obligations,
+                current_snapshot_id=section_context.snapshot_id,
                 task_index=task_index,
                 attempt=1,
                 logical_call_index=getattr(generated, "logical_call_index", None),
@@ -990,6 +996,8 @@ class CanonicalSectionWorker:
                         raw_action,
                         work_contract,
                         operation_contract,
+                        task_obligations=task.obligations,
+                        current_snapshot_id=section_context.snapshot_id,
                         task_index=task_index,
                         attempt=2,
                         logical_call_index=getattr(corrected, "logical_call_index", None),

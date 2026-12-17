@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 import hashlib
 import json
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -12,6 +14,7 @@ from pydantic import BaseModel, TypeAdapter, ValidationError
 
 from wellplot.agent.code_mode.enrichment import (
     ChannelContext,
+    DLISFrameContext,
     ExistingCurveContext,
     ExistingTrackContext,
     ResolvedSectionContext,
@@ -19,9 +22,16 @@ from wellplot.agent.code_mode.enrichment import (
 )
 from wellplot.agent.code_mode.obligations import (
     ObligationState,
+    OwnerKind,
     compile_request_contract,
+    validate_section_obligations,
 )
-from wellplot.agent.code_mode.planner import OperationCondition, SectionTask
+from wellplot.agent.code_mode.planner import (
+    OperationCondition,
+    SectionTask,
+    SemanticPlan,
+    _attach_request_obligations,
+)
 from wellplot.agent.code_mode.semantic_actions import (
     AddFillAction,
     BaselineSplitFill,
@@ -103,6 +113,280 @@ def _contract(
         obligations=compilation.requirements.requirements,
     )
     return build_section_work_contract(task, context or _context())
+
+
+def _campaign_005_main_task_context() -> tuple[str, SectionTask, ResolvedSectionContext]:
+    """Build the captured Main Pass obligations against a minimal inspected source."""
+    from scripts import nlp_d4_live_acceptance as d4
+
+    request = next(
+        row["request"] for row in d4.load_cases(Path.cwd()) if row["turn_id"] == "D4-C01:C01"
+    )
+    plan = SemanticPlan(
+        summary="Construct both requested CBL passes.",
+        section_tasks=(
+            SectionTask(
+                goal="Construct Main Pass.",
+                capability_ids=("section.log_plot",),
+                existing_section_hint="Main Pass",
+            ),
+            SectionTask(
+                goal="Construct Repeat Pass.",
+                capability_ids=("section.log_plot",),
+                existing_section_hint="Repeat Pass",
+            ),
+        ),
+    )
+    attached = _attach_request_obligations(plan, request)
+    main_task = attached.section_tasks[0]
+    channels_by_name: dict[str, str] = {}
+    for item in main_task.obligations:
+        if item.owner_kind is OwnerKind.BINDING and item.field == "channel":
+            channels_by_name[str(item.value)] = "array" if item.owner_ref == "vdl" else "scalar"
+    channels = tuple(
+        ChannelContext(
+            mnemonic=name,
+            kind=kind,
+            object_fingerprint=f"channel-object-{index}",
+            physical_identity={"logical_file_index": 0, "frame_index": 0},
+        )
+        for index, (name, kind) in enumerate(channels_by_name.items(), start=1)
+    )
+    source = SourceContext(
+        candidate_id="source-1",
+        labels=("CBL_Main.dlis",),
+        source_format="dlis",
+        channels=channels,
+        dlis_frames=(
+            DLISFrameContext(
+                logical_file_index=0,
+                frame_index=0,
+                fingerprint="main-frame",
+                index_channel="depth-object",
+                channels=tuple(channel.object_fingerprint for channel in channels),
+                index_type="BOREHOLE-DEPTH",
+                direction="increasing",
+            ),
+        ),
+    )
+    context = ResolvedSectionContext(
+        task_index=0,
+        section_id="main_pass",
+        snapshot_id="campaign-005-main-snapshot",
+        sources=(source,),
+    )
+    return request, main_task, context
+
+
+def _captured_campaign_005_action(phase: str = "main_pass") -> SectionSemanticAction:
+    """Load one immutable captured response body as its original action DTO."""
+    fixture_path = Path(__file__).parent / "fixtures/cbl_campaign_005_section_responses.json"
+    fixture = json.loads(fixture_path.read_text())
+    captured = fixture[phase]
+    body = base64.b64decode(captured["response_body_base64"], validate=True)
+    assert hashlib.sha256(body).hexdigest() == captured["response_sha256"]
+    envelope = json.loads(body)
+    content = envelope["choices"][0]["message"]["content"]
+    return TypeAdapter(SectionSemanticAction).validate_json(content)
+
+
+def test_campaign_005_captured_main_action_uses_exact_host_default_slots() -> None:
+    """The captured Main proposal passes admission and materializes only owned defaults."""
+    _request, task, context = _campaign_005_main_task_context()
+    action = _captured_campaign_005_action()
+    contract = build_section_work_contract(task, context, reconstruct_existing=True)
+    assert contract.required_action == "reconstruct"
+
+    host_bindings = {
+        binding.handle: binding
+        for binding in contract.required_bindings
+        if binding._host_default_line_style_obligation is not None
+    }
+    assert set(host_bindings) == {
+        "combo.binding.1",
+        "combo.binding.2",
+        "combo.binding.4",
+        "depth.binding.1",
+        "cbl.binding.1",
+    }
+    assert len(
+        {
+            binding._host_default_line_style_obligation.requirement_id
+            for binding in host_bindings.values()
+        }
+    ) == len(host_bindings)
+    assert contract.model_dump_json().find("host_default_line_style_obligation") == -1
+
+    captured_bindings = {
+        binding.semantic_id: binding
+        for track in action.section.tracks
+        for binding in track.bindings
+    }
+    for handle in host_bindings:
+        assert "line_style" not in captured_bindings[handle].style.model_fields_set
+        assert captured_bindings[handle].style.line_style is None
+    assert "cbl.binding.2" not in host_bindings
+    assert captured_bindings["cbl.binding.2"].style.line_style == "dashed"
+
+    validate_section_action_contract(
+        action,
+        contract,
+        task_obligations=task.obligations,
+        current_snapshot_id=context.snapshot_id,
+    )
+
+    normalized = _action_for_obligation_pipeline(action, contract)
+    object_bindings = resolve_section_object_bindings(
+        normalized, task.obligations, work_contract=contract
+    )
+    materialized = apply_compiled_requirements(
+        normalized,
+        task.obligations,
+        object_bindings=object_bindings,
+    )
+    validate_section_obligations(
+        materialized,
+        task.obligations,
+        section_context=context,
+        section_title=task.existing_section_hint,
+        object_bindings=object_bindings,
+    )
+
+    completed_bindings = {
+        binding.semantic_id: binding
+        for track in materialized.section.tracks
+        for binding in track.bindings
+    }
+    assert all(completed_bindings[handle].style.line_style == "solid" for handle in host_bindings)
+    assert completed_bindings["combo.binding.3"].style.line_style == "dashed"
+    assert completed_bindings["depth.binding.2"].style.line_style == "dotted"
+    assert completed_bindings["cbl.binding.1"].style.line_style == "solid"
+    assert completed_bindings["cbl.binding.2"].style.line_style == "dashed"
+
+
+@pytest.mark.parametrize(
+    "mutation",
+    [
+        "explicit_conflict",
+        "explicit_null",
+        "explicit_clear",
+        "explicit_dashed_omission",
+        "explicit_dotted_omission",
+        "wrong_binding_handle",
+        "wrong_track_owner",
+        "wrong_channel",
+        "missing_binding",
+        "extra_binding",
+        "stale_request",
+        "stale_snapshot",
+        "missing_obligation",
+    ],
+)
+def test_campaign_005_omitted_style_admission_fails_closed(mutation: str) -> None:
+    """Default authority cannot repair explicit, misowned, stale, or incomplete work."""
+    _request, task, context = _campaign_005_main_task_context()
+    action = _captured_campaign_005_action()
+    contract = build_section_work_contract(task, context, reconstruct_existing=True)
+    payload = json.loads(action.model_dump_json(exclude_unset=True))
+
+    def find_binding(handle: str) -> tuple[dict[str, object], dict[str, object]]:
+        for track in payload["section"]["tracks"]:
+            for binding in track["bindings"]:
+                if binding["semantic_id"] == handle:
+                    return track, binding
+        raise AssertionError(f"Fixture binding {handle} was not found")
+
+    task_obligations = task.obligations
+    snapshot_id = context.snapshot_id
+    if mutation in {"explicit_conflict", "explicit_null", "explicit_clear"}:
+        _, binding = find_binding("combo.binding.1")
+        style = binding["style"]
+        style["line_style"] = {
+            "explicit_conflict": "dashed",
+            "explicit_null": None,
+            "explicit_clear": {"operation": "clear"},
+        }[mutation]
+    elif mutation in {"explicit_dashed_omission", "explicit_dotted_omission"}:
+        handle = "combo.binding.3" if mutation == "explicit_dashed_omission" else "depth.binding.2"
+        _, binding = find_binding(handle)
+        binding["style"].pop("line_style")
+    elif mutation == "wrong_binding_handle":
+        _, binding = find_binding("combo.binding.1")
+        binding["semantic_id"] = "combo.binding.9"
+    elif mutation == "wrong_track_owner":
+        combo = next(
+            track for track in payload["section"]["tracks"] if track["semantic_id"] == "combo"
+        )
+        depth = next(
+            track for track in payload["section"]["tracks"] if track["semantic_id"] == "depth"
+        )
+        depth["bindings"].append(combo["bindings"].pop(0))
+    elif mutation == "wrong_channel":
+        _, binding = find_binding("combo.binding.1")
+        binding["channel"] = "OTHER"
+    elif mutation == "missing_binding":
+        combo = next(
+            track for track in payload["section"]["tracks"] if track["semantic_id"] == "combo"
+        )
+        combo["bindings"] = [
+            item for item in combo["bindings"] if item["semantic_id"] != "combo.binding.1"
+        ]
+    elif mutation == "extra_binding":
+        combo = next(
+            track for track in payload["section"]["tracks"] if track["semantic_id"] == "combo"
+        )
+        extra = json.loads(json.dumps(combo["bindings"][0]))
+        extra["semantic_id"] = "combo.binding.extra"
+        combo["bindings"].append(extra)
+    elif mutation == "stale_snapshot":
+        snapshot_id = "stale-campaign-005-snapshot"
+    elif mutation == "stale_request":
+        host_default = next(
+            item
+            for item in task.obligations
+            if item.field == "line_style"
+            and item.provenance[0].derivation == "HOST_STRUCTURAL_DEFAULT"
+        )
+        stale_default = host_default.model_copy(update={"request_sha256": "0" * 64})
+        task_obligations = tuple(
+            stale_default if item == host_default else item for item in task.obligations
+        )
+    elif mutation == "missing_obligation":
+        host_default = next(
+            item
+            for item in task.obligations
+            if item.field == "line_style"
+            and item.provenance[0].derivation == "HOST_STRUCTURAL_DEFAULT"
+        )
+        task_obligations = tuple(item for item in task.obligations if item != host_default)
+
+    try:
+        proposed = TypeAdapter(SectionSemanticAction).validate_python(payload)
+    except ValidationError:
+        assert mutation == "explicit_null"
+        return
+    with pytest.raises(SectionWorkContractError):
+        validate_section_action_contract(
+            proposed,
+            contract,
+            task_obligations=task_obligations,
+            current_snapshot_id=snapshot_id,
+        )
+
+
+def test_duplicate_compiler_default_claim_is_rejected_during_contract_build() -> None:
+    """One generated handle cannot inherit duplicated host-default claims."""
+    _request, task, context = _campaign_005_main_task_context()
+    claim = next(
+        item
+        for item in task.obligations
+        if item.field == "line_style" and item.provenance[0].derivation == "HOST_STRUCTURAL_DEFAULT"
+    )
+    duplicated = task.model_copy(update={"obligations": (*task.obligations, claim)})
+
+    with pytest.raises(SectionWorkContractError) as error:
+        build_section_work_contract(duplicated, context)
+    assert error.value.code == "section_work_default_ambiguous"
 
 
 def test_add_binding_worker_uses_nondefault_host_assigned_identity() -> None:
