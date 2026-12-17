@@ -67,6 +67,25 @@ passed. The production manifest SHA-256 is
 
 ## K-06 applicability and evidence boundary
 
+**Administrative update (2026-12-16):** The accepted provider-free Qwen4
+`qwen4-schema` harness profile is published separately from this scientific
+proposal. A distinct one-generation engineering compatibility smoke is
+proposed as `HA-WELLPLOT-QWEN4-SCHEMA-SMOKE-006` in namespace
+`wellplot-qwen4-schema-engineering-smoke-006`; both remain unallocated and
+unauthorized. Its scope is limited to provider acceptance of the exact current
+planner schema, local typed validation, accounting, trace stop, cleanup, and
+custody. It does not consume this proposal's scientific population. K-06
+remains pending until that smoke is separately authorized, executed, and
+independently accepted. One success will not establish provider enforcement
+of every conditional schema keyword.
+
+This proposal's execution checkpoint is not self-pinned. A future separate
+scientific authorization descriptor must bind the exact published successor
+HEAD, this revised Proposal 005 fingerprint, current harness fingerprint,
+production manifest, runtime, frozen input pins, and reviewed worktree. The
+descriptor is the existing external authority-binding mechanism; it is not
+created or allocated by this administrative revision.
+
 Engineering Smoke 005 remains accepted at executable
 `ac2d62c3e1e8a4304669f428bf60dbb15b99c79b`, terminal SHA-256
 `e5b8848cc8e647c32a5e3eb61ca2ba46c8a35d032e681ce7502c24d898c60702`, and
@@ -84,10 +103,9 @@ admission path.
 
 The new discriminator/schema form, planner selection of delegation, and host
 materialization are qualified provider-free only. Smoke 005 predates this
-change and does not live-qualify those new behaviors. No new engineering
-smoke is proposed. K-06 applicability for this combined evidence remains for
-SOL to decide after published source review; this proposal does not claim a
-new K-06 acceptance.
+change and does not live-qualify those new behaviors. The distinct schema
+compatibility smoke proposal above addresses the remaining provider-side
+boundary only; it is not authority to execute this scientific proposal.
 
 ## Proposed authority binding
 
@@ -95,10 +113,11 @@ new K-06 acceptance.
 - Proposed namespace: `wellplot-cbl-construct-qwen4-scientific-live-005`.
 - Both identifiers remain unallocated and unauthorized. The namespace was
   absent during preparation. No descriptor is created here.
-- The proposal is prepared on base
-  `b263fddf33aba5133878ca3154eee19b1c0404bb`; any future authorization must
-  bind the exact successor commit that publishes the corrective, proposal,
-  fixed D5 proposal-path rebind, manifest, and directly applicable records.
+- Proposal 005 was originally prepared on
+  `b263fddf33aba5133878ca3154eee19b1c0404bb`. Its administrative successor
+  publishes with the Qwen4 profile adaptation; the exact executing HEAD is
+  externally bound by a future authorization descriptor after publication,
+  avoiding a self-referential commit or digest.
 - The raw Proposal 005 SHA-256 is an external authority pin and is not
   self-referenced here.
 - Proposals 001–004 and their historical outcomes remain unchanged.
@@ -236,6 +255,20 @@ population, holdout, production publication, or C2/S04/S05 activation.
   It contains the two unmarked report-task responses and source provenance,
   is test-only, and is not imported into production prompt or request
   construction.
+
+The engineering-only Qwen4 planner-schema profile changes the D5 harness
+bundle to SHA-256
+`1e8db233ed9eb441b3a7fb36992052cad096e05e9abeec782103423fed470329`. Its
+components are runner `039c7f0864ccb4cbd28cf111ec6e6fca65d19d74ad1b1e23730796800a8980c8`,
+launcher `f9ec687c0a89378eda16a3eceb096dce1ba432356793cf16d9871e9f73c63928`,
+and the unchanged CBL rehearsal test
+`69eebfc64a84f6b68413eb3b546fed1dc4c380450deea1764818bf92c3936342`; the
+remaining D4 runner component remains
+`958b49b48feae789039287a01cc191ff7f9900ebbfae7c2f75c4deae4c496d43`. The
+production manifest, planner, schema, and Proposal 005 scientific experiment
+contract remain unchanged. The proposal's raw SHA-256 changes as a result of
+this administrative revision and must be pinned externally by any future
+scientific authorization.
 
 No descriptor, credential, endpoint check, live inference, authority
 allocation, engineering smoke, or historical replay is part of this proposal

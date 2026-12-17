@@ -2198,3 +2198,167 @@ No proposal, authority, namespace, runtime control or production route changed;
 no endpoint, credentials, live inference, historical replay, C2 activation,
 commit or push occurred. Corrective is returned for independent review;
 `well_log_os-bdn.7` remains IN_PROGRESS. DRIFT_CHECK: PASS.
+
+**Campaign 005 independent acceptance and K-06 schema-smoke route assessment
+(2026-12-16):** SOL accepts the published compiler-owned report-delegation
+corrective at `7a85ba35df9e7f14f6b7d63f8f49eb645886de6b`. Independent review
+verified all nine committed file fingerprints, the scientific harness bundle,
+manifest, Proposal 005, and historical proposal fingerprints. Record IR-01 as
+a bounded limitation: delegation eligibility recognizes supported anchors and
+rejects explicitly declared residual requirements, constraints, and unsupported
+obligations, but does not prove completeness for arbitrary unrecognized natural-
+language report objectives. Acceptance applies only to the frozen CBL report
+inventory; broader residual-intent qualification remains deferred regression
+debt. Do not expand this corrective. Campaign 004 remains preserved as terminal
+`INCONCLUSIVE / HARNESS`.
+
+K-06 remains pending specifically for provider-side acceptance of the new
+conditional JSON Schema keywords. The archived Smoke 005 and Campaign 004
+planner schemas contained `anyOf` and `allOf`, not `if`, `then`, or `else`.
+The current exact `_PlannerWirePlan` schema fingerprint is
+`0dd988c658139321e3862dd526210a560adf71b2631eaf95863831eecb35b773`; the
+conditionals are at `/$defs/_PlannerWireReportTask/allOf/0`. The accepted
+mocked rehearsal establishes local schema validation and host materialization,
+not provider-side schema acceptance.
+
+The existing D5 `planner_only` route is the smallest relevant execution
+boundary: `execute_live_planner_smoke()` submits through `SemanticPlanner.plan`,
+captures the validated `_PlannerWirePlan` at `PLANNER_GENERATION_PASS`, stops
+before worker dispatch, reconciliation, execution, persistence, or rendering,
+and seals through `D5SmokeCustody`. Its existing pinned input is not a suitable
+non-scientific K-06 stimulus: `_planner_smoke_case()` binds the A10-SEM-01
+benchmark `B01` (`Plot Gamma Ray.`) and its `approved_las` source. Other current
+synthetic H1/reasoning smoke modes use different observation schemas, not
+`_PlannerWirePlan`.
+
+The planner-only route also cannot bind the accepted Qwen4 runtime unchanged.
+Its static readiness contract requires `EXPECTED_MODEL` (`qwen3.6-35b-a3b`) and
+the checked-in project configuration (`:8888`); its default provider factory
+does not pass a runtime model/base-URL override. Its planner call hardcodes a
+4096-token output ceiling, whereas the accepted Qwen4 contract is bound to
+`qwen4-35b-a3b-ud-q4_k_xl` at `http://192.168.2.140:8080/v1`, 65,536 context,
+temperature 0, thinking disabled, 16,384 maximum output tokens, zero SDK
+retries, JSON Schema output, and the accepted 900-second timeout. The pinned
+thinking controls are `chat_template_kwargs.enable_thinking=false` and
+`reasoning_effort=off`. The planner
+smoke ledger also permits a second logical generation for native correction;
+one-shot enforcement is currently limited to other observation modes. Thus no
+existing planner-only authority can meet all requested K-06 bindings without a
+harness change. No readiness request, credential load, endpoint contact,
+descriptor creation, authority allocation, or generation occurred in this
+assessment.
+The other Qwen4-enabled `notebook-smoke cbl` path is hard-bound to the consumed
+Smoke 005 authority/campaign and runs the full notebook transaction, so it is
+not a reusable fresh one-call, no-publication schema smoke.
+
+The current canonical worktree also does not match the planner-only mode's
+exact `A10_SEM_02_EXPECTED_WORKTREE_PORCELAIN` allowlist; additional unrelated
+local modifications and untracked artifacts are present. The default static
+preflight would reject this state. Preserve these changes rather than editing
+the allowlist or using a disposable live worktree.
+
+The accepted Qwen4 identity pins model artifact
+`Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf` (SHA-256
+`d1e1fcee8e4ed5e52f4cd8958e5440c95cf1a9079d8090736156b61e63ad08c5`), build
+`PolyStrata 0.1.66`, chat-template SHA-256
+`50383841da44f207c2963a785171af043576cd160e905140878537cf72dd4e78`, one slot,
+and runtime-defaults SHA-256
+`2e086e33a95c7d0b2077a1ffc7185fc47e261cec3ec4b23e637722892bc68b4e`.
+The accepted project-config fingerprint is
+`14357a627f060572e73a822ab9efe9ed3a6cca6727b7247361a2a5adfa5bd498`; it does
+not make the generic planner-only route use the Qwen4 endpoint or model.
+
+Smallest recommended alternative for a later separately authorized smoke:
+reuse the existing `planner_only` executor, canonical provider adapter,
+`SemanticPlanner.plan`, schema fingerprint check, trace stop, and
+`D5SmokeCustody`, with a narrowly bound smoke-only authorization/input profile
+for the accepted Qwen4 identity and controls, a fixed source-free report
+metadata request using the test-covered report-goal wording as a candidate
+(`Set the well metadata to CBL Engineering Smoke.`); standalone request
+compilation remains to be provider-free-qualified. Pin a strict
+one-logical/one-physical-call ceiling.
+Require a captured `_PlannerWirePlan` with the compiler-delegation branch
+accepted by local typed validation, zero downstream calls/publications, zero
+SDK retries, and a complete terminal evidence bundle. This is a recommendation
+only; it requires provider-free harness qualification and independent review
+before any live authority. Do not use A10 `B01`, D4-C01:C01, another frozen
+scientific turn, or the consumed Smoke 005 authority. No new mode, descriptor,
+or authority is allocated here. This preparation remains bound to executable
+`7a85ba35df9e7f14f6b7d63f8f49eb645886de6b`, Proposal 005 SHA-256
+`b0aec7b2d580af0a7483cd12ccf254e34f33666800a41af47dbc1279a2155a35`, post-rebind
+harness bundle SHA-256
+`aa774dbc7d2d555102927c93e138d66865edb6b68653d5daebbb66ce8eb8217d`, and
+production manifest SHA-256
+`7466b373385a62a7db1a5187bf0fb92aa3299e5aaefa6e0a48af2186cfea8008`. Proposal
+005 and all historical evidence remain unchanged. Keep
+`well_log_os-bdn.7` IN_PROGRESS and C2 inactive. DRIFT_CHECK: PASS.
+
+**K-06 Qwen4 planner-schema engineering profile (provider-free, 2026-12-16):**
+SOL accepts the narrowly pinned provider-free `qwen4_schema_qualification`
+profile for publication and independent source review. It is implemented on the
+existing D5 planner-only route. It reuses `execute_live_planner_smoke()`,
+`SemanticPlanner.plan`, the configured provider adapter, readiness projection,
+planner trace stop, `D5SmokeCustody`, and existing call accounting. The shell
+route is `planner-smoke qwen4-schema`; static preflight uses `preflight
+qwen4-schema`. The profile rejects scientific/notebook modes and binds one
+source-free report-metadata stimulus:
+`Set the report metadata to:\nWell: CBL Engineering Smoke` (SHA-256
+`4a664d05a840afd04e1d3442039af63d50af69bbd1560c045ef6baecb7518cfc`). Its
+compiler contract is one report metadata SET obligation, no source or scope,
+and no sparse direct projection, so an eligible execution must actually
+dispatch the planner.
+
+The profile pins the accepted Qwen4 runtime identity, current planner schema,
+worktree/checkpoint, and fixed request. Its provider request uses temperature
+0, `chat_template_kwargs.enable_thinking=false`, `reasoning_effort=off`,
+`max_completion_tokens=16384`, timeout 900 seconds, and zero SDK retries. A
+one-logical/one-physical ceiling blocks any corrective generation before
+provider dispatch; downstream workers and publication are not part of this
+smoke. Static/preflight failures occur before runtime I/O. Existing smoke
+profiles retain their own identity, mode, and authority checks.
+
+Provider-free tests use the actual planner entrypoint, production provider
+adapter, and mocked HTTP transport. They verify exact schema/control
+serialization, valid delegated and explicit-operation responses, local typed
+validation, rejection and no second request after an invalid response, trace
+stop, accounting, cleanup, custody, launcher dispatch, and authority/profile
+isolation. Results: Qwen4 profile plus the frozen binding-smoke regression, 9
+passed; existing planner-smoke/control selection, 25 passed; single-engine
+convergence, 11 passed. Ruff lint/format, Python compilation, shell syntax,
+production manifest attestation, and single-engine reachability pass. This
+establishes mocked transport and local validation only; provider acceptance of
+the conditional schema remains unverified, so K-06 is still pending live
+compatibility qualification.
+
+The production tree is byte-identical: manifest SHA-256 remains
+`7466b373385a62a7db1a5187bf0fb92aa3299e5aaefa6e0a48af2186cfea8008`, planner
+SHA-256 `947886665b87d5582796f2ee458347b5c5ba13fc36cf5e4119717c60b23db383`,
+and schema SHA-256
+`0dd988c658139321e3862dd526210a560adf71b2631eaf95863831eecb35b773`. The
+modified D5 harness components are runner
+`039c7f0864ccb4cbd28cf111ec6e6fca65d19d74ad1b1e23730796800a8980c8`, launcher
+`f9ec687c0a89378eda16a3eceb096dce1ba432356793cf16d9871e9f73c63928`, and
+qualification test
+`69eebfc64a84f6b68413eb3b546fed1dc4c380450deea1764818bf92c3936342`; the
+aggregate scientific harness fingerprint is
+`1e8db233ed9eb441b3a7fb36992052cad096e05e9abeec782103423fed470329`. Proposal
+005's original SHA-256
+`b0aec7b2d580af0a7483cd12ccf254e34f33666800a41af47dbc1279a2155a35` remains
+preserved in Git history. Its administrative successor and the separate
+proposal for `HA-WELLPLOT-QWEN4-SCHEMA-SMOKE-006` / namespace
+`wellplot-qwen4-schema-engineering-smoke-006` are included in this publication
+handoff; both smoke identifiers remain proposed, unallocated, and
+unauthorized. A future external authorization descriptor must bind the exact
+published successor HEAD, revised Proposal 005 hash, and accepted harness
+fingerprints. Revised Proposal 005 SHA-256 is
+`f839a63121f61c33b44942ab8de416b5c6c05170a4e1bba7b852674ebe758d1d`; the
+separate Smoke 006 proposal SHA-256 is
+`920eefba2f4c57f45194052c9138b1bee38642428a82444f64cdbd33b6530060`. The
+scientific inputs and criteria do not change.
+
+No live readiness request, credential access, endpoint contact, generation,
+authority/descriptor allocation, or scientific execution occurred. The
+pre-existing unrelated worktree modifications remain preserved. The
+provider-free capture files are pytest temporary artifacts, not a sealed live
+archive; full serialized request bodies were not retained. Keep
+`well_log_os-bdn.7` IN_PROGRESS and C2 inactive. DRIFT_CHECK: PASS.

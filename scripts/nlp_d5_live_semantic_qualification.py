@@ -92,6 +92,19 @@ SMOKE_BINDING_KIND = "binding_compile"
 SMOKE_BINDING_TURN_ID = "D5-5J-BINDING-SMOKE-002"
 SMOKE_PLANNER_KIND = "planner_only"
 SMOKE_PLANNER_TURN_ID = "A10-SEM-02-PLANNER-SMOKE"
+QWEN4_PLANNER_SCHEMA_PROFILE = "qwen4_schema_qualification"
+QWEN4_PLANNER_SCHEMA_MODE = "qwen4_planner_schema_qualification"
+QWEN4_PLANNER_SCHEMA_ROUTE = "qwen4-schema"
+QWEN4_PLANNER_SCHEMA_CASE_ID = "K06-PLANNER-SCHEMA-COMPAT"
+QWEN4_PLANNER_SCHEMA_REQUEST = "Set the report metadata to:\nWell: CBL Engineering Smoke"
+QWEN4_PLANNER_SCHEMA_REQUEST_SHA256 = (
+    "4a664d05a840afd04e1d3442039af63d50af69bbd1560c045ef6baecb7518cfc"
+)
+QWEN4_PLANNER_SCHEMA_ACCEPTED_SHA256 = (
+    "0dd988c658139321e3862dd526210a560adf71b2631eaf95863831eecb35b773"
+)
+CBL_SCIENTIFIC_MODEL_CATALOG_URL = "http://192.168.2.140:8080/v1/models"
+CBL_SCIENTIFIC_PROPS_URL = "http://192.168.2.140:8080/props"
 SMOKE_SCHEMA_PROBE_KIND = "schema_behavior_probe"
 SMOKE_SCHEMA_PROBE_TURN_ID = "A10-SEM-ADAPT-01-SCHEMA-PROBE"
 CBL_NOTEBOOK_SMOKE_MODE = "cbl_construct_engineering"
@@ -1003,6 +1016,7 @@ class D5Authorization:
     artifact_root: str = "workspace/evaluations/d5-4-live-qualification"
     section_action_capture_mode: Literal["off", "diagnostics", "validated_dto"] = "off"
     planner_smoke_mode: str = ""
+    planner_smoke_profile: str = ""
     planner_smoke_case_id: str = ""
     planner_smoke_request_sha256: str = ""
     planner_smoke_benchmark_sha256: str = ""
@@ -1045,8 +1059,10 @@ class D5Authorization:
         _validate_runtime_defaults_pins(
             self.runtime_defaults_sha256,
             self.endpoint_identity,
-            required=bool(self.notebook_smoke_mode),
+            required=bool(self.notebook_smoke_mode or self.planner_smoke_profile),
         )
+        if self.planner_smoke_profile:
+            _validate_qwen4_planner_schema_authority(self)
         notebook_smoke_fields = (
             self.notebook_smoke_proposal_sha256,
             self.notebook_smoke_harness_sha256,
@@ -1245,10 +1261,12 @@ class D5Authorization:
         if value["thinking_off"] is not True:
             raise D5StaticPreflightError("thinking_off must be the literal boolean true")
         notebook_smoke_mode = str(value.get("notebook_smoke_mode", ""))
+        planner_smoke_profile = str(value.get("planner_smoke_profile", ""))
         cbl_scientific_mode = str(value.get("cbl_scientific_mode", ""))
         uses_cbl_thinking_controls = (
             notebook_smoke_mode == CBL_NOTEBOOK_SMOKE_MODE
             or cbl_scientific_mode == CBL_SCIENTIFIC_MODE
+            or planner_smoke_profile == QWEN4_PLANNER_SCHEMA_PROFILE
         )
         expected_thinking_options = (
             CBL_NOTEBOOK_SMOKE_THINKING_CONTROLS
@@ -1308,9 +1326,18 @@ class D5Authorization:
             provider=str(value.get("provider", EXPECTED_PROVIDER)),
             model=str(value.get("model", EXPECTED_MODEL)),
             endpoint_identity=dict(endpoint_identity),
-            source_sha256=dict(value.get("source_sha256", FROZEN_SOURCE_SHA256)),
-            cases_sha256=str(value.get("cases_sha256", d4.FROZEN_CASES_SHA256)),
-            gold_sha256=str(value.get("gold_sha256", d4.FROZEN_GOLD_SHA256)),
+            source_sha256=dict(
+                value.get(
+                    "source_sha256",
+                    {} if planner_smoke_profile else FROZEN_SOURCE_SHA256,
+                )
+            ),
+            cases_sha256=str(
+                value.get("cases_sha256", "" if planner_smoke_profile else d4.FROZEN_CASES_SHA256)
+            ),
+            gold_sha256=str(
+                value.get("gold_sha256", "" if planner_smoke_profile else d4.FROZEN_GOLD_SHA256)
+            ),
             uv_lock_sha256=str(value.get("uv_lock_sha256", d4.FROZEN_UV_LOCK_SHA256)),
             production_component_sha256=dict(
                 value.get(
@@ -1331,6 +1358,7 @@ class D5Authorization:
             ),
             section_action_capture_mode=capture_mode,
             planner_smoke_mode=str(value.get("planner_smoke_mode", "")),
+            planner_smoke_profile=planner_smoke_profile,
             planner_smoke_case_id=str(value.get("planner_smoke_case_id", "")),
             planner_smoke_request_sha256=str(value.get("planner_smoke_request_sha256", "")),
             planner_smoke_benchmark_sha256=str(value.get("planner_smoke_benchmark_sha256", "")),
@@ -1478,6 +1506,72 @@ def _sha256_json(value: object) -> str:
     return hashlib.sha256(encoded).hexdigest()
 
 
+def _qwen4_planner_schema_source_summary() -> dict[str, Any]:
+    """Return the exact empty source projection used by the source-free profile."""
+    return {"version": "cm56r3.source-summary.v1", "sources": []}
+
+
+def _qwen4_planner_schema_profile_fingerprint() -> str:
+    """Bind the fixed request and empty context without a benchmark or source asset."""
+    return _sha256_json(
+        {
+            "profile": QWEN4_PLANNER_SCHEMA_PROFILE,
+            "case_id": QWEN4_PLANNER_SCHEMA_CASE_ID,
+            "request": QWEN4_PLANNER_SCHEMA_REQUEST,
+            "request_sha256": QWEN4_PLANNER_SCHEMA_REQUEST_SHA256,
+            "document_summary": {},
+            "source_summary": _qwen4_planner_schema_source_summary(),
+        }
+    )
+
+
+def _validate_qwen4_planner_schema_authority(authorization: D5Authorization) -> None:
+    """Reject any profile authority that can escape the fixed source-free smoke."""
+    expected_fields = (
+        authorization.planner_smoke_profile == QWEN4_PLANNER_SCHEMA_PROFILE,
+        authorization.planner_smoke_mode == SMOKE_PLANNER_KIND,
+        authorization.planner_smoke_case_id == QWEN4_PLANNER_SCHEMA_CASE_ID,
+        authorization.planner_smoke_request_sha256 == QWEN4_PLANNER_SCHEMA_REQUEST_SHA256,
+        authorization.planner_smoke_benchmark_sha256 == _qwen4_planner_schema_profile_fingerprint(),
+        authorization.planner_smoke_source_inventory_sha256
+        == _sha256_json(_qwen4_planner_schema_source_summary()),
+        authorization.planner_smoke_source_sha256 == "",
+        authorization.planner_smoke_harness_sha256 == _sha256_file(Path(__file__).resolve()),
+        authorization.planner_smoke_wire_schema_sha256
+        == QWEN4_PLANNER_SCHEMA_ACCEPTED_SHA256
+        == _planner_wire_schema_sha256(),
+        type(authorization.planner_smoke_sdk_max_retries) is int
+        and authorization.planner_smoke_sdk_max_retries == 0,
+        type(authorization.sdk_max_retries) is int and authorization.sdk_max_retries == 0,
+        authorization.provider == EXPECTED_PROVIDER,
+        authorization.model == CBL_SCIENTIFIC_MODEL,
+        authorization.project_config_fingerprint_sha256 == CBL_SCIENTIFIC_PROJECT_CONFIG_SHA256,
+        authorization.minimum_context_size == CBL_SCIENTIFIC_CONTEXT_TOKENS,
+        authorization.runtime_defaults_sha256 == CBL_SCIENTIFIC_RUNTIME_DEFAULTS_SHA256,
+        authorization.endpoint_identity == CBL_SCIENTIFIC_ENDPOINT_IDENTITY,
+        authorization.structured_output_contract == EXPECTED_STRUCTURED_OUTPUT,
+        authorization.thinking_off is True,
+        dict(authorization.thinking_control_options) == CBL_NOTEBOOK_SMOKE_THINKING_CONTROLS,
+        authorization.thinking_control_options_sha256
+        == _sha256_json(CBL_NOTEBOOK_SMOKE_THINKING_CONTROLS),
+        authorization.source_sha256 == {},
+        authorization.cases_sha256 == "",
+        authorization.gold_sha256 == "",
+        authorization.production_component_sha256 == d4.FROZEN_PRODUCTION_COMPONENT_SHA256,
+        not authorization.planner_population,
+        not authorization.planner_population_benchmark_sha256,
+        not authorization.planner_population_source_inventory_sha256,
+        not authorization.planner_population_system_prompt_sha256,
+        not authorization.planner_first_pass_turn_ids,
+        authorization.planner_first_pass_max_output_tokens is None,
+        not authorization.notebook_smoke_mode,
+        not authorization.cbl_scientific_mode,
+        authorization.section_action_capture_mode == "off",
+    )
+    if not all(expected_fields):
+        raise D5StaticPreflightError("Qwen4 planner-schema profile authority drifted")
+
+
 def _validated_thinking_control_options(
     request_options: Mapping[str, object] | None,
     *,
@@ -1512,6 +1606,7 @@ def _authorized_thinking_controls(authorization: D5Authorization) -> dict[str, o
     if (
         authorization.notebook_smoke_mode == CBL_NOTEBOOK_SMOKE_MODE
         or authorization.cbl_scientific_mode == CBL_SCIENTIFIC_MODE
+        or authorization.planner_smoke_profile == QWEN4_PLANNER_SCHEMA_PROFILE
     ):
         expected = CBL_NOTEBOOK_SMOKE_THINKING_CONTROLS
         expected_digest = _sha256_json(expected)
@@ -1767,7 +1862,7 @@ def _default_smoke_static_checks(
     expected_sdk_max_retries: int = EXPECTED_SDK_MAX_RETRIES,
 ) -> dict[str, Any]:
     """Validate smoke custody without loading scientific cases or sources."""
-    if mode == CBL_NOTEBOOK_SMOKE_MODE:
+    if mode in {CBL_NOTEBOOK_SMOKE_MODE, QWEN4_PLANNER_SCHEMA_MODE}:
         _validate_runtime_defaults_pins(
             authorization.runtime_defaults_sha256,
             authorization.endpoint_identity,
@@ -1810,15 +1905,21 @@ def _default_smoke_static_checks(
     elif mode == "reasoning_mode_observation":
         if _git_porcelain_raw(repo_root) != expected_worktree_porcelain:
             raise D5StaticPreflightError("reasoning-mode worktree differs from its authority")
+    elif mode == QWEN4_PLANNER_SCHEMA_MODE:
+        if _git_porcelain_raw(repo_root) != expected_worktree_porcelain:
+            raise D5StaticPreflightError("Qwen4 planner-schema worktree differs from authority")
     else:
         _require_exact_planner_worktree(repo_root, expected_worktree_porcelain)
     project_config = load_project_config(repo_root)
     _validate_project_config(project_config)
     if authorization.project_config_fingerprint_sha256 != project_config.fingerprint_sha256:
         raise D5StaticPreflightError("project configuration fingerprint mismatch")
-    if authorization.provider != EXPECTED_PROVIDER or (
-        mode != CBL_NOTEBOOK_SMOKE_MODE and authorization.model != EXPECTED_MODEL
-    ):
+    expected_mode_model = (
+        CBL_SCIENTIFIC_MODEL
+        if mode in {CBL_NOTEBOOK_SMOKE_MODE, QWEN4_PLANNER_SCHEMA_MODE}
+        else EXPECTED_MODEL
+    )
+    if authorization.provider != EXPECTED_PROVIDER or authorization.model != expected_mode_model:
         raise D5StaticPreflightError("provider/model contract drifted")
     if not isinstance(authorization.section_action_capture_mode, str) or (
         authorization.section_action_capture_mode not in {"off", "diagnostics", "validated_dto"}
@@ -1856,6 +1957,7 @@ def _default_smoke_static_checks(
         RESPONSE_AGENT_SMOKE_MODE: _sha256_json(d4.ResponseAgentObservation.model_json_schema()),
         "canonical_schema_behavior_probe": _schema_probe_bundle_sha256(),
         CBL_NOTEBOOK_SMOKE_MODE: _cbl_notebook_smoke_schema_bundle_sha256(),
+        QWEN4_PLANNER_SCHEMA_MODE: _planner_wire_schema_sha256(),
         **{
             name: _sha256_json(_specialist_smoke_model(role).model_json_schema())
             for name, role in SPECIALIST_SMOKE_ROLES.items()
@@ -1868,6 +1970,8 @@ def _default_smoke_static_checks(
             raise D5StaticPreflightError(f"fresh smoke artifact path already exists: {path.name}")
     if mode == CBL_NOTEBOOK_SMOKE_MODE and artifact_paths.root.exists():
         raise D5StaticPreflightError("notebook-smoke namespace already exists")
+    if mode == QWEN4_PLANNER_SCHEMA_MODE and artifact_paths.root.exists():
+        raise D5StaticPreflightError("Qwen4 planner-schema namespace already exists")
     attestation = _run_static_attestation(repo_root)
     return {
         "status": "PASS",
@@ -1883,7 +1987,7 @@ def _default_smoke_static_checks(
         "thinking_control_mechanism": THINKING_CONTROL_MECHANISM,
         "thinking_control_options_sha256": (
             authorization.thinking_control_options_sha256
-            if mode == CBL_NOTEBOOK_SMOKE_MODE
+            if mode in {CBL_NOTEBOOK_SMOKE_MODE, QWEN4_PLANNER_SCHEMA_MODE}
             else THINKING_CONTROL_OPTIONS_SHA256
         ),
         "smoke_schema_sha256": expected_schema_sha256,
@@ -2197,6 +2301,49 @@ def _planner_smoke_case(
     case_id: str | None = None,
 ) -> dict[str, Any]:
     """Resolve one authority-pinned case from the immutable SEM-01 inputs."""
+    if authorization.planner_smoke_profile == QWEN4_PLANNER_SCHEMA_PROFILE:
+        _validate_qwen4_planner_schema_authority(authorization)
+        if case_id not in {None, QWEN4_PLANNER_SCHEMA_CASE_ID}:
+            raise D5StaticPreflightError("selected planner case does not match its authority")
+        from wellplot.agent.code_mode.obligations import compile_request_contract
+
+        compilation = compile_request_contract(QWEN4_PLANNER_SCHEMA_REQUEST)
+        facts = compilation.requirements.requirements
+        if (
+            compilation.status.value != "EXTRACTION_COMPLETE"
+            or compilation.diagnostic_codes
+            or compilation.requirements.dependencies
+            or compilation.requirements.scopes.scopes
+            or len(compilation.anchors) != 1
+            or compilation.anchors[0].text != "Well: CBL Engineering Smoke"
+            or compilation.anchors[0].kind != "explicit"
+            or compilation.anchors[0].field != "metadata"
+            or compilation.anchors[0].family != "report_metadata"
+            or compilation.anchors[0].required_fields
+            or compilation.sparse_revision_production
+            or len(facts) != 1
+            or facts[0].kind.value != "explicit_field"
+            or facts[0].owner_kind.value != "report"
+            or facts[0].owner_ref != "well"
+            or facts[0].field != "metadata"
+            or facts[0].state.value != "SET"
+            or facts[0].value != "CBL Engineering Smoke"
+        ):
+            raise D5StaticPreflightError("source-free planner-schema request contract drifted")
+        source_summary = _qwen4_planner_schema_source_summary()
+        schema_digest = _planner_wire_schema_sha256()
+        return {
+            "profile": QWEN4_PLANNER_SCHEMA_PROFILE,
+            "case_id": QWEN4_PLANNER_SCHEMA_CASE_ID,
+            "request": QWEN4_PLANNER_SCHEMA_REQUEST,
+            "request_sha256": QWEN4_PLANNER_SCHEMA_REQUEST_SHA256,
+            "benchmark_sha256": _qwen4_planner_schema_profile_fingerprint(),
+            "source_inventory_sha256": _sha256_json(source_summary),
+            "source_sha256": None,
+            "wire_schema_sha256": schema_digest,
+            "sdk_max_retries": 0,
+            "physical_attempt_limit": 1,
+        }
     if authorization.planner_smoke_mode == RESPONSE_AGENT_SMOKE_MODE:
         path = repo_root / RESPONSE_AGENT_SMOKE_FIXTURE_PATH
         _assert_hash(path, RESPONSE_AGENT_SMOKE_FIXTURE_SHA256, "response-agent smoke fixture")
@@ -2717,45 +2864,53 @@ def _default_planner_smoke_static_checks(
     *,
     case_id: str | None = None,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
-    """Validate the exact A10 smoke authority before readiness or provider setup."""
+    """Validate the selected, exact planner-smoke profile before provider setup."""
     canonical_root = Path("/home/user/projects/well_log_os").resolve()
     if Path.cwd().resolve() != canonical_root or repo_root.resolve() != canonical_root:
         raise D5StaticPreflightError("planner smoke is not running in the canonical checkout")
     if Path(_git(repo_root, "rev-parse", "--show-toplevel")).resolve() != canonical_root:
         raise D5StaticPreflightError("planner smoke Git top-level is not canonical")
+    is_qwen4_profile = bool(authorization.planner_smoke_profile)
     is_h1 = authorization.planner_smoke_mode in BOUNDED_SMOKE_MODES
     specialist = authorization.planner_smoke_mode in SPECIALIST_SMOKE_ROLES or (
         authorization.planner_smoke_mode
         in {RESPONSE_AGENT_SMOKE_MODE, REASONING_SECTION_SMOKE_MODE}
     )
-    if not is_h1 and authorization.planner_smoke_mode != SMOKE_PLANNER_KIND:
-        raise D5StaticPreflightError("planner-only smoke mode is not authorized")
-    if authorization.planner_smoke_mode in REASONING_MODE_SMOKE_IDS:
+    if is_qwen4_profile:
+        _validate_qwen4_planner_schema_authority(authorization)
         if _git_porcelain_raw(repo_root) != authorization.expected_worktree_porcelain:
-            raise D5StaticPreflightError("reasoning-mode smoke worktree differs from authority")
-    else:
-        expected = (
-            H1_EXPECTED_WORKTREE_PORCELAIN if is_h1 else A10_SEM_02_EXPECTED_WORKTREE_PORCELAIN
-        )
-        if authorization.expected_worktree_porcelain != expected:
-            raise D5StaticPreflightError(
-                "planner smoke worktree allowlist is not the reviewed state"
+            raise D5StaticPreflightError("Qwen4 planner-schema worktree differs from authority")
+    elif not is_h1 and authorization.planner_smoke_mode != SMOKE_PLANNER_KIND:
+        raise D5StaticPreflightError("planner-only smoke mode is not authorized")
+    if not is_qwen4_profile:
+        if authorization.planner_smoke_mode in REASONING_MODE_SMOKE_IDS:
+            if _git_porcelain_raw(repo_root) != authorization.expected_worktree_porcelain:
+                raise D5StaticPreflightError("reasoning-mode smoke worktree differs from authority")
+        else:
+            expected = (
+                H1_EXPECTED_WORKTREE_PORCELAIN if is_h1 else A10_SEM_02_EXPECTED_WORKTREE_PORCELAIN
             )
+            if authorization.expected_worktree_porcelain != expected:
+                raise D5StaticPreflightError(
+                    "planner smoke worktree allowlist is not the reviewed state"
+                )
     case = _planner_smoke_case(repo_root, authorization, case_id=case_id)
+    if is_qwen4_profile:
+        static_mode = QWEN4_PLANNER_SCHEMA_MODE
+    elif specialist or authorization.planner_smoke_mode == REASONING_PLANNER_SMOKE_MODE:
+        static_mode = authorization.planner_smoke_mode
+    elif is_h1:
+        static_mode = _OBSERVATION_SMOKE_PROFILES[authorization.planner_smoke_mode][3]
+    else:
+        static_mode = "canonical_planner_only_smoke"
     static = _default_smoke_static_checks(
         repo_root,
         authorization,
         artifact_paths,
         expected_worktree_porcelain=authorization.expected_worktree_porcelain,
         expected_schema_sha256=authorization.planner_smoke_wire_schema_sha256,
-        mode=(
-            authorization.planner_smoke_mode
-            if specialist or authorization.planner_smoke_mode == REASONING_PLANNER_SMOKE_MODE
-            else _OBSERVATION_SMOKE_PROFILES[authorization.planner_smoke_mode][3]
-            if is_h1
-            else "canonical_planner_only_smoke"
-        ),
-        **({"expected_sdk_max_retries": 0} if is_h1 else {}),
+        mode=static_mode,
+        **({"expected_sdk_max_retries": 0} if is_h1 or is_qwen4_profile else {}),
     )
     static.update(
         {
@@ -2776,6 +2931,24 @@ def _default_planner_smoke_static_checks(
             ).hexdigest(),
         }
     )
+    if is_qwen4_profile:
+        static.update(
+            {
+                "planner_smoke_profile": QWEN4_PLANNER_SCHEMA_PROFILE,
+                "planner_smoke_profile_fingerprint_sha256": case["benchmark_sha256"],
+                "server_origin": "http://192.168.2.140:8080",
+                "model_catalog_url": CBL_SCIENTIFIC_MODEL_CATALOG_URL,
+                "props_url": CBL_SCIENTIFIC_PROPS_URL,
+                "temperature": 0.0,
+                "thinking_off": True,
+                "max_completion_tokens": CBL_SCIENTIFIC_OUTPUT_TOKENS,
+                "logical_generation_call_limit": 1,
+                "physical_generation_attempt_limit": 1,
+                "worker_generations": 0,
+                "response_agent_generations": 0,
+                "publication_attempts": 0,
+            }
+        )
     return static, case
 
 
@@ -3107,7 +3280,10 @@ class D5SmokeCustody:
             observation_role = "response_agent"
         ledger = D5SmokeCallLedger(
             mode=ledger_mode,
-            one_shot_observation=(authorization.planner_smoke_mode in REASONING_MODE_SMOKE_IDS),
+            one_shot_observation=(
+                authorization.planner_smoke_mode in REASONING_MODE_SMOKE_IDS
+                or authorization.planner_smoke_profile == QWEN4_PLANNER_SCHEMA_PROFILE
+            ),
             specialist_role=(
                 None
                 if observation_role is None
@@ -3911,7 +4087,7 @@ class D5SmokeCustody:
         if self.ledger.one_shot_observation and (
             self.ledger.logical_calls > 1 or self.ledger.physical_attempts > 1
         ):
-            raise D5HarnessError("one-shot reasoning smoke exceeded its custody call limits")
+            raise D5HarnessError("one-shot planner smoke exceeded its custody call limits")
         if self.ledger.mode in {
             SMOKE_BINDING_KIND,
             SMOKE_PLANNER_KIND,
@@ -3999,6 +4175,15 @@ class D5SmokeCustody:
             terminal["logical_calls_by_role"] = dict(self.ledger.calls_by_role)
         if self.ledger.mode == SMOKE_PLANNER_KIND:
             terminal.update(terminal_fields)
+        if self.authorization.planner_smoke_profile == QWEN4_PLANNER_SCHEMA_PROFILE:
+            for key in (
+                "planner_smoke_profile",
+                "planner_report_representation",
+                "primary_failure",
+                "protective_correction_block",
+            ):
+                if key in state:
+                    terminal[key] = state[key]
         _atomic_json(self.paths.terminal, terminal, exclusive=True)
         summary = dict(terminal)
         summary["terminal_sha256"] = _sha256_file(self.paths.terminal)
@@ -6311,6 +6496,7 @@ def create_live_adapter(
     request_options: Mapping[str, object] | None = None,
     require_thinking_control: bool = False,
     notebook_smoke_mode: str = "",
+    planner_smoke_profile: str = "",
     max_retries_override: int | None = None,
     logical_call_ceiling: int | None = None,
     planner_first_pass_max_output_tokens: int | None = None,
@@ -6331,16 +6517,38 @@ def create_live_adapter(
     from wellplot.agent.providers.openai_compat_v2 import OpenAICompatibleBackendV2
 
     _validate_project_config(project_config)
+    if planner_smoke_profile and planner_smoke_profile != QWEN4_PLANNER_SCHEMA_PROFILE:
+        raise D5StaticPreflightError("unsupported planner-smoke adapter profile")
+    if planner_smoke_profile == QWEN4_PLANNER_SCHEMA_PROFILE and (
+        notebook_smoke_mode
+        or base_url != CBL_SCIENTIFIC_BASE_URL
+        or model != CBL_SCIENTIFIC_MODEL
+        or provider_name != EXPECTED_PROVIDER
+        or max_retries_override != 0
+        or logical_call_ceiling != 1
+        or planner_first_pass_max_output_tokens is not None
+        or not require_thinking_control
+        or request_options != CBL_NOTEBOOK_SMOKE_THINKING_CONTROLS
+        or specialist_observation
+        or response_observation
+        or mixed_role_observation
+    ):
+        raise D5StaticPreflightError("Qwen4 planner-schema adapter controls drifted")
     if section_action_capture_mode not in {"off", "diagnostics", "validated_dto"}:
         raise D5StaticPreflightError("invalid section action capture mode")
     if section_action_capture_mode != "off" and section_action_callback is None:
         raise D5StaticPreflightError("section action observer is required")
     if require_thinking_control:
-        if notebook_smoke_mode not in {"", CBL_NOTEBOOK_SMOKE_MODE}:
+        if notebook_smoke_mode not in {"", CBL_NOTEBOOK_SMOKE_MODE} or (
+            notebook_smoke_mode and planner_smoke_profile
+        ):
             raise D5StaticPreflightError("unsupported adapter thinking-control profile")
-        expected_options = CBL_NOTEBOOK_SMOKE_THINKING_CONTROLS
-        if notebook_smoke_mode != CBL_NOTEBOOK_SMOKE_MODE and request_options != expected_options:
-            expected_options = _thinking_control_options()
+        expected_options = (
+            CBL_NOTEBOOK_SMOKE_THINKING_CONTROLS
+            if notebook_smoke_mode == CBL_NOTEBOOK_SMOKE_MODE
+            or planner_smoke_profile == QWEN4_PLANNER_SCHEMA_PROFILE
+            else _thinking_control_options()
+        )
         request_options = _validated_thinking_control_options(
             request_options,
             expected_options=expected_options,
@@ -6398,7 +6606,11 @@ def create_live_adapter(
         calls=calls,
         ledger=ledger,
         capture_logical_identity=section_action_capture_mode != "off",
-        planner_max_output_tokens=planner_first_pass_max_output_tokens,
+        planner_max_output_tokens=(
+            CBL_SCIENTIFIC_OUTPUT_TOKENS
+            if planner_smoke_profile == QWEN4_PLANNER_SCHEMA_PROFILE
+            else planner_first_pass_max_output_tokens
+        ),
         specialist_observation=specialist_observation,
         response_observation=response_observation,
         mixed_role_observation=mixed_role_observation,
@@ -6518,6 +6730,8 @@ def execute_live_campaign(
     population: str = "d4",
 ) -> dict[str, Any]:
     """Run selected frozen turns after static/readiness interlocks."""
+    if authorization.planner_smoke_profile:
+        raise D5StaticPreflightError("planner-schema qualification cannot execute a campaign")
     if authorization.cbl_scientific_mode and (population != "d4" or mode != "scientific"):
         raise D5StaticPreflightError("CBL scientific authority is limited to the D4 case path")
     if authorization.planner_smoke_mode in BOUNDED_SMOKE_MODES:
@@ -7540,6 +7754,21 @@ def _build_planner_smoke_inputs(
     case: Mapping[str, Any],
 ) -> dict[str, Any]:
     """Build the same bounded document/source summaries consumed by plan_node."""
+    if case.get("profile") == QWEN4_PLANNER_SCHEMA_PROFILE:
+        return {
+            "document_summary": {},
+            "source_summary": _qwen4_planner_schema_source_summary(),
+            "source_asset_identity": {
+                "kind": "source_free_schema_qualification",
+                "source_count": 0,
+            },
+            "source_channel_count": 0,
+            "numeric_sample_apis_invoked": False,
+            "source_sha256_before": None,
+            "source_sha256_after_inspection": None,
+            "source_revision_before": None,
+            "source_revision_after_inspection": None,
+        }
     if "h1_case" in case:
         if case.get("specialist_role") == "response_agent":
             return {
@@ -7662,6 +7891,7 @@ async def _run_planner_only_and_close(
     source_summary: Mapping[str, Any],
     h1_case: Mapping[str, Any] | None = None,
     specialist_role: str | None = None,
+    planner_smoke_profile: str = "",
     trace_callback: Callable[[Mapping[str, Any]], None] | None = None,
 ) -> tuple[object | None, BaseException | None, BaseException | None]:
     """Call only the canonical planner entrypoint, then close its canonical client."""
@@ -7752,8 +7982,18 @@ async def _run_planner_only_and_close(
                 current_document_summary=document_summary,
                 source_summary=source_summary,
                 timeout_seconds=config.timeout_seconds,
-                temperature=0 if h1_case is not None else config.planner_temperature,
-                max_output_tokens=4096 if h1_case is not None else config.max_output_tokens,
+                temperature=(
+                    0
+                    if h1_case is not None or planner_smoke_profile == QWEN4_PLANNER_SCHEMA_PROFILE
+                    else config.planner_temperature
+                ),
+                max_output_tokens=(
+                    CBL_SCIENTIFIC_OUTPUT_TOKENS
+                    if planner_smoke_profile == QWEN4_PLANNER_SCHEMA_PROFILE
+                    else 4096
+                    if h1_case is not None
+                    else config.max_output_tokens
+                ),
                 **({"_h1_case": h1_case} if h1_case is not None else {}),
             )
     except BaseException as error:
@@ -7889,6 +8129,7 @@ def execute_live_planner_smoke(
     if authorization.project_config_fingerprint_sha256 != project_config.fingerprint_sha256:
         raise D5StaticPreflightError("project configuration fingerprint mismatch")
     paths = EvidencePaths(artifact_root, authorization.campaign_id)
+    is_qwen4_profile = authorization.planner_smoke_profile == QWEN4_PLANNER_SCHEMA_PROFILE
     is_h1 = authorization.planner_smoke_mode in BOUNDED_SMOKE_MODES
     if static_checker is None:
         static, case = _default_planner_smoke_static_checks(
@@ -7899,7 +8140,10 @@ def execute_live_planner_smoke(
         )
     else:
         case = _planner_smoke_case(repo_root, authorization, case_id=case_id)
-        if is_h1 and authorization.planner_smoke_mode not in REASONING_MODE_SMOKE_IDS:
+        if is_qwen4_profile:
+            if _git_porcelain_raw(repo_root) != authorization.expected_worktree_porcelain:
+                raise D5StaticPreflightError("Qwen4 planner-schema worktree differs from authority")
+        elif is_h1 and authorization.planner_smoke_mode not in REASONING_MODE_SMOKE_IDS:
             if (
                 authorization.expected_worktree_porcelain != H1_EXPECTED_WORKTREE_PORCELAIN
                 or _git_porcelain_raw(repo_root) != H1_EXPECTED_WORKTREE_PORCELAIN
@@ -7952,6 +8196,16 @@ def execute_live_planner_smoke(
         if authorization.planner_smoke_mode in REASONING_MODE_SMOKE_IDS:
             h1_limits["logical_call_ceiling"] = 1
             h1_limits["planner_first_pass_max_output_tokens"] = 4096
+        if is_qwen4_profile:
+            h1_limits.update(
+                {
+                    "base_url": CBL_SCIENTIFIC_BASE_URL,
+                    "model": CBL_SCIENTIFIC_MODEL,
+                    "provider_name": EXPECTED_PROVIDER,
+                    "planner_smoke_profile": QWEN4_PLANNER_SCHEMA_PROFILE,
+                    "logical_call_ceiling": 1,
+                }
+            )
         if specialist_role in SPECIALIST_SMOKE_ROLES.values():
             h1_limits["specialist_observation"] = True
         elif specialist_role == "response_agent":
@@ -7985,6 +8239,14 @@ def execute_live_planner_smoke(
             endpoint_get=endpoint_get,
             static_preflight=static,
             provider_factory=build_provider,
+            **(
+                {
+                    "model_catalog_url": CBL_SCIENTIFIC_MODEL_CATALOG_URL,
+                    "props_url": CBL_SCIENTIFIC_PROPS_URL,
+                }
+                if is_qwen4_profile
+                else {}
+            ),
         )
     except D5ReadinessError as error:
         custody = D5SmokeCustody.pre_smoke_failure(
@@ -8024,13 +8286,15 @@ def execute_live_planner_smoke(
         readiness=readiness.projection,
         endpoint_calls=len(readiness.endpoint_calls),
         smoke_kind=SMOKE_PLANNER_KIND,
-        source_asset_identities=(context["source_asset_identity"],),
+        source_asset_identities=(() if is_qwen4_profile else (context["source_asset_identity"],)),
     )
     custody_ref["custody"] = custody
-    if is_h1:
+    if is_h1 or is_qwen4_profile:
         custody.ledger.max_logical_calls = 1
         custody.ledger.max_physical_attempts = 1
         custody.state["synthetic_inspection_sha256"] = case["source_inventory_sha256"]
+    if is_qwen4_profile:
+        custody.state["planner_smoke_profile"] = QWEN4_PLANNER_SCHEMA_PROFILE
     if specialist_role is not None:
         custody.state["observation_role"] = custody.ledger.specialist_role
     custody.state.update(
@@ -8075,12 +8339,13 @@ def execute_live_planner_smoke(
             source_summary=context["source_summary"],
             h1_case=case.get("h1_case"),
             specialist_role=specialist_role,
+            planner_smoke_profile=authorization.planner_smoke_profile,
             trace_callback=on_trace,
         )
     )
     reliability = _planner_output_reliability(trace_events, custody.ledger)
     custody.state.update(reliability)
-    if is_h1:
+    if is_h1 or is_qwen4_profile:
         custody.state["client_closed"] = cleanup_error is None
     _atomic_json(paths.state, custody.state)
     if cleanup_error is not None:
@@ -8104,6 +8369,38 @@ def execute_live_planner_smoke(
     ):
         execution_error = None
     if execution_error is not None:
+        if (
+            is_qwen4_profile
+            and isinstance(execution_error, (D5CallCapExceeded, d4.CallCapExceeded))
+            and reliability["first_pass_schema_valid"] is False
+        ):
+            initial_failure = next(
+                (
+                    event
+                    for event in trace_events
+                    if event.get("event") == "PLANNER_GENERATION_FAIL" and event.get("attempt") == 1
+                ),
+                {},
+            )
+            custody.state["primary_failure"] = {
+                "stage": "INITIAL_PLANNER_RESPONSE",
+                "category": initial_failure.get("category", "invalid_response"),
+            }
+            custody.state["protective_correction_block"] = {
+                "status": "BLOCKED_BEFORE_PROVIDER",
+                "exception_type": type(execution_error).__name__,
+            }
+            _atomic_json(paths.state, custody.state)
+            custody.record_unexpected_host_exception(
+                execution_error,
+                last_completed_stage="PLANNER_CORRECTION_BLOCKED",
+                event_name="PLANNER_CORRECTION_BLOCKED_BEFORE_PROVIDER",
+            )
+            terminal = custody.finish(
+                "SMOKE_CONTRACT_FAIL",
+                reason="initial_planner_response_invalid",
+            )
+            return {"status": "SMOKE_CONTRACT_FAIL", "terminal": terminal}
         custody.record_unexpected_host_exception(
             execution_error,
             last_completed_stage="PLANNER",
@@ -8149,6 +8446,18 @@ def execute_live_planner_smoke(
     except Exception:
         terminal = custody.finish("SMOKE_CONTRACT_FAIL", reason="planner_wire_schema_invalid")
         return {"status": "SMOKE_CONTRACT_FAIL", "terminal": terminal}
+    if is_qwen4_profile:
+        report_task = wire_response.get("report_task")
+        if isinstance(report_task, Mapping):
+            custody.state["planner_report_representation"] = (
+                "compiled_obligations"
+                if report_task.get("delegation") == "compiled_obligations"
+                else "explicit_operations"
+                if report_task.get("operations")
+                else "not_applicable"
+            )
+        else:
+            custody.state["planner_report_representation"] = "not_applicable"
     downstream_roles = dict(custody.ledger.calls_by_role)
     if specialist_role is not None:
         generation_role = (
@@ -8157,14 +8466,14 @@ def execute_live_planner_smoke(
         downstream_roles.pop(generation_role, None)
     downstream_events = _planner_smoke_downstream_events(trace_events, downstream_roles)
     source_sha_after = source_revision_after = None
-    if not is_h1:
+    if context.get("source_path") is not None:
         from wellplot.file_revision import file_revision_token
 
         source_path = context["source_path"]
         source_sha_after = _sha256_file(source_path)
         source_revision_after = file_revision_token(source_path)
     worktree_unchanged = _git_porcelain_raw(repo_root) == authorization.expected_worktree_porcelain
-    source_unchanged = (
+    source_unchanged = context.get("source_path") is None or (
         source_sha_after == context["source_sha256_before"]
         and source_revision_after == context["source_revision_before"]
     )
@@ -8201,11 +8510,11 @@ def execute_live_planner_smoke(
         or not source_unchanged
         or downstream_events
         or (
-            is_h1
+            (is_h1 or is_qwen4_profile)
             and (
                 custody.ledger.logical_calls != 1
                 or custody.ledger.physical_attempts != 1
-                or _sha256_json(case["h1_case"]) != case["source_inventory_sha256"]
+                or (is_h1 and _sha256_json(case["h1_case"]) != case["source_inventory_sha256"])
             )
         )
     ):
@@ -9982,6 +10291,10 @@ def provider_free_preflight(
     turn_ids: Sequence[str] | None = None,
 ) -> dict[str, Any]:
     """Run static D5-4 checks without credentials, endpoints, or providers."""
+    if authorization.planner_smoke_profile:
+        raise D5StaticPreflightError(
+            "planner-smoke profiles require their selected static qualification route"
+        )
     campaign_mode = "scientific" if authorization.cbl_scientific_mode else "planner_only"
     first_pass_turns = _select_first_pass_turns(authorization, population, campaign_mode, turn_ids)
     calls_per_case = (
@@ -10213,7 +10526,7 @@ def main() -> int:
     modes.add_argument("--execute-live", action="store_true")
     parser.add_argument(
         "--population",
-        choices=("d4", "final", *PLANNER_POPULATIONS),
+        choices=("d4", "final", *PLANNER_POPULATIONS, QWEN4_PLANNER_SCHEMA_ROUTE),
         default="d4",
     )
     parser.add_argument("--artifact-root", type=Path)
@@ -10227,6 +10540,13 @@ def main() -> int:
         parser.error("--planner-case-id requires --execute-planner-smoke")
     repo_root = args.repo_root.resolve()
     authorization = _load_authorization(args.authorization_json.resolve())
+    if authorization.planner_smoke_profile:
+        if args.population != QWEN4_PLANNER_SCHEMA_ROUTE or not (
+            args.provider_free_preflight or args.execute_planner_smoke
+        ):
+            parser.error("Qwen4 planner-schema profile is limited to its planner-smoke route")
+    elif args.population == QWEN4_PLANNER_SCHEMA_ROUTE:
+        parser.error("qwen4-schema route requires its exact planner-smoke profile")
     if authorization.cbl_scientific_mode and not (
         args.provider_free_preflight or args.execute_live and args.population == "d4"
     ):
@@ -10251,7 +10571,10 @@ def main() -> int:
         else (repo_root / authorization.artifact_root).resolve()
     )
     paths = EvidencePaths(artifact_root, authorization.campaign_id)
-    if args.provider_free_preflight and authorization.planner_smoke_mode in BOUNDED_SMOKE_MODES:
+    if args.provider_free_preflight and (
+        authorization.planner_smoke_mode in BOUNDED_SMOKE_MODES
+        or authorization.planner_smoke_profile == QWEN4_PLANNER_SCHEMA_PROFILE
+    ):
         result, _ = _default_planner_smoke_static_checks(repo_root, authorization, paths)
     elif args.provider_free_preflight:
         result = provider_free_preflight(

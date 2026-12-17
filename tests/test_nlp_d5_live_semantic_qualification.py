@@ -6,10 +6,11 @@ import asyncio
 import base64
 import hashlib
 import json
+import subprocess
 import sys
 import urllib.error
 from collections.abc import Callable
-from dataclasses import replace
+from dataclasses import asdict, replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
@@ -6977,3 +6978,551 @@ def test_planner_smoke_authority_requires_literal_zero_retries(retry_limit: obje
 
     with pytest.raises(d5.D5StaticPreflightError, match="pin zero SDK retries"):
         d5._planner_smoke_case(REPO_ROOT, authorization)
+
+
+def _qwen4_planner_schema_authorization(
+    tmp_path: Path,
+    *,
+    endpoint_identity: dict[str, object] | None = None,
+) -> d5.D5Authorization:
+    """Build a test-only authority pinned to the source-free Qwen4 profile."""
+    campaign_id = "qwen4-planner-schema-provider-free-test"
+    return replace(
+        _authorization(
+            campaign_id=campaign_id,
+            artifact_root=str(tmp_path / campaign_id),
+        ),
+        implementation_checkpoint=d5._git(REPO_ROOT, "rev-parse", "HEAD"),
+        project_config_fingerprint_sha256=d5.CBL_SCIENTIFIC_PROJECT_CONFIG_SHA256,
+        provider=d5.EXPECTED_PROVIDER,
+        model=d5.CBL_SCIENTIFIC_MODEL,
+        endpoint_identity=dict(endpoint_identity or d5.CBL_SCIENTIFIC_ENDPOINT_IDENTITY),
+        source_sha256={},
+        cases_sha256="",
+        gold_sha256="",
+        minimum_context_size=d5.CBL_SCIENTIFIC_CONTEXT_TOKENS,
+        runtime_defaults_sha256=d5.CBL_SCIENTIFIC_RUNTIME_DEFAULTS_SHA256,
+        sdk_version=d5.EXPECTED_OPENAI_VERSION,
+        sdk_max_retries=0,
+        structured_output_contract=d5.EXPECTED_STRUCTURED_OUTPUT,
+        thinking_control_options=d5.CBL_NOTEBOOK_SMOKE_THINKING_CONTROLS,
+        thinking_control_options_sha256=d5._sha256_json(d5.CBL_NOTEBOOK_SMOKE_THINKING_CONTROLS),
+        planner_smoke_mode=d5.SMOKE_PLANNER_KIND,
+        planner_smoke_profile=d5.QWEN4_PLANNER_SCHEMA_PROFILE,
+        planner_smoke_case_id=d5.QWEN4_PLANNER_SCHEMA_CASE_ID,
+        planner_smoke_request_sha256=d5.QWEN4_PLANNER_SCHEMA_REQUEST_SHA256,
+        planner_smoke_benchmark_sha256=d5._qwen4_planner_schema_profile_fingerprint(),
+        planner_smoke_source_inventory_sha256=d5._sha256_json(
+            d5._qwen4_planner_schema_source_summary()
+        ),
+        planner_smoke_harness_sha256=d5._sha256_file(Path(d5.__file__).resolve()),
+        planner_smoke_wire_schema_sha256=d5._planner_wire_schema_sha256(),
+        planner_smoke_sdk_max_retries=0,
+        expected_worktree_porcelain=d5._git_porcelain_raw(REPO_ROOT),
+    )
+
+
+def _qwen4_test_runtime(
+    monkeypatch: pytest.MonkeyPatch,
+) -> tuple[dict[str, object], dict[str, object]]:
+    """Prepare an internally consistent synthetic identity for mocked HTTP."""
+    model_path = f"/models/{d5.CBL_SCIENTIFIC_MODEL_PATH_BASENAME}"
+    chat_template = "provider-free Qwen4 planner-schema template"
+    endpoint_identity = {
+        **d5.CBL_SCIENTIFIC_ENDPOINT_IDENTITY,
+        "model_path_fingerprint_sha256": d4.sha256_text(model_path),
+        "chat_template_sha256": hashlib.sha256(chat_template.encode("utf-8")).hexdigest(),
+    }
+    monkeypatch.setattr(d5, "CBL_SCIENTIFIC_ENDPOINT_IDENTITY", endpoint_identity)
+    props = {
+        "model_path": model_path,
+        "default_generation_settings": {
+            "n_ctx": d5.CBL_SCIENTIFIC_CONTEXT_TOKENS,
+            "params": {
+                "n_predict": -1,
+                "temperature": 1.0,
+                "top_k": 20,
+                "top_p": 0.95,
+            },
+        },
+        "build_info": d5.CBL_SCIENTIFIC_BUILD_INFO,
+        "total_slots": 1,
+        "chat_template": chat_template,
+        "gguf_byte_identity": "NOT_AVAILABLE",
+    }
+    return endpoint_identity, props
+
+
+def _qwen4_planner_response(representation: str) -> dict[str, object]:
+    """Return a locally valid planner response for the source-free request."""
+    report_task: dict[str, object] = {
+        "goal": "Set the well metadata.",
+        "capability_ids": ["report.standard"],
+    }
+    if representation == "compiled_obligations":
+        report_task.update(delegation="compiled_obligations", operations=[])
+    elif representation == "explicit_operations":
+        report_task["operations"] = [
+            {
+                "local_ref": "well_metadata",
+                "scope_ref": "report",
+                "verb": "SET",
+                "object_kind": "report_field",
+                "target_clue": "well metadata",
+                "field_values": [
+                    {
+                        "field": "metadata",
+                        "state": "SET",
+                        "value": "CBL Engineering Smoke",
+                    }
+                ],
+            }
+        ]
+    else:
+        raise ValueError(f"unsupported test response representation: {representation}")
+    return {
+        "version": "wellplot.semantic-plan.v2",
+        "summary": "Set the requested well metadata.",
+        "report_task": report_task,
+        "section_tasks": [],
+        "unresolved_requirements": [],
+        "unresolved_semantics": [],
+    }
+
+
+def test_qwen4_planner_schema_profile_is_exact_and_source_free(tmp_path: Path) -> None:
+    """The profile pins only the fixed request, exact schema, runtime and controls."""
+    authorization = _qwen4_planner_schema_authorization(tmp_path)
+    payload = json.loads(json.dumps(asdict(authorization)))
+    parsed = d5.D5Authorization.from_mapping(payload)
+    case = d5._planner_smoke_case(REPO_ROOT, parsed)
+    compilation = d5.compile_request_contract(case["request"])
+    schema = _PlannerWirePlan.model_json_schema()
+
+    assert parsed == authorization
+    assert case["request"] == "Set the report metadata to:\nWell: CBL Engineering Smoke"
+    assert case["source_sha256"] is None
+    assert "source_path" not in case and "expected" not in case and "gold" not in case
+    assert compilation.status.value == "EXTRACTION_COMPLETE"
+    assert len(compilation.requirements.requirements) == 1
+    assert compilation.requirements.requirements[0].value == "CBL Engineering Smoke"
+    assert d5._planner_wire_schema_sha256() == d5.QWEN4_PLANNER_SCHEMA_ACCEPTED_SHA256
+    report_schema = schema["$defs"]["_PlannerWireReportTask"]
+    assert report_schema["allOf"][0]["if"]
+    assert report_schema["allOf"][0]["then"]
+    assert report_schema["allOf"][0]["else"]
+    assert authorization.model == "qwen4-35b-a3b-ud-q4_k_xl"
+    assert authorization.minimum_context_size == 65536
+    assert authorization.endpoint_identity["model_path_fingerprint_sha256"] == (
+        "d1e1fcee8e4ed5e52f4cd8958e5440c95cf1a9079d8090736156b61e63ad08c5"
+    )
+    assert authorization.endpoint_identity["build_info"] == "PolyStrata 0.1.66"
+    assert authorization.endpoint_identity["total_slots"] == 1
+    assert authorization.endpoint_identity["chat_template_sha256"] == (
+        "50383841da44f207c2963a785171af043576cd160e905140878537cf72dd4e78"
+    )
+    assert authorization.endpoint_identity["runtime_defaults_sha256"] == (
+        "2e086e33a95c7d0b2077a1ffc7185fc47e261cec3ec4b23e637722892bc68b4e"
+    )
+    assert authorization.sdk_max_retries == 0
+    assert authorization.planner_smoke_sdk_max_retries == 0
+
+    for key, value in (
+        ("model", "different-model"),
+        ("planner_smoke_wire_schema_sha256", "0" * 64),
+        ("planner_smoke_sdk_max_retries", True),
+        ("sdk_max_retries", 1),
+        ("runtime_defaults_sha256", "0" * 64),
+        ("minimum_context_size", 4096),
+        ("source_sha256", {"workspace/data/unapproved.dlis": "a" * 64}),
+    ):
+        drifted = dict(payload)
+        drifted[key] = value
+        with pytest.raises(d5.D5StaticPreflightError):
+            d5.D5Authorization.from_mapping(drifted)
+
+
+def test_qwen4_planner_schema_profile_static_preflight_fails_before_runtime_io(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Checkpoint, worktree and fresh namespace checks precede credentials/HTTP."""
+    authorization = _qwen4_planner_schema_authorization(tmp_path)
+    static_calls: list[Path] = []
+    monkeypatch.setattr(
+        d5,
+        "_run_static_attestation",
+        lambda root: static_calls.append(root) or {"status": "PASS", "checks": []},
+    )
+    paths = d5.EvidencePaths(Path(authorization.artifact_root), authorization.campaign_id)
+    static, case = d5._default_planner_smoke_static_checks(REPO_ROOT, authorization, paths)
+    assert static["status"] == "PASS"
+    assert static["mode"] == d5.QWEN4_PLANNER_SCHEMA_MODE
+    assert static["logical_generation_call_limit"] == 1
+    assert static["physical_generation_attempt_limit"] == 1
+    assert case["request"] == d5.QWEN4_PLANNER_SCHEMA_REQUEST
+    assert static_calls == [REPO_ROOT]
+    assert not paths.root.exists()
+
+    wrong_checkpoint = replace(authorization, implementation_checkpoint="not-head")
+    with pytest.raises(d5.D5StaticPreflightError, match="checkpoint mismatch"):
+        d5._default_planner_smoke_static_checks(
+            REPO_ROOT,
+            wrong_checkpoint,
+            d5.EvidencePaths(Path(wrong_checkpoint.artifact_root), wrong_checkpoint.campaign_id),
+        )
+    runtime_calls: list[str] = []
+
+    def unexpected_runtime_call(*args: object) -> object:
+        runtime_calls.append("called")
+        pytest.fail("failed static checks must not access credentials or HTTP")
+
+    with pytest.raises(d5.D5StaticPreflightError, match="checkpoint mismatch"):
+        d5.execute_live_planner_smoke(
+            repo_root=REPO_ROOT,
+            authorization=wrong_checkpoint,
+            artifact_root=Path(wrong_checkpoint.artifact_root),
+            endpoint_get=unexpected_runtime_call,
+            api_key_loader=unexpected_runtime_call,
+        )
+    assert runtime_calls == []
+    wrong_worktree = replace(
+        authorization,
+        expected_worktree_porcelain=authorization.expected_worktree_porcelain + "?? drift\n",
+    )
+    with pytest.raises(d5.D5StaticPreflightError, match="worktree differs"):
+        d5._default_planner_smoke_static_checks(
+            REPO_ROOT,
+            wrong_worktree,
+            d5.EvidencePaths(Path(wrong_worktree.artifact_root), wrong_worktree.campaign_id),
+        )
+    occupied = d5.EvidencePaths(Path(authorization.artifact_root), authorization.campaign_id)
+    occupied.root.mkdir(parents=True)
+    with pytest.raises(d5.D5StaticPreflightError, match="already exists"):
+        d5._default_planner_smoke_static_checks(REPO_ROOT, authorization, occupied)
+
+
+@pytest.mark.parametrize("representation", ["compiled_obligations", "explicit_operations"])
+def test_qwen4_planner_schema_profile_uses_canonical_mocked_http_and_custody(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    representation: str,
+) -> None:
+    """The accepted runtime adapter sends one exact planner schema request and seals it."""
+    endpoint_identity, props = _qwen4_test_runtime(monkeypatch)
+    campaign_id = f"qwen4-schema-{representation}"
+    authorization = replace(
+        _qwen4_planner_schema_authorization(tmp_path, endpoint_identity=endpoint_identity),
+        campaign_id=campaign_id,
+        artifact_root=str(tmp_path / campaign_id),
+    )
+    paths = d5.EvidencePaths(Path(authorization.artifact_root), campaign_id)
+    provider_requests: list[httpx.Request] = []
+    endpoint_requests: list[tuple[str, str]] = []
+    clients: list[httpx.AsyncClient] = []
+    adapters: list[d5._ObservedLiveAdapter] = []
+    captured_body = _qwen4_planner_response(representation)
+
+    async def response_handler(request: httpx.Request) -> httpx.Response:
+        provider_requests.append(request)
+        return httpx.Response(
+            200,
+            request=request,
+            json={
+                "choices": [
+                    {
+                        "message": {"role": "assistant", "content": json.dumps(captured_body)},
+                        "finish_reason": "stop",
+                    }
+                ],
+                "usage": {"prompt_tokens": 71, "completion_tokens": 24, "total_tokens": 95},
+            },
+        )
+
+    def http_client_factory(observer: d5._PhysicalAttemptObserver) -> httpx.AsyncClient:
+        client = httpx.AsyncClient(
+            transport=httpx.MockTransport(response_handler),
+            event_hooks={"request": [observer.on_request], "response": [observer.on_response]},
+        )
+        client._platform = "Linux"
+        clients.append(client)
+        return client
+
+    create_adapter = d5.create_live_adapter
+
+    def create_mock_adapter(**kwargs: object) -> d5._ObservedLiveAdapter:
+        adapter = create_adapter(**kwargs, http_client_factory=http_client_factory)
+        backend = adapter.inner.call_source.backends[0]
+        backend.delegate.client._platform = "Linux"
+        adapters.append(adapter)
+        return adapter
+
+    monkeypatch.setattr(d5, "create_live_adapter", create_mock_adapter)
+
+    def endpoint_get(url: str, token: str) -> object:
+        endpoint_requests.append((url, token))
+        if url == d5.CBL_SCIENTIFIC_MODEL_CATALOG_URL:
+            return {"data": [{"id": d5.CBL_SCIENTIFIC_MODEL}]}
+        if url == d5.CBL_SCIENTIFIC_PROPS_URL:
+            return props
+        pytest.fail(f"unexpected readiness URL: {url}")
+
+    result = d5.execute_live_planner_smoke(
+        repo_root=REPO_ROOT,
+        authorization=authorization,
+        artifact_root=paths.root,
+        endpoint_get=endpoint_get,
+        api_key_loader=lambda: "provider-free-test-token",
+    )
+
+    assert result["status"] == "SMOKE_PASS"
+    assert endpoint_requests == [
+        (d5.CBL_SCIENTIFIC_MODEL_CATALOG_URL, "provider-free-test-token"),
+        (d5.CBL_SCIENTIFIC_PROPS_URL, "provider-free-test-token"),
+    ]
+    assert len(provider_requests) == 1
+    request = provider_requests[0]
+    body = json.loads(request.content)
+    assert request.url == f"{d5.CBL_SCIENTIFIC_BASE_URL}/chat/completions"
+    assert body["model"] == d5.CBL_SCIENTIFIC_MODEL
+    assert body["temperature"] == 0
+    assert body["max_completion_tokens"] == d5.CBL_SCIENTIFIC_OUTPUT_TOKENS == 16384
+    assert "max_tokens" not in body
+    assert body["chat_template_kwargs"] == {"enable_thinking": False}
+    assert body["reasoning_effort"] == "off"
+    assert body["response_format"]["type"] == "json_schema"
+    transmitted_schema = body["response_format"]["json_schema"]["schema"]
+    assert d5._sha256_json(transmitted_schema) == d5.QWEN4_PLANNER_SCHEMA_ACCEPTED_SHA256
+    assert transmitted_schema["$defs"]["_PlannerWireReportTask"]["allOf"][0]["if"]
+    assert clients[0].is_closed
+    counted_backend = adapters[0].inner.call_source.backends[0]
+    assert counted_backend.model == d5.CBL_SCIENTIFIC_MODEL
+    assert counted_backend.planner_max_output_tokens == d5.CBL_SCIENTIFIC_OUTPUT_TOKENS
+    assert counted_backend.delegate.client.max_retries == 0
+    assert adapters[0].inner.session.session.config.timeout_seconds == 900
+
+    terminal = result["terminal"]
+    assert terminal["planner_report_representation"] == representation
+    assert terminal["logical_generation_calls"] == 1
+    assert terminal["physical_generation_attempts"] == 1
+    assert terminal["logical_calls_by_role"] == {"planner": 1}
+    assert terminal["first_pass_schema_valid"] is True
+    assert terminal["correction_generation_requests"] == 0
+    assert terminal["transport_retries"] == 0
+    assert terminal["campaign_consumed"] is True
+    assert terminal["scientific_population_loaded"] is False
+    assert terminal["scientific_campaign_started"] is False
+    state = json.loads(paths.state.read_text(encoding="utf-8"))
+    assert state["source_asset_identities"] == []
+    assert state["source_channel_count"] == 0
+    assert state["static_preflight"]["publication_attempts"] == 0
+    assert state["downstream_stage_calls"] == {
+        "report_worker": 0,
+        "section_worker": 0,
+        "reconciliation": 0,
+        "execution": 0,
+        "persistence": 0,
+        "render": 0,
+        "preview": 0,
+    }
+    assert state["readiness"]["context_size"] == 65536
+    assert state["readiness"]["model_catalog"] == [d5.CBL_SCIENTIFIC_MODEL]
+    assert not any(path.name.endswith(".log.yaml") for path in tmp_path.rglob("*"))
+    assert "provider-free-test-token" not in paths.model_io.read_text(encoding="utf-8")
+    assert d5.verify_smoke_observability(paths)["terminal_sha256"] == d5._sha256_file(
+        paths.terminal
+    )
+
+
+def test_qwen4_planner_schema_profile_blocks_native_correction_before_http(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A typed-invalid first output remains primary and cannot trigger a second request."""
+    endpoint_identity, props = _qwen4_test_runtime(monkeypatch)
+    campaign_id = "qwen4-schema-invalid-first-pass"
+    authorization = replace(
+        _qwen4_planner_schema_authorization(tmp_path, endpoint_identity=endpoint_identity),
+        campaign_id=campaign_id,
+        artifact_root=str(tmp_path / campaign_id),
+    )
+    paths = d5.EvidencePaths(Path(authorization.artifact_root), campaign_id)
+    requests: list[httpx.Request] = []
+    clients: list[httpx.AsyncClient] = []
+    invalid_body = _qwen4_planner_response("compiled_obligations")
+    invalid_body["report_task"]["operations"] = [
+        {
+            "local_ref": "unauthorized_extra",
+            "scope_ref": "report",
+            "verb": "SET",
+            "object_kind": "report_field",
+            "target_clue": "well metadata",
+            "field_values": [{"field": "metadata", "state": "SET", "value": "extra"}],
+        }
+    ]
+
+    async def response_handler(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        return httpx.Response(
+            200,
+            request=request,
+            json={
+                "choices": [
+                    {
+                        "message": {"role": "assistant", "content": json.dumps(invalid_body)},
+                        "finish_reason": "stop",
+                    }
+                ],
+                "usage": {"prompt_tokens": 71, "completion_tokens": 24, "total_tokens": 95},
+            },
+        )
+
+    def http_client_factory(observer: d5._PhysicalAttemptObserver) -> httpx.AsyncClient:
+        client = httpx.AsyncClient(
+            transport=httpx.MockTransport(response_handler),
+            event_hooks={"request": [observer.on_request], "response": [observer.on_response]},
+        )
+        client._platform = "Linux"
+        clients.append(client)
+        return client
+
+    create_adapter = d5.create_live_adapter
+
+    def create_mock_adapter(**kwargs: object) -> d5._ObservedLiveAdapter:
+        adapter = create_adapter(**kwargs, http_client_factory=http_client_factory)
+        adapter.inner.call_source.backends[0].delegate.client._platform = "Linux"
+        return adapter
+
+    monkeypatch.setattr(d5, "create_live_adapter", create_mock_adapter)
+
+    def endpoint_get(url: str, _token: str) -> object:
+        if url == d5.CBL_SCIENTIFIC_MODEL_CATALOG_URL:
+            return {"data": [{"id": d5.CBL_SCIENTIFIC_MODEL}]}
+        if url == d5.CBL_SCIENTIFIC_PROPS_URL:
+            return props
+        pytest.fail(f"unexpected readiness URL: {url}")
+
+    result = d5.execute_live_planner_smoke(
+        repo_root=REPO_ROOT,
+        authorization=authorization,
+        artifact_root=paths.root,
+        endpoint_get=endpoint_get,
+        api_key_loader=lambda: "provider-free-test-token",
+    )
+    terminal = result["terminal"]
+
+    assert result["status"] == "SMOKE_CONTRACT_FAIL"
+    assert len(requests) == 1
+    assert clients[0].is_closed
+    assert terminal["logical_generation_calls"] == 1
+    assert terminal["physical_generation_attempts"] == 1
+    assert terminal["correction_generation_requests"] == 0
+    assert terminal["first_pass_schema_valid"] is False
+    assert terminal["reason"] == "initial_planner_response_invalid"
+    assert terminal["primary_failure"] == {
+        "stage": "INITIAL_PLANNER_RESPONSE",
+        "category": "invalid_response",
+    }
+    assert terminal["protective_correction_block"]["status"] == "BLOCKED_BEFORE_PROVIDER"
+    assert d5.verify_smoke_observability(paths)["terminal_sha256"] == d5._sha256_file(
+        paths.terminal
+    )
+
+
+def test_qwen4_planner_schema_profile_isolated_from_scientific_campaigns(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The profile cannot enter general preflight or a campaign execution mode."""
+    authorization = _qwen4_planner_schema_authorization(tmp_path)
+    paths = d5.EvidencePaths(Path(authorization.artifact_root), authorization.campaign_id)
+    with pytest.raises(d5.D5StaticPreflightError, match="selected static qualification route"):
+        d5.provider_free_preflight(REPO_ROOT, authorization, paths)
+
+    descriptor = tmp_path / "qwen4-schema-test-authorization.json"
+    descriptor.write_text(json.dumps(asdict(authorization)), encoding="utf-8")
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "nlp_d5_live_semantic_qualification",
+            "--execute-live",
+            "--population",
+            d5.QWEN4_PLANNER_SCHEMA_ROUTE,
+            "--authorization-json",
+            str(descriptor),
+        ],
+    )
+    with pytest.raises(SystemExit) as error:
+        d5.main()
+    assert error.value.code == 2
+    assert not paths.root.exists()
+
+
+def test_qwen4_planner_schema_profile_cli_dispatches_only_to_planner_smoke(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """The runner's Qwen route invokes only the existing planner-smoke callable."""
+    authorization = _qwen4_planner_schema_authorization(tmp_path)
+    descriptor = tmp_path / "qwen4-schema-cli-dispatch.json"
+    descriptor.write_text(json.dumps(asdict(authorization)), encoding="utf-8")
+    calls: list[dict[str, object]] = []
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "nlp_d5_live_semantic_qualification",
+            "--execute-planner-smoke",
+            "--population",
+            d5.QWEN4_PLANNER_SCHEMA_ROUTE,
+            "--authorization-json",
+            str(descriptor),
+        ],
+    )
+    monkeypatch.setattr(
+        d5,
+        "execute_live_planner_smoke",
+        lambda **kwargs: calls.append(kwargs) or {"status": "TEST_DISPATCHED"},
+    )
+    monkeypatch.setattr(
+        d5,
+        "execute_live_campaign",
+        lambda **_kwargs: pytest.fail("engineering profile reached scientific execution"),
+    )
+
+    assert d5.main() == 0
+    assert len(calls) == 1
+    assert calls[0]["authorization"].planner_smoke_profile == d5.QWEN4_PLANNER_SCHEMA_PROFILE
+    assert json.loads(capsys.readouterr().out)["status"] == "TEST_DISPATCHED"
+
+
+def test_qwen4_planner_schema_profile_runs_through_canonical_launcher_preflight(
+    tmp_path: Path,
+) -> None:
+    """The existing shell launcher dispatches the profile to provider-free checks."""
+    authorization = _qwen4_planner_schema_authorization(tmp_path)
+    descriptor = tmp_path / "qwen4-schema-launch-preflight.json"
+    descriptor.write_text(json.dumps(asdict(authorization)), encoding="utf-8")
+    completed = subprocess.run(
+        [
+            str(REPO_ROOT / "scripts/run_d5_live_campaign.sh"),
+            "preflight",
+            d5.QWEN4_PLANNER_SCHEMA_ROUTE,
+            str(descriptor),
+        ],
+        cwd=REPO_ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=90,
+    )
+
+    assert completed.returncode == 0, completed.stderr
+    output = json.loads(completed.stdout)
+    assert output["status"] == "PASS"
+    assert output["mode"] == d5.QWEN4_PLANNER_SCHEMA_MODE
+    assert output["model"] == d5.CBL_SCIENTIFIC_MODEL
+    assert output["scientific_population_loaded"] is False
+    assert output["scientific_campaign_started"] is False
