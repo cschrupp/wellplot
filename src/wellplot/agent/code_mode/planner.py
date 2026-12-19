@@ -1655,15 +1655,31 @@ class SemanticPlanner:
             RequestCompilationStatus.UNRESOLVED_SUPPORTED,
             RequestCompilationStatus.COVERAGE_FAILURE,
         }:
+            clarification_codes = {
+                "explicit_scale_requires_clarification",
+                "scale_interpretation_requires_clarification",
+            }
+            clarification_code = next(
+                (code for code in compilation.diagnostic_codes if code in clarification_codes),
+                None,
+            )
+            code = (
+                clarification_code
+                or f"request_compilation_{compilation.status.value.casefold()}"
+            )
+            message = (
+                "The explicit scale values are invalid; provide a valid scale."
+                if clarification_code == "explicit_scale_requires_clarification"
+                else "The scale change needs clarification before it can be applied."
+                if clarification_code == "scale_interpretation_requires_clarification"
+                else "The authoritative request could not be compiled consistently."
+            )
             self._trace(
                 "REQUEST_COMPILATION_FAIL",
-                code=f"request_compilation_{compilation.status.value.casefold()}",
-                safe_message="The authoritative request could not be compiled consistently.",
+                code=code,
+                safe_message=message,
             )
-            raise PlannerSemanticFailure(
-                f"request_compilation_{compilation.status.value.casefold()}",
-                "The authoritative request could not be compiled consistently.",
-            )
+            raise PlannerSemanticFailure(code, message)
 
         if compilation.requirements.dependencies or is_dependency_bearing_request(request):
             raise PlannerSemanticFailure(
@@ -2292,13 +2308,19 @@ def _attach_compiled_requirements(
     )
     if plan.report_task is not None and plan.report_task.delegation is not None:
         try:
-            return SemanticPlan.model_validate(attached.model_dump(mode="python"))
+            validated = SemanticPlan.model_validate(attached.model_dump(mode="python"))
         except ValidationError as error:
             raise PlannerSemanticError(
                 "compiled_report_plan_invalid",
                 "Host-materialized report operations failed canonical plan validation.",
                 affected_paths=("/report_task/operations",),
             ) from error
+        if validated.report_task is not None:
+            validated_report = validated.report_task.model_copy(
+                update={"delegation": plan.report_task.delegation}
+            )
+            return validated.model_copy(update={"report_task": validated_report})
+        return validated
     return attached
 
 

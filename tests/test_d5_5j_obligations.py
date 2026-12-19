@@ -1193,6 +1193,107 @@ def test_existing_curve_update_preservation_rejects_unrelated_label_change() -> 
         verify_document_preservation(before, after, (operation,))
 
 
+def test_model_interpreted_scale_endpoints_require_grounded_saved_update() -> None:
+    """Only the exact existing-binding operation may discharge unresolved bounds."""
+    request = (
+        "In Main Log, set the GR curve to a linear scale expanded by "
+        "approximately 25% on either side of its current midpoint."
+    )
+    obligations = compile_request_contract(request).requirements.requirements
+    physical_ref = {
+        "source_path": "/fixture.las",
+        "source_sha256": "a" * 64,
+        "address": {"kind": "las", "column_index": 3},
+    }
+
+    def document(minimum: float, maximum: float) -> SimpleNamespace:
+        return SimpleNamespace(
+            model_dump=lambda mode: {
+                "sections": [
+                    {
+                        "id": "main",
+                        "title": "Main Log",
+                        "tracks": [
+                            {
+                                "id": "gr-track",
+                                "title": "Gamma Ray",
+                                "bindings": [
+                                    {
+                                        "binding_id": "main.gr.GR.1",
+                                        "channel": "GR",
+                                        "physical_ref": physical_ref,
+                                        "scale": {
+                                            "kind": "linear",
+                                            "minimum": minimum,
+                                            "maximum": maximum,
+                                        },
+                                    }
+                                ],
+                            }
+                        ],
+                    }
+                ]
+            }
+        )
+
+    before = document(0.0, 100.0)
+    candidate = document(-25.0, 125.0)
+    grounded_update = SimpleNamespace(
+        object_kind="curve_binding",
+        action="update",
+        object_id="main.gr.GR.1",
+        section_id="main",
+        track_id="gr-track",
+        payload={
+            "patch": {
+                "scale": {
+                    "kind": "linear",
+                    "minimum": -25.0,
+                    "maximum": 125.0,
+                }
+            }
+        },
+    )
+
+    verify_document_obligations(
+        candidate,
+        obligations,
+        grounded_operations=(grounded_update,),
+        before=before,
+    )
+
+    with pytest.raises(ValueError, match="target update"):
+        verify_document_obligations(
+            candidate,
+            obligations,
+            before=before,
+        )
+    with pytest.raises(ValueError, match="Saved scale endpoint"):
+        verify_document_obligations(
+            document(-24.0, 125.0),
+            obligations,
+            grounded_operations=(grounded_update,),
+            before=before,
+        )
+    with pytest.raises(ValueError, match="pre-existing binding"):
+        verify_document_obligations(
+            candidate,
+            obligations,
+            grounded_operations=(grounded_update,),
+            before=SimpleNamespace(
+                model_dump=lambda mode: {
+                    "sections": [
+                        {
+                            "id": "main",
+                            "title": "Main Log",
+                            "tracks": [{"id": "gr-track", "title": "Gamma Ray", "bindings": []}],
+                        }
+                    ]
+                }
+            ),
+        )
+
+
 def test_report_schema_has_nonempty_mutation_alternatives() -> None:
     """The provider-facing report schema carries the non-empty response rule."""
     schema = ReportSemanticResponse.model_json_schema()

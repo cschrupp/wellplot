@@ -405,8 +405,8 @@ def test_safety_evidence_is_deterministic_and_path_free(case_id: str) -> None:
     assert case_id not in serialized
 
 
-def test_graph_safety_runs_before_enrichment_and_workers() -> None:
-    """A repaired plan is the only plan visible to enrichment and workers."""
+def test_graph_safety_runs_before_enrichment_and_ambiguous_work_fails_closed() -> None:
+    """Safety repairs reach enrichment, while an ungrounded task is not dispatched."""
     planner = _Planner(
         _plan("section.log_plot", "track.reference", "track.normal", "binding.curve")
     )
@@ -428,8 +428,8 @@ def test_graph_safety_runs_before_enrichment_and_workers() -> None:
             timeout_seconds=5.0,
         )
     )
-    assert result.success is True
-    assert compiler.calls == 1
+    assert result.success is False
+    assert compiler.calls == 0
     assert enricher.plans[0].section_tasks[0].capability_ids == (
         "section.log_plot",
         "track.normal",
@@ -440,6 +440,7 @@ def test_graph_safety_runs_before_enrichment_and_workers() -> None:
     assert safety_warnings[0].code == "capability_safety.reference_removed"
     assert safety_warnings[0].severity.value == "warning"
     assert safety_warnings[0].retryable is False
+    assert any(item.code == "section_work_action_ambiguous" for item in result.diagnostics)
 
 
 def test_safety_failure_stops_enrichment_and_workers() -> None:

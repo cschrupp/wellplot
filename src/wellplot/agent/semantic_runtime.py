@@ -30,6 +30,7 @@ class SemanticDiagnostic(SemanticModel):
     code: str | None = Field(default=None, min_length=1)
     remediation_hint: str | None = Field(default=None, min_length=1)
     physical_choices: tuple[dict[str, object], ...] = ()
+    operation_issue: dict[str, object] | None = None
 
 
 class SemanticMetrics(SemanticModel):

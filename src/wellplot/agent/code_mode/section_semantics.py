@@ -50,11 +50,25 @@ class SemanticRasterProfile(StrEnum):
 class SemanticScale(_SemanticModel):
     """One explicit worker-owned numeric scale."""
 
-    kind: SemanticScaleKind = SemanticScaleKind.LINEAR
-    minimum: float
-    maximum: float
-    reverse: bool = False
-    unit: str | None = Field(default=None, min_length=1)
+    kind: SemanticScaleKind = Field(
+        default=SemanticScaleKind.LINEAR,
+        description="Scale transform applied to the curve display axis.",
+    )
+    minimum: float = Field(
+        allow_inf_nan=False, description="Lower endpoint in the curve's native display coordinates."
+    )
+    maximum: float = Field(
+        allow_inf_nan=False, description="Upper endpoint in the curve's native display coordinates."
+    )
+    reverse: bool = Field(
+        default=False,
+        description="Reverse the display axis when explicitly requested.",
+    )
+    unit: str | None = Field(
+        default=None,
+        min_length=1,
+        description="Display unit when authorized by the request and source metadata.",
+    )
 
     @model_validator(mode="after")
     def validate_bounds(self) -> SemanticScale:
@@ -120,11 +134,27 @@ class CurveBindingSemanticDraft(_SemanticModel):
     """One ordered scalar binding; kind is optional because no union selects it."""
 
     kind: Literal["curve"] = "curve"
-    semantic_id: str = Field(min_length=1)
-    channel: str = Field(min_length=1)
-    label: str | None = Field(default=None, min_length=1)
-    scale: SemanticScale | None = None
-    style: AuthoringStyleIntent | None = None
+    semantic_id: str = Field(
+        min_length=1,
+        description="Request-local presentation binding identity assigned by the host.",
+    )
+    channel: str = Field(
+        min_length=1,
+        description="Physical scalar channel mnemonic resolved against the inspected source.",
+    )
+    label: str | None = Field(
+        default=None,
+        min_length=1,
+        description="Optional presentation label; omission preserves or delegates to policy.",
+    )
+    scale: SemanticScale | None = Field(
+        default=None,
+        description="Optional explicit display scale when authorized by the request.",
+    )
+    style: AuthoringStyleIntent | None = Field(
+        default=None,
+        description="Optional presentation styling when authorized by the request.",
+    )
 
 
 class RasterBindingSemanticDraft(_SemanticModel):
@@ -381,8 +411,9 @@ def validate_section_semantics(
                         )
                         choice.update(
                             logical_file=address.logical_file_index,
-                            frame=address.frame_fingerprint,
-                            channel_object=address.channel_fingerprint,
+                            frame=address.frame_fingerprint.removeprefix("T.FRAME-I.").rsplit(
+                                "-O.", 1
+                            )[0],
                             index_type=frame.index_type,
                             direction=frame.direction,
                         )

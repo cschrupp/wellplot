@@ -119,6 +119,7 @@ class CodeModeGraphState(TypedDict, total=False):
     temperature: float | None
     max_output_tokens: int | None
     plan: dict[str, Any]
+    compiled_report_delegation: Literal["compiled_obligations"] | None
     planned_document_revision: str
     capability_safety: dict[str, Any]
     report_boundary_safety: dict[str, Any]
@@ -137,6 +138,7 @@ class CodeModeWorkerState(TypedDict, total=False):
     plan_order: int
     authoritative_request: str
     report_task: NotRequired[dict[str, Any]]
+    report_compiled_delegation: NotRequired[Literal["compiled_obligations"]]
     report_context: NotRequired[dict[str, Any]]
     report_operation_contract: NotRequired[dict[str, Any]]
     report_operation_contract_error: NotRequired[str]

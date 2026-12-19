@@ -4,8 +4,9 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import re
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
@@ -41,6 +42,7 @@ from .obligations import (
     ReportMetadataBinding,
     RequestObligation,
     existing_curve_matches_source_obligations,
+    model_interpreted_scale_endpoint_ids,
 )
 from .planner import (
     MAX_SEMANTIC_OPERATIONS,
@@ -61,6 +63,63 @@ class SectionWorkContractError(ValueError):
         self.code = code
         self.details = details
         super().__init__(message)
+
+
+_SAFE_DIAGNOSTIC_KEYS = frozenset(
+    {
+        "minimum",
+        "maximum",
+        "allowed_arguments",
+        "type",
+        "exclusiveMinimum",
+        "exclusiveMaximum",
+        "operation_count",
+        "matches_current_context",
+    }
+)
+_PRIVATE_DIAGNOSTIC_TEXT = re.compile(
+    r"[/\\]|://|(?:^|\s)(?:bearer|sk-|token=|api[_-]?key=)|"
+    r"(?:[0-9a-f]{32,}|[A-Za-z0-9_-]{48,})|"
+    r"\.(?:las|dlis|yaml|yml|log)(?:$|\s)",
+    re.IGNORECASE,
+)
+
+
+def _safe_operation_handle(value: object) -> str | None:
+    """Expose only the fixed-length host-issued operation-handle format."""
+    if value is None:
+        return None
+    if isinstance(value, str) and re.fullmatch(r"[a-f0-9]{24}", value):
+        return value
+    return "[redacted-operation-handle]"
+
+
+def _safe_diagnostic_value(value: object, *, depth: int = 0) -> object:
+    """Bound diagnostic values before they reach a provider or public result."""
+    if value is None or isinstance(value, bool):
+        return value
+    if isinstance(value, int):
+        return value if abs(value) <= 1_000_000_000_000 else "[redacted-number]"
+    if isinstance(value, float):
+        if math.isfinite(value) and abs(value) <= 1_000_000_000_000:
+            return value
+        return "[redacted-number]"
+    if isinstance(value, str):
+        text = value.strip()
+        if len(text) > 96 or _PRIVATE_DIAGNOSTIC_TEXT.search(text):
+            return "[redacted]"
+        return text
+    if depth >= 2:
+        return "[redacted]"
+    if isinstance(value, Mapping):
+        return {
+            str(key): _safe_diagnostic_value(item, depth=depth + 1)
+            for key, item in list(value.items())[:8]
+            if key in _SAFE_DIAGNOSTIC_KEYS
+        }
+    if isinstance(value, (list, tuple)):
+        return [_safe_diagnostic_value(item, depth=depth + 1) for item in value[:8]]
+    return "[redacted]"
 
 
 def _handle_mismatch_details(
@@ -207,6 +266,7 @@ class SectionWorkContract(BaseModel):
     source_handle: str | None = None
     target_handle: str | None = None
     required_scale: SectionWorkScale | None = None
+    model_owned_parameters: tuple[str, ...] = ()
     required_fill: dict[str, str | float | bool | None] | None = None
     source_facts: tuple[SectionWorkSource, ...] = ()
     preservation_rules: tuple[str, ...] = ()
@@ -223,6 +283,8 @@ class WorkerOperationContractEntry(BaseModel):
     scope_ref: str = Field(min_length=1)
     target_handle: str | None = None
     requested_scale: SectionWorkScale | None = None
+    model_owned_parameters: tuple[str, ...] = ()
+    binding_handle: str | None = Field(default=None, min_length=1)
     binding_id: str | None = Field(default=None, min_length=1)
     requested_channel: str | None = Field(default=None, min_length=1)
     source_handle: str | None = Field(default=None, min_length=1)
@@ -247,8 +309,22 @@ class WorkerOperationContractEntry(BaseModel):
                 raise ValueError("Scale-update operations require a binding target and scale.")
             if not self.requirement_ids:
                 raise ValueError("Scale-update operations require request evidence.")
+            if self.model_owned_parameters and set(self.model_owned_parameters) != {
+                "scale.minimum",
+                "scale.maximum",
+            }:
+                raise ValueError("Model-owned scale arguments must be both numeric bounds.")
+            if self.model_owned_parameters:
+                if (
+                    self.requested_scale.kind is None
+                    or self.requested_scale.minimum is not None
+                    or self.requested_scale.maximum is not None
+                ):
+                    raise ValueError("Model-owned scale bounds require only a host-owned kind.")
+            elif self.requested_scale.minimum is None or self.requested_scale.maximum is None:
+                raise ValueError("Host-owned scale updates require both numeric bounds.")
         elif self.operation_type == "ADD_BINDING":
-            if self.target_handle is None or self.binding_id is None:
+            if self.target_handle is None or self.binding_handle is None or self.binding_id is None:
                 raise ValueError("Binding-create operations require a track and binding identity.")
             if self.requested_channel is None or self.source_handle is None:
                 raise ValueError("Binding-create operations require channel and source evidence.")
@@ -256,6 +332,8 @@ class WorkerOperationContractEntry(BaseModel):
                 raise ValueError("Binding-create operations require request evidence.")
             if self.requested_scale is not None:
                 raise ValueError("Binding-create operations cannot carry presentation scale.")
+            if self.model_owned_parameters:
+                raise ValueError("Binding creation has no model-owned arguments in this profile.")
         elif self.operation_type == "ADD_FILL":
             if (
                 not all(
@@ -297,6 +375,7 @@ class ReportOperationContractEntry(BaseModel):
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
+    operation_id: str | None = Field(default=None, min_length=1)
     operation_ref: str = Field(min_length=1)
     field: str = Field(min_length=1)
     target: str = Field(min_length=1)
@@ -319,6 +398,557 @@ class ReportOperationContract(BaseModel):
     entries: tuple[ReportOperationContractEntry, ...]
     ordering_constraints: tuple[tuple[str, str, str], ...] = ()
     metadata_bindings: tuple[ReportMetadataBinding, ...] = ()
+
+
+def project_section_operation_descriptors(
+    work_contract: SectionWorkContract,
+    operation_contract: SectionOperationContract,
+    *,
+    section_context: ResolvedSectionContext | None = None,
+    obligations: tuple[RequestObligation, ...] = (),
+    capability_ids: tuple[str, ...] = (),
+    capability_descriptors: tuple[dict[str, object], ...] = (),
+) -> tuple[dict[str, object], ...]:
+    """Describe only the operations authorized by the current section snapshot."""
+    from .section_semantics import CurveBindingSemanticDraft, SemanticScale
+    from .semantic_actions import ExistingCurveSelector, ExistingTrackSelector
+
+    scale_schema = SemanticScale.model_json_schema()
+    scale_properties = scale_schema.get("properties", {})
+    if not isinstance(scale_properties, dict):
+        raise SectionWorkContractError(
+            "operation_descriptor_schema_invalid",
+            "Canonical scale schema has no property mapping.",
+        )
+
+    descriptors: list[dict[str, object]] = []
+    authorized_capability_ids = set(capability_ids)
+    capabilities = [
+        item for item in capability_descriptors if item.get("id") in authorized_capability_ids
+    ]
+    binding_schema = CurveBindingSemanticDraft.model_json_schema().get("properties", {})
+    target_schema = ExistingTrackSelector.model_json_schema().get("properties", {})
+    curve_target_schema = ExistingCurveSelector.model_json_schema().get("properties", {})
+
+    def schema_for(properties: object, name: str) -> dict[str, object]:
+        if not isinstance(properties, dict) or not isinstance(properties.get(name), dict):
+            raise SectionWorkContractError(
+                "operation_descriptor_schema_invalid",
+                f"Canonical operation field {name!r} is missing from its schema.",
+            )
+        return dict(properties[name])
+
+    for entry in operation_contract.operations:
+        inspected_target: dict[str, object] | None = None
+        if entry.operation_type == "ADD_BINDING":
+            family = "add_scalar_curve"
+            binding = next(
+                (
+                    item
+                    for item in work_contract.required_bindings
+                    if item.host_binding_id == entry.binding_id
+                ),
+                None,
+            )
+            requirement_ids = set(entry.requirement_ids)
+            slot_facts = tuple(
+                item for item in obligations if item.requirement_id in requirement_ids
+            )
+            facts_by_field: dict[str, list[RequestObligation]] = {}
+            for fact in slot_facts:
+                facts_by_field.setdefault(fact.field, []).append(fact)
+            channel_fact = next(iter(facts_by_field.get("channel", ())), None)
+            source = (
+                next(
+                    (
+                        item
+                        for item in section_context.sources
+                        if item.handle == entry.source_handle
+                    ),
+                    None,
+                )
+                if section_context is not None
+                else None
+            )
+            channel_matches = (
+                tuple(
+                    item
+                    for item in source.channels
+                    if item.mnemonic.casefold() == str(entry.requested_channel).casefold()
+                    and item.physical_identity
+                )
+                if source is not None
+                else ()
+            )
+            channel_unit = channel_matches[0].unit if len(channel_matches) == 1 else None
+            channel_schema = schema_for(binding_schema, "channel")
+            binding_id_schema = schema_for(binding_schema, "semantic_id")
+            parameters: list[dict[str, object]] = [
+                {
+                    "name": "channel",
+                    "description": channel_schema.get("description"),
+                    "type": channel_schema.get("type"),
+                    "owner": "COMPILER_ESTABLISHED_FACT",
+                    "required": True,
+                    "value": entry.requested_channel,
+                    "unit": channel_unit,
+                    "provenance": (
+                        "SCIENTIST_EXPLICIT"
+                        if channel_fact is not None
+                        and channel_fact.kind is ObligationKind.EXPLICIT_FIELD
+                        else "COMPILED_REQUEST_FACT"
+                    ),
+                    "omission": "host_materializes",
+                },
+                {
+                    "name": "target",
+                    "description": "Existing request-authorized track handle.",
+                    "type": schema_for(target_schema, "handle").get("type"),
+                    "owner": "HOST_IDENTITY",
+                    "required": True,
+                    "handle": entry.target_handle,
+                    "omission": "host_materializes",
+                    "clear": "not_authorized",
+                },
+                {
+                    "name": "source",
+                    "description": "Inspected source assigned to this section task.",
+                    "type": "string",
+                    "owner": "HOST_IDENTITY",
+                    "required": True,
+                    "handle": entry.source_handle,
+                    "omission": "host_materializes",
+                    "clear": "not_authorized",
+                },
+                {
+                    "name": "binding_id",
+                    "description": "Host-allocated presentation binding identity.",
+                    "type": binding_id_schema.get("type"),
+                    "owner": "HOST_IDENTITY",
+                    "required": True,
+                    "omission": "host_materializes",
+                    "clear": "not_authorized",
+                },
+            ]
+            if binding is not None:
+                resolved_defaults: Mapping[str, object] = {}
+                default_provenance: Mapping[str, str] = {}
+                if channel_unit is not None:
+                    family_resolution = inspect_curve_family_defaults(
+                        mnemonic=str(entry.requested_channel),
+                        unit=channel_unit,
+                    )
+                    if family_resolution.get("status") == "matched":
+                        defaults = family_resolution.get("defaults")
+                        provenance_map = family_resolution.get("provenance")
+                        if isinstance(defaults, Mapping):
+                            resolved_defaults = defaults
+                        if isinstance(provenance_map, Mapping):
+                            default_provenance = provenance_map
+                binding_values: dict[str, object] = {
+                    "label": binding.label,
+                    "scale": (
+                        binding.scale.model_dump(exclude_none=True)
+                        if binding.scale is not None
+                        else None
+                    ),
+                    "style.color": binding.color,
+                    "style.line_width": binding.line_width,
+                    "style.line_style": binding.line_style,
+                    "style.alpha": binding.alpha,
+                }
+                field_names = {
+                    "label": ("label",),
+                    "scale": (
+                        "scale_kind",
+                        "scale_minimum",
+                        "scale_maximum",
+                        "scale_reverse",
+                    ),
+                    "style.color": ("color",),
+                    "style.line_width": ("line_width",),
+                    "style.line_style": ("line_style",),
+                    "style.alpha": ("alpha",),
+                }
+                for field_name, obligation_names in field_names.items():
+                    facts = [
+                        fact for name in obligation_names for fact in facts_by_field.get(name, ())
+                    ]
+                    value = binding_values[field_name]
+                    resolved_default = resolved_defaults.get(field_name)
+                    if (
+                        value is None
+                        and not facts
+                        and resolved_default is None
+                        and field_name == "style.color"
+                    ):
+                        style_defaults = resolved_defaults.get("style")
+                        if isinstance(style_defaults, Mapping):
+                            resolved_default = style_defaults.get("color")
+                    if (
+                        value is None
+                        and not facts
+                        and resolved_default is None
+                        and field_name == "style.line_width"
+                    ):
+                        style_defaults = resolved_defaults.get("style")
+                        if isinstance(style_defaults, Mapping):
+                            resolved_default = style_defaults.get("line_width")
+                    if value is None and not facts and resolved_default is not None:
+                        value = resolved_default
+                        owner = "APPROVED_HOST_POLICY"
+                        provenance = default_provenance.get(
+                            field_name, "REVIEWED_DEFAULT_OR_PRESET"
+                        )
+                        omission = "host_materializes"
+                    elif value is None and not facts:
+                        owner = "UNSPECIFIED_OR_UNAUTHORIZED"
+                        provenance = "NONE"
+                        omission = "preserve_or_omit"
+                    elif facts:
+                        owner = "COMPILER_ESTABLISHED_FACT"
+                        provenance = ",".join(
+                            dict.fromkeys(
+                                provenance.derivation
+                                for fact in facts
+                                for provenance in fact.provenance
+                            )
+                        )
+                        omission = "host_materializes"
+                    else:
+                        owner = "APPROVED_HOST_POLICY"
+                        provenance = "REVIEWED_DEFAULT_OR_PRESET"
+                        omission = "host_materializes"
+                    parameters.append(
+                        {
+                            "name": field_name,
+                            "description": f"Canonical presentation field {field_name}.",
+                            "type": (
+                                "object"
+                                if isinstance(value, dict)
+                                else "number"
+                                if isinstance(value, (int, float))
+                                else "string"
+                                if isinstance(value, str)
+                                else "null"
+                            ),
+                            "owner": owner,
+                            "required": False,
+                            "value": value,
+                            "provenance": provenance,
+                            "omission": omission,
+                            "clear": "not_authorized",
+                        }
+                    )
+            argument_schema: dict[str, object] = {
+                "type": "object",
+                "properties": {},
+                "required": [],
+                "additionalProperties": False,
+            }
+        elif entry.operation_type == "UPDATE_CURVE_SCALE":
+            family = "update_curve_scale"
+            parameters = [
+                {
+                    "name": "target",
+                    "description": "Inspected existing curve selected by the request.",
+                    "type": schema_for(curve_target_schema, "handle").get("type"),
+                    "owner": "HOST_IDENTITY",
+                    "required": True,
+                    "handle": entry.target_handle,
+                    "omission": "host_materializes",
+                    "clear": "not_authorized",
+                }
+            ]
+            properties: dict[str, object] = {}
+            required_arguments: list[str] = []
+            expected_scale = entry.requested_scale
+            if expected_scale is None:
+                raise SectionWorkContractError(
+                    "operation_descriptor_scale_missing",
+                    "Scale operation has no canonical parameter contract.",
+                )
+            target_curve: ExistingCurveContext | None = None
+            if (
+                section_context is not None
+                and entry.target_handle is not None
+                and entry.target_handle.startswith("curve-")
+            ):
+                try:
+                    curve_index = int(entry.target_handle.removeprefix("curve-")) - 1
+                except ValueError:
+                    curve_index = -1
+                if 0 <= curve_index < len(section_context.existing_curves):
+                    target_curve = section_context.existing_curves[curve_index]
+            operation_requirement_ids = set(entry.requirement_ids)
+            operation_facts = tuple(
+                item for item in obligations if item.requirement_id in operation_requirement_ids
+            )
+            scale_fact_fields = {
+                "kind": "scale_kind",
+                "minimum": "scale_minimum",
+                "maximum": "scale_maximum",
+                "reverse": "scale_reverse",
+                "unit": "scale_unit",
+            }
+            for field_name in ("kind", "minimum", "maximum", "reverse", "unit"):
+                value = getattr(expected_scale, field_name)
+                if value is None:
+                    continue
+                fact_field = scale_fact_fields[field_name]
+                field_facts = tuple(
+                    item
+                    for item in operation_facts
+                    if item.field == fact_field and item.state is ObligationState.SET
+                )
+                if field_facts:
+                    owner = "COMPILER_ESTABLISHED_FACT"
+                    provenance = ",".join(
+                        dict.fromkeys(
+                            evidence.derivation
+                            for item in field_facts
+                            for evidence in item.provenance
+                        )
+                    )
+                elif f"scale.{field_name}" in entry.model_owned_parameters:
+                    owner = "MODEL_SCIENTIFIC_ARGUMENT"
+                    provenance = "MODEL_SCIENTIFIC_INTERPRETATION"
+                elif (
+                    field_name == "unit"
+                    and target_curve is not None
+                    and target_curve.scale_unit == value
+                ):
+                    owner = "PRESERVED_EXISTING_STATE"
+                    provenance = "PRESERVE_EXISTING_STATE"
+                elif (
+                    field_name == "unit"
+                    and target_curve is not None
+                    and target_curve.source_unit == value
+                    and target_curve.scale_unit is None
+                ):
+                    owner = "COMPILER_ESTABLISHED_FACT"
+                    provenance = "INSPECTED_SOURCE_UNIT"
+                elif field_name == "unit":
+                    raise SectionWorkContractError(
+                        "operation_descriptor_scale_unit_provenance_missing",
+                        "Scale unit has no matching persisted-state or inspected-source origin.",
+                    )
+                else:
+                    owner = "PRESERVED_EXISTING_STATE"
+                    provenance = "PRESERVE_EXISTING_STATE"
+                parameters.append(
+                    {
+                        "name": f"scale.{field_name}",
+                        "description": scale_properties.get(field_name, {}).get("description"),
+                        "type": scale_properties.get(field_name, {}).get("type"),
+                        "enum": scale_properties.get(field_name, {}).get("enum"),
+                        "unit": expected_scale.unit,
+                        "owner": owner,
+                        "required": True,
+                        "value": value,
+                        "provenance": provenance,
+                        "omission": "host_materializes",
+                        "clear": "not_authorized",
+                    }
+                )
+            for field_name, public_name in (("minimum", "minimum"), ("maximum", "maximum")):
+                if f"scale.{public_name}" not in entry.model_owned_parameters:
+                    continue
+                field_schema = scale_properties.get(field_name)
+                if not isinstance(field_schema, dict):
+                    raise SectionWorkContractError(
+                        "operation_descriptor_schema_invalid",
+                        "Canonical scale bound is missing from its generated schema.",
+                    )
+                properties[public_name] = dict(field_schema)
+                required_arguments.append(public_name)
+                parameters.append(
+                    {
+                        "name": f"scale.{field_name}",
+                        "description": field_schema.get("description"),
+                        "type": field_schema.get("type"),
+                        "unit": expected_scale.unit,
+                        "owner": "MODEL_SCIENTIFIC_ARGUMENT",
+                        "required": True,
+                        "schema": dict(field_schema),
+                        "provenance": "MODEL_SCIENTIFIC_INTERPRETATION",
+                        "requirement_ids": [
+                            item.requirement_id
+                            for item in operation_facts
+                            if item.field == f"scale_{field_name}"
+                            and item.state is ObligationState.UNRESOLVED
+                        ],
+                        "omission": "localized_correction",
+                        "clear": "not_authorized",
+                    }
+                )
+            argument_schema = {
+                "type": "object",
+                "properties": properties,
+                "required": required_arguments,
+                "additionalProperties": False,
+            }
+            if entry.model_owned_parameters:
+                parameters.append(
+                    {
+                        "name": "scale.constraints",
+                        "description": "Cross-field constraints enforced by SemanticScale.",
+                        "type": "object",
+                        "owner": "CANONICAL_VALIDATOR",
+                        "required": True,
+                        "constraints": [
+                            "scale minimum and maximum must differ",
+                            "logarithmic bounds must both be positive",
+                            "numeric values must be finite",
+                        ],
+                        "omission": "localized_correction",
+                    }
+                )
+            if target_curve is not None:
+                inspected_target = {
+                    "handle": entry.target_handle,
+                    "channel": target_curve.channel,
+                    "unit": target_curve.source_unit,
+                    "scale_kind": target_curve.scale_kind,
+                    "scale_minimum": target_curve.scale_minimum,
+                    "scale_maximum": target_curve.scale_maximum,
+                    "reverse": target_curve.reverse,
+                }
+        else:
+            raise SectionWorkContractError(
+                "operation_descriptor_family_unsupported",
+                "This section task contains an operation outside the bounded descriptor profile.",
+            )
+        descriptors.append(
+            {
+                "operation_handle": entry.operation_id,
+                "family": family,
+                "semantic_name": (
+                    "Add an explicitly requested physical scalar curve"
+                    if family == "add_scalar_curve"
+                    else "Revise the scale of an inspected existing curve"
+                ),
+                "purpose": (
+                    "Select this request-owned operation. The compiler supplies explicit facts, "
+                    "approved defaults and immutable identities."
+                ),
+                "scope_handle": operation_contract.scope_ref,
+                "target_handle": entry.target_handle,
+                "source_handle": entry.source_handle,
+                "request_sha256": operation_contract.request_sha256,
+                "snapshot_id": operation_contract.snapshot_id,
+                "capabilities": capabilities,
+                "arguments_schema": argument_schema,
+                "parameters": parameters,
+                **({"inspected_target": inspected_target} if inspected_target is not None else {}),
+            }
+        )
+    return tuple(descriptors)
+
+
+def project_report_operation_descriptors(
+    operation_contract: ReportOperationContract,
+    *,
+    obligations: tuple[RequestObligation, ...] = (),
+    report_context: ReportContext | None = None,
+    capability_ids: tuple[str, ...] = (),
+    capability_descriptors: tuple[dict[str, object], ...] = (),
+) -> tuple[dict[str, object], ...]:
+    """Project report assignments as host-owned operations with no model args."""
+    from .canonical_workers import ReportRemark, ReportSemanticResponse, ReportSlotValue
+
+    authorized_capability_ids = set(capability_ids)
+    capabilities = [
+        item for item in capability_descriptors if item.get("id") in authorized_capability_ids
+    ]
+    slot_schema = ReportSlotValue.model_json_schema().get("properties", {}).get("value", {})
+    remark_schema = ReportRemark.model_json_schema().get("properties", {}).get("text", {})
+    report_schema = ReportSemanticResponse.model_json_schema().get("properties", {})
+    value_schema = slot_schema if isinstance(slot_schema, dict) else {}
+    text_schema = remark_schema if isinstance(remark_schema, dict) else {}
+    tail_schema = report_schema.get("tail_enabled", {})
+    field_schemas: dict[str, dict[str, object]] = {
+        "metadata": value_schema,
+        "service_title": value_schema,
+        "remark": text_schema,
+        "tail_enabled": tail_schema if isinstance(tail_schema, dict) else {},
+    }
+    descriptions = {
+        "metadata": "Set this explicitly requested report metadata slot.",
+        "service_title": "Set this ordered report service title.",
+        "remark": "Add this explicitly requested remark at its assigned ordinal.",
+        "tail_enabled": "Set the report-tail state requested by the scientist.",
+    }
+    facts_by_id = {item.requirement_id: item for item in obligations}
+    slots = (
+        {item.slot_id: item for item in report_context.header_slots}
+        if report_context is not None
+        else {}
+    )
+    result: list[dict[str, object]] = []
+    for entry in operation_contract.entries:
+        if entry.field not in field_schemas:
+            raise SectionWorkContractError(
+                "report_operation_descriptor_field_unsupported",
+                "Report operation field is outside the discoverable descriptor profile.",
+            )
+        fact = facts_by_id.get(entry.requirement_id or "")
+        if fact is None:
+            raise SectionWorkContractError(
+                "report_operation_descriptor_fact_missing",
+                "Report operation has no matching compiled obligation.",
+            )
+        target_slot = entry.target.split(".", maxsplit=1)[-1]
+        target_label = None
+        if entry.field in {"metadata", "service_title"} and target_slot in slots:
+            target_label = slots[target_slot].label or slots[target_slot].key
+        operation_identity = ":".join(
+            (
+                operation_contract.scope_ref,
+                operation_contract.request_sha256,
+                operation_contract.snapshot_id,
+                entry.operation_ref,
+                entry.requirement_id or "",
+            )
+        )
+        result.append(
+            {
+                "operation_handle": entry.operation_id
+                or hashlib.sha256(operation_identity.encode("utf-8")).hexdigest()[:24],
+                "family": "set_report_metadata",
+                "semantic_name": "Set an explicitly requested report value",
+                "purpose": "Select this compiled assignment; the compiler owns its exact value.",
+                "scope_handle": operation_contract.scope_ref,
+                "target_handle": entry.target,
+                "request_sha256": operation_contract.request_sha256,
+                "snapshot_id": operation_contract.snapshot_id,
+                "capabilities": capabilities,
+                "arguments_schema": {
+                    "type": "object",
+                    "properties": {},
+                    "required": [],
+                    "additionalProperties": False,
+                },
+                "parameters": [
+                    {
+                        "name": entry.field,
+                        "description": descriptions[entry.field],
+                        "type": field_schemas[entry.field].get("type"),
+                        "schema": field_schemas[entry.field],
+                        "owner": "COMPILER_ESTABLISHED_FACT",
+                        "required": True,
+                        "value": entry.value,
+                        "provenance": [item.derivation for item in fact.provenance],
+                        "target": entry.target,
+                        "target_label": target_label,
+                        "order_index": entry.order_index,
+                        "omission": "do_not_omit_operation",
+                        "clear": "not_authorized",
+                    }
+                ],
+            }
+        )
+    return tuple(result)
 
 
 # The planner and worker schema share this finite batch bound. It caps a
@@ -385,6 +1015,82 @@ def _scale_from_items(
     if not any(value is not None for value in values.values()):
         return None
     return SectionWorkScale(**values)
+
+
+def _complete_existing_scale(
+    requested: SectionWorkScale,
+    facts: Sequence[RequestObligation],
+    curve: ExistingCurveContext,
+) -> tuple[SectionWorkScale, tuple[str, ...]]:
+    """Complete only omitted scale properties from an inspected target."""
+    model_transform = any(
+        evidence.derivation == "MODEL_SCIENTIFIC_INTERPRETATION"
+        for fact in facts
+        for evidence in fact.provenance
+    )
+    preserve_existing = any(
+        evidence.derivation == "PRESERVE_EXISTING_STATE"
+        for fact in facts
+        for evidence in fact.provenance
+    )
+    scale = requested
+    model_owned: tuple[str, ...] = ()
+
+    if requested.minimum is None and requested.maximum is None:
+        if model_transform and preserve_existing:
+            raise SectionWorkContractError(
+                "section_operation_scale_ownership_ambiguous",
+                "Scale endpoints have conflicting compiler ownership provenance.",
+            )
+        if model_transform:
+            model_owned = ("scale.minimum", "scale.maximum")
+        elif preserve_existing:
+            if curve.scale_minimum is None or curve.scale_maximum is None:
+                raise SectionWorkContractError(
+                    "section_work_scale_incomplete",
+                    "The existing curve has no complete scale to preserve.",
+                )
+            scale = scale.model_copy(
+                update={
+                    "minimum": curve.scale_minimum,
+                    "maximum": curve.scale_maximum,
+                }
+            )
+        else:
+            raise SectionWorkContractError(
+                "section_operation_scale_ownership_unresolved",
+                "Omitted scale endpoints are neither compiler-derived nor authorized "
+                "for preservation.",
+            )
+    elif requested.minimum is None or requested.maximum is None:
+        raise SectionWorkContractError(
+            "section_work_scale_incomplete",
+            "Scale bounds must be both present or authoritatively model-owned.",
+        )
+
+    # Direction and unit are state, not inferred defaults. Keep them unless the
+    # request supplied a value through its compiled obligation.
+    scale = scale.model_copy(
+        update={
+            "reverse": scale.reverse if scale.reverse is not None else curve.reverse,
+            "unit": (
+                scale.unit
+                if scale.unit is not None
+                else curve.scale_unit
+                if curve.scale_unit is not None
+                else curve.source_unit
+            ),
+        }
+    )
+    if not model_owned:
+        try:
+            SemanticScale.model_validate(scale.model_dump(exclude_none=True))
+        except ValueError:
+            raise SectionWorkContractError(
+                "section_operation_scale_invalid",
+                "Scale operation contains invalid presentation scale values.",
+            ) from None
+    return scale, model_owned
 
 
 def _track_handle_from_slot(slot_key: str | None, fallback_owner: str) -> str:
@@ -930,36 +1636,109 @@ def _resolve_scalar_binding_track(
     return handle, track.track_id, False
 
 
-def _scalar_binding_facts(task: SectionTask) -> tuple[RequestObligation, ...]:
-    """Return the one compiled channel plus supported explicit color constraint."""
+def _scalar_binding_fact_groups(
+    task: SectionTask,
+) -> tuple[tuple[RequestObligation, ...], ...]:
+    """Group compiled scalar facts by their exact request-local binding slot."""
     facts = tuple(
         item
         for item in task.obligations
         if item.owner_kind is OwnerKind.BINDING
-        and item.field in {"channel", "color"}
         and item.state is ObligationState.SET
         and item.kind is not ObligationKind.PRESERVATION
     )
-    channels = tuple(item for item in facts if item.field == "channel")
-    colors = tuple(item for item in facts if item.field == "color")
-    if len(channels) != 1 or len(colors) > 1 or len(facts) != len(channels) + len(colors):
-        raise SectionWorkContractError(
-            "binding_cardinality_unsupported",
-            "Scalar binding work requires one channel and at most one explicit color.",
-        )
-    unsupported = tuple(
-        item
-        for item in task.obligations
-        if item.owner_kind is OwnerKind.BINDING
-        and item.kind is not ObligationKind.PRESERVATION
-        and item.field not in {"channel", "color"}
-    )
+    unsupported = tuple(item for item in facts if item.field not in {"channel", "color"})
     if unsupported:
         raise SectionWorkContractError(
             "binding_presentation_unsupported",
             "This scalar action does not authorize the requested presentation fields.",
         )
-    return facts
+
+    channels = tuple(item for item in facts if item.field == "channel")
+    colors = tuple(item for item in facts if item.field == "color")
+    if not channels:
+        raise SectionWorkContractError(
+            "binding_cardinality_unsupported",
+            "Scalar binding work requires at least one compiled channel.",
+        )
+    if len(channels) > 1 and any(item.slot_key is None for item in channels):
+        raise SectionWorkContractError(
+            "section_work_binding_ambiguous",
+            "Multiple scalar additions require distinct compiled binding slots.",
+        )
+
+    grouped: dict[str, list[RequestObligation]] = {}
+    channel_by_slot: dict[str, RequestObligation] = {}
+    for index, channel in enumerate(channels, start=1):
+        slot = channel.slot_key or f"request.binding.{index}"
+        if slot in channel_by_slot:
+            raise SectionWorkContractError(
+                "section_work_binding_ambiguous",
+                "Multiple channel requirements claim one binding slot.",
+            )
+        channel_by_slot[slot] = channel
+        grouped[slot] = [channel]
+
+    for color in colors:
+        if color.slot_key is not None:
+            matching_slots = (color.slot_key,) if color.slot_key in grouped else ()
+        elif len(channels) == 1 and color.owner_ref == channels[0].owner_ref:
+            matching_slots = (channels[0].slot_key or "request.binding.1",)
+        else:
+            matching_slots = ()
+        if len(matching_slots) != 1:
+            raise SectionWorkContractError(
+                "section_work_binding_ambiguous",
+                "A scalar color requirement is not bound to exactly one channel slot.",
+            )
+        slot = matching_slots[0]
+        if any(item.field == "color" for item in grouped[slot]):
+            raise SectionWorkContractError(
+                "section_work_binding_ambiguous",
+                "One scalar binding slot has conflicting color requirements.",
+            )
+        grouped[slot].append(color)
+
+    return tuple(
+        tuple(grouped[slot])
+        for slot in sorted(
+            grouped,
+            key=lambda slot: (
+                min(item.start_byte for item in grouped[slot]),
+                slot,
+            ),
+        )
+    )
+
+
+def _scalar_binding_facts(task: SectionTask) -> tuple[RequestObligation, ...]:
+    """Return one compiled channel and its optional explicit color constraint."""
+    groups = _scalar_binding_fact_groups(task)
+    if len(groups) != 1:
+        raise SectionWorkContractError(
+            "binding_cardinality_unsupported",
+            "This scalar operation requires exactly one compiled binding slot.",
+        )
+    return groups[0]
+
+
+def _task_with_scalar_binding_slot(
+    task: SectionTask,
+    slot_facts: tuple[RequestObligation, ...],
+) -> SectionTask:
+    """Retain shared scope/source facts while isolating one binding obligation slot."""
+    requirement_ids = {item.requirement_id for item in slot_facts}
+    obligations = tuple(
+        item
+        for item in task.obligations
+        if item.requirement_id in requirement_ids
+        or (
+            item.owner_kind in {OwnerKind.SECTION, OwnerKind.SOURCE}
+            and item.field in {"target", "source"}
+        )
+        or (item.owner_kind is OwnerKind.TRACK and item.field == "target")
+    )
+    return task.model_copy(update={"obligations": obligations})
 
 
 def _scalar_binding_source(
@@ -1311,6 +2090,8 @@ def build_preworker_semantic_publication_contract(
 def _scale_target_identity(
     obligations: tuple[RequestObligation, ...],
     scale_owners: tuple[str, ...],
+    *,
+    target_clue: str | None = None,
 ) -> str:
     """Keep request-owned scale evidence distinct from its target identity."""
     target_facts = tuple(
@@ -1325,12 +2106,31 @@ def _scale_target_identity(
                 "Scale target evidence is unresolved or conflicting.",
             )
         values = tuple(dict.fromkeys(str(item.value) for item in target_facts))
+        if target_clue is not None:
+            matching = tuple(
+                item.value
+                for item in target_facts
+                if _work_handle(str(item.value)) == _work_handle(target_clue)
+                or _work_handle(item.owner_ref) == _work_handle(target_clue)
+            )
+            if not matching:
+                raise SectionWorkContractError(
+                    "section_operation_target_unresolved",
+                    "Scale operation target differs from request-bound target evidence.",
+                )
+            values = tuple(dict.fromkeys(str(value) for value in matching))
         if len(values) != 1:
             raise SectionWorkContractError(
                 "section_operation_target_ambiguous",
                 "Scale target evidence identifies multiple bindings.",
             )
         return values[0]
+    if target_clue is not None:
+        matches = tuple(
+            owner for owner in scale_owners if _work_handle(owner) == _work_handle(target_clue)
+        )
+        if len(matches) == 1:
+            return matches[0]
     if len(scale_owners) == 1 and scale_owners[0].casefold() != "request":
         return scale_owners[0]
     raise SectionWorkContractError(
@@ -1347,11 +2147,18 @@ def build_section_work_contract(
 ) -> SectionWorkContract:
     """Project task obligations and host context into one deterministic contract."""
     obligations = tuple(task.obligations)
-    invalid = [item for item in obligations if item.state is not ObligationState.SET]
+    model_interpreted_endpoint_ids = model_interpreted_scale_endpoint_ids(obligations)
+    invalid = [
+        item
+        for item in obligations
+        if item.state is not ObligationState.SET
+        and item.requirement_id not in model_interpreted_endpoint_ids
+    ]
     if invalid:
         raise SectionWorkContractError(
             "section_work_contract_unresolved",
-            "Section work contract requires resolved explicit obligations.",
+            "Section work contract requires resolved obligations or one authorized "
+            "model-interpreted scale endpoint pair.",
         )
 
     track_owner_names = tuple(
@@ -1559,7 +2366,7 @@ def build_section_work_contract(
                 "A required track has no compiled binding slot.",
             )
 
-    scalar_binding: tuple[RequestObligation, str, str, str, str] | None = None
+    scalar_bindings: list[tuple[RequestObligation, str, str, str, str]] = []
     scalar_track_creation: tuple[RequestObligation, str, str] | None = None
     if not work_tracks and any(
         item.owner_kind is OwnerKind.BINDING
@@ -1569,10 +2376,16 @@ def build_section_work_contract(
     ):
         _track_handle, _track_id, create_next = _resolve_scalar_binding_track(task, section_context)
         if create_next:
+            groups = _scalar_binding_fact_groups(task)
+            if len(groups) != 1:
+                raise SectionWorkContractError(
+                    "binding_cardinality_unsupported",
+                    "A prerequisite track creation is limited to one scalar binding.",
+                )
             scalar_track_creation = _scalar_binding_next_track_slot(task, section_context)
             fact, track_handle, selected_source_handle = scalar_track_creation
             work_tracks.append(SectionWorkTrack(handle=track_handle, kind="normal"))
-            explicit_color = _unique_value(list(task.obligations), "color")
+            explicit_color = _unique_value(list(groups[0]), "color")
             if explicit_color is not None:
                 explicit_color = _resolve_scalar_binding_color(
                     str(explicit_color),
@@ -1583,38 +2396,42 @@ def build_section_work_contract(
                 )
             work_bindings.append(
                 SectionWorkBinding(
-                    handle="request.binding.1",
                     track_handle=track_handle,
                     requirement_id=fact.requirement_id,
+                    handle=fact.slot_key or "request.binding.1",
                     kind="curve",
                     channel=str(fact.value),
                     color=str(explicit_color) if explicit_color is not None else None,
                 )
             )
         else:
-            scalar_binding = build_scalar_binding_slot(task, section_context)
-            fact, track_handle, _track_id, selected_source_handle, host_binding_id = scalar_binding
-            target_handle = track_handle
-            explicit_color = _unique_value(list(task.obligations), "color")
-            if explicit_color is not None:
-                explicit_color = _resolve_scalar_binding_color(
-                    str(explicit_color),
-                    mnemonic=str(fact.value),
-                    unit=_inspected_scalar_unit(
-                        str(fact.value), section_context, selected_source_handle
-                    ),
+            for group in _scalar_binding_fact_groups(task):
+                slot_task = _task_with_scalar_binding_slot(task, group)
+                scalar_binding = build_scalar_binding_slot(slot_task, section_context)
+                fact, track_handle, _track_id, selected_source_handle, host_binding_id = (
+                    scalar_binding
                 )
-            work_bindings.append(
-                SectionWorkBinding(
-                    handle=fact.slot_key or "request.binding.1",
-                    track_handle=track_handle,
-                    requirement_id=fact.requirement_id,
-                    host_binding_id=host_binding_id,
-                    kind="curve",
-                    channel=str(fact.value),
-                    color=str(explicit_color) if explicit_color is not None else None,
+                scalar_bindings.append(scalar_binding)
+                explicit_color = _unique_value(list(group), "color")
+                if explicit_color is not None:
+                    explicit_color = _resolve_scalar_binding_color(
+                        str(explicit_color),
+                        mnemonic=str(fact.value),
+                        unit=_inspected_scalar_unit(
+                            str(fact.value), section_context, selected_source_handle
+                        ),
+                    )
+                work_bindings.append(
+                    SectionWorkBinding(
+                        handle=fact.slot_key or "request.binding.1",
+                        track_handle=track_handle,
+                        requirement_id=fact.requirement_id,
+                        host_binding_id=host_binding_id,
+                        kind="curve",
+                        channel=str(fact.value),
+                        color=str(explicit_color) if explicit_color is not None else None,
+                    )
                 )
-            )
 
     fill_facts = [item for item in obligations if item.owner_kind is OwnerKind.FILL]
     scale_only = bool(obligations) and all(
@@ -1638,7 +2455,7 @@ def build_section_work_contract(
         ] = "add_fill"
     elif scalar_track_creation is not None:
         required_action = "add_track"
-    elif scalar_binding is not None:
+    elif scalar_bindings:
         required_action = "add_binding"
     elif scale_only and section_context.section_id is not None:
         required_action = "update_curve_scale"
@@ -1674,11 +2491,18 @@ def build_section_work_contract(
         handle=section_context.section_handle,
     )
     target_handle = None
-    if scalar_binding is not None:
-        target_handle = scalar_binding[1]
+    if scalar_bindings:
+        targets = {item[1] for item in scalar_bindings}
+        if len(targets) != 1:
+            raise SectionWorkContractError(
+                "binding_target_ambiguous",
+                "One scalar addition batch must target one existing track.",
+            )
+        target_handle = next(iter(targets))
     elif scalar_track_creation is not None:
         target_handle = scalar_track_creation[1]
     required_scale = None
+    model_owned_parameters: tuple[str, ...] = ()
     required_fill = None
     if required_action == "update_curve_scale":
         scale_fields = {"scale_kind", "scale_minimum", "scale_maximum", "scale_reverse"}
@@ -1689,29 +2513,67 @@ def build_section_work_contract(
                 if item.owner_kind is OwnerKind.BINDING and item.field in scale_fields
             )
         )
-        if len(owner_names) != 1:
+        scale_target_values = tuple(
+            dict.fromkeys(
+                str(item.value)
+                for item in obligations
+                if item.owner_kind is OwnerKind.BINDING
+                and item.field == "target"
+                and item.state is ObligationState.SET
+            )
+        )
+        if not owner_names:
             raise SectionWorkContractError(
                 "section_work_target_ambiguous", "Scale update must identify one existing curve."
             )
-        target_identity = _scale_target_identity(tuple(obligations), owner_names)
-        target_handle = _exact_existing_curve_handle(target_identity, section_context)
-        curve_index = int(target_handle.removeprefix("curve-")) - 1
-        if not existing_curve_matches_source_obligations(
-            section_context.existing_curves[curve_index], obligations, section_context
-        ):
-            raise SectionWorkContractError(
-                "section_work_scale_source_mismatch",
-                "Requested scale source does not match the inspected existing curve.",
+        if len(owner_names) == 1 and len(scale_target_values) <= 1:
+            target_identity = _scale_target_identity(tuple(obligations), owner_names)
+            target_handle = _exact_existing_curve_handle(target_identity, section_context)
+            curve_index = int(target_handle.removeprefix("curve-")) - 1
+            owner_facts = [
+                item
+                for item in obligations
+                if item.owner_ref == owner_names[0]
+                and item.owner_kind is OwnerKind.BINDING
+                and item.field in scale_fields
+            ]
+            if not existing_curve_matches_source_obligations(
+                section_context.existing_curves[curve_index],
+                [
+                    *owner_facts,
+                    *(
+                        item
+                        for item in obligations
+                        if item.owner_kind in {OwnerKind.SECTION, OwnerKind.SOURCE}
+                        and item.field in {"target", "source"}
+                    ),
+                    *(
+                        item
+                        for item in obligations
+                        if item.owner_kind is OwnerKind.BINDING
+                        and item.field == "target"
+                        and _work_handle(str(item.value)) == _work_handle(target_identity)
+                    ),
+                ],
+                section_context,
+            ):
+                raise SectionWorkContractError(
+                    "section_work_scale_source_mismatch",
+                    "Requested scale source does not match the inspected existing curve.",
+                )
+            requested_scale = _scale_from_items(owner_facts)
+            if requested_scale is None or requested_scale.kind is None:
+                raise SectionWorkContractError(
+                    "section_work_scale_incomplete", "Scale update lacks an authorized kind."
+                )
+            required_scale, model_owned_parameters = _complete_existing_scale(
+                requested_scale,
+                owner_facts,
+                section_context.existing_curves[curve_index],
             )
-        required_scale = _scale_from_items(list(obligations))
-        if (
-            required_scale is None
-            or required_scale.minimum is None
-            or required_scale.maximum is None
-        ):
-            raise SectionWorkContractError(
-                "section_work_scale_incomplete", "Scale update lacks explicit numeric bounds."
-            )
+        else:
+            target_handle = None
+            required_scale = None
     elif required_action == "add_fill":
         if any(item.field == "baseline" for item in fill_facts):
             target_handle, _ = _baseline_fill_target(fill_facts, section_context)
@@ -1790,6 +2652,7 @@ def build_section_work_contract(
         source_handle=source_handle,
         target_handle=target_handle,
         required_scale=required_scale,
+        model_owned_parameters=model_owned_parameters,
         required_fill=required_fill,
         source_facts=sources,
         preservation_rules=preservation_rules,
@@ -1825,10 +2688,16 @@ def build_section_operation_contract(
         )
 
     obligations = tuple(task.obligations)
-    if any(item.state is not ObligationState.SET for item in obligations):
+    model_interpreted_endpoint_ids = model_interpreted_scale_endpoint_ids(obligations)
+    if any(
+        item.state is not ObligationState.SET
+        and item.requirement_id not in model_interpreted_endpoint_ids
+        for item in obligations
+    ):
         raise SectionWorkContractError(
             "section_operation_requirements_unresolved",
-            "Operation contract requires resolved explicit request facts.",
+            "Operation contract requires resolved facts or one authorized model-interpreted "
+            "scale endpoint pair.",
         )
     request_hashes = {item.request_sha256 for item in obligations}
     if len(request_hashes) != 1:
@@ -1859,10 +2728,41 @@ def build_section_operation_contract(
         if scale_only and item.owner_kind is OwnerKind.BINDING and item.field in scale_fields
     )
     scale_owners = tuple(dict.fromkeys(item.owner_ref for item in scale_facts))
-    if scale_owners and (len(scale_owners) != 1 or track_owners):
+    generic_scale_facts = tuple(
+        item for item in scale_facts if _work_handle(item.owner_ref) == "request"
+    )
+    scale_target_facts = tuple(
+        item
+        for item in obligations
+        if item.owner_kind is OwnerKind.BINDING
+        and item.field == "target"
+        and item.state is ObligationState.SET
+    )
+    scale_target_values = tuple(dict.fromkeys(str(item.value) for item in scale_target_facts))
+    direct_scale_targets = {
+        _work_handle(owner) for owner in scale_owners if _work_handle(owner) != "request"
+    }
+    generic_scale_targets = tuple(
+        value for value in scale_target_values if _work_handle(value) not in direct_scale_targets
+    )
+    if generic_scale_facts and len(generic_scale_targets) != 1:
+        scale_operation_count = sum(
+            _section_operation_type(operation) == "UPDATE_CURVE_SCALE"
+            for operation in task.operations
+        )
+        code = (
+            "section_operation_target_ambiguous"
+            if len(scale_target_values) > 1 and scale_operation_count == 1
+            else "section_operation_combination_unsupported"
+        )
+        raise SectionWorkContractError(
+            code,
+            "Generic scale facts require one uniquely uncovered binding target.",
+        )
+    if scale_owners and track_owners:
         raise SectionWorkContractError(
             "section_operation_combination_unsupported",
-            "Scale updates must target one existing binding without track operations.",
+            "Scale updates must target existing bindings without track operations.",
         )
 
     def field_matches(left: object, right: object) -> bool:
@@ -1896,9 +2796,9 @@ def build_section_operation_contract(
         return None
 
     operation_ids = {
-        item.local_ref: hashlib.sha256(f"{task.scope_ref}:{item.local_ref}".encode()).hexdigest()[
-            :24
-        ]
+        item.local_ref: hashlib.sha256(
+            f"{task.scope_ref}:{request_sha256}:{section_context.snapshot_id}:{item.local_ref}".encode()
+        ).hexdigest()[:24]
         for item in task.operations
     }
     semantic_operation_ids = {
@@ -1910,6 +2810,13 @@ def build_section_operation_contract(
     assigned_track_owners: set[str] = set()
     assigned_scale_owners: set[str] = set()
     assigned_scale_targets: set[str] = set()
+    assigned_binding_slots: set[str] = set()
+    has_add_binding_operations = any(
+        operation.verb == "CREATE" and operation.object_kind == "binding"
+        for operation in task.operations
+    )
+    scalar_binding_groups = _scalar_binding_fact_groups(task) if has_add_binding_operations else ()
+    scalar_track_creation_seen = False
     fill_facts = [item for item in obligations if item.owner_kind is OwnerKind.FILL]
     for operation in task.operations:
         if operation.scope_ref != task.scope_ref:
@@ -1921,11 +2828,14 @@ def build_section_operation_contract(
         operation_type = _section_operation_type(operation)
         scalar_track_creation = False
         owner: str | None = None
+        target_identity: str | None = None
         requested_scale: SectionWorkScale | None = None
         target_handle: str | None = None
+        binding_handle: str | None = None
         binding_id: str | None = None
         requested_channel: str | None = None
         source_handle: str | None = None
+        model_owned_parameters: tuple[str, ...] = ()
         operation_facts: list[RequestObligation] = []
         if operation_type == "ADD_FILL":
             if len(task.operations) != 1 or operation.parent_ref is not None:
@@ -1946,24 +2856,72 @@ def build_section_operation_contract(
             )
             operation_facts = fill_facts
         elif operation_type == "ADD_BINDING":
-            if len(task.operations) != 1:
-                raise SectionWorkContractError(
-                    "binding_cardinality_unsupported",
-                    "HOST-02 admits exactly one sparse binding operation.",
-                )
             _handle, _track_id, create_next = _resolve_scalar_binding_track(task, section_context)
             if create_next:
+                if len(task.operations) != 1 or len(scalar_binding_groups) != 1:
+                    raise SectionWorkContractError(
+                        "binding_cardinality_unsupported",
+                        "A prerequisite track creation is limited to one scalar binding.",
+                    )
                 fact, target_handle, source_handle = _scalar_binding_next_track_slot(
                     task, section_context
                 )
                 operation_type = "ADD_TRACK"
                 scalar_track_creation = True
+                scalar_track_creation_seen = True
                 operation_facts = list(_scalar_binding_facts(task))
             else:
+                channel_values = [
+                    item.value for item in operation.field_values if item.field == "channel"
+                ]
+                if len(channel_values) > 1:
+                    raise SectionWorkContractError(
+                        "section_operation_field_coverage_incomplete",
+                        "One scalar operation may identify at most one request channel.",
+                    )
+                candidates = [
+                    group
+                    for group in scalar_binding_groups
+                    if not channel_values
+                    or next(item for item in group if item.field == "channel").value
+                    == channel_values[0]
+                ]
+                if operation.semantic_ref is not None and len(candidates) > 1:
+                    semantic_key = _work_handle(operation.semantic_ref)
+                    matching_slots = [
+                        group
+                        for group in candidates
+                        if semantic_key
+                        in {
+                            _work_handle(
+                                next(item for item in group if item.field == "channel").slot_key
+                                or ""
+                            ),
+                            _work_handle(
+                                next(item for item in group if item.field == "channel").owner_ref
+                            ),
+                        }
+                    ]
+                    if matching_slots:
+                        candidates = matching_slots
+                if len(candidates) != 1:
+                    raise SectionWorkContractError(
+                        "section_operation_binding_target_ambiguous",
+                        "Scalar operation does not identify exactly one compiled binding slot.",
+                    )
+                operation_facts = list(candidates[0])
+                fact = next(item for item in operation_facts if item.field == "channel")
+                binding_handle = fact.slot_key or "request.binding.1"
+                if binding_handle in assigned_binding_slots:
+                    raise SectionWorkContractError(
+                        "section_operation_duplicate_target",
+                        "Multiple scalar operations target the same request binding slot.",
+                    )
+                assigned_binding_slots.add(binding_handle)
+                slot_task = _task_with_scalar_binding_slot(task, candidates[0])
                 fact, target_handle, _track_id, source_handle, binding_id = (
-                    build_scalar_binding_slot(task, section_context)
+                    build_scalar_binding_slot(slot_task, section_context)
                 )
-                operation_facts = list(_scalar_binding_facts(task))
             requested_channel = str(fact.value)
             channel_fields = [item for item in operation.field_values if item.field == "channel"]
             if channel_fields and (
@@ -1979,7 +2937,9 @@ def build_section_operation_contract(
                     "section_operation_unsupported",
                     "Binding updates are supported only for request-authorized scale changes.",
                 )
-            target_identity = _scale_target_identity(obligations, scale_owners)
+            target_identity = _scale_target_identity(
+                obligations, scale_owners, target_clue=operation.target_clue
+            )
             operation_target = (
                 " ".join(operation.target_clue.casefold().split())
                 if operation.target_clue is not None
@@ -1990,7 +2950,14 @@ def build_section_operation_contract(
                     "section_operation_target_unresolved",
                     "Scale operation target differs from request-bound target evidence.",
                 )
-            owner = scale_owners[0]
+            owner = next(
+                (
+                    candidate
+                    for candidate in scale_owners
+                    if _work_handle(candidate) == _work_handle(target_identity)
+                ),
+                target_identity,
+            )
             if owner in assigned_scale_owners or target_identity in assigned_scale_targets:
                 raise SectionWorkContractError(
                     "section_operation_duplicate_target",
@@ -1998,36 +2965,72 @@ def build_section_operation_contract(
                 )
             assigned_scale_owners.add(owner)
             assigned_scale_targets.add(target_identity)
-            facts = [item for item in scale_facts if item.owner_ref == owner]
-            proposal_fields = [item.field for item in operation.field_values]
-            expected_fields = {item.field for item in facts}
+            target_key = _work_handle(target_identity)
+            operation_facts = [
+                item for item in scale_facts if _work_handle(item.owner_ref) == target_key
+            ]
             if (
-                not proposal_fields
-                or len(proposal_fields) != len(set(proposal_fields))
-                or not set(proposal_fields).issubset(expected_fields)
+                not operation_facts
+                and generic_scale_facts
+                and _work_handle(generic_scale_targets[0]) == target_key
             ):
+                operation_facts = list(generic_scale_facts)
+            if not operation_facts:
+                raise SectionWorkContractError(
+                    "section_operation_scale_unresolved",
+                    "Scale values are not assigned to the resolved binding target.",
+                )
+            proposal_fields = [item.field for item in operation.field_values]
+            expected_fields = {item.field for item in operation_facts}
+            if len(proposal_fields) != len(set(proposal_fields)) or not set(
+                proposal_fields
+            ).issubset(expected_fields):
                 raise SectionWorkContractError(
                     "section_operation_field_coverage_incomplete",
-                    "Scale operation fields do not exactly cover request-authorized scale facts.",
+                    "Scale operation fields exceed request-authorized scale facts.",
                 )
-            requested_scale = _scale_from_items(facts)
-            if (
-                requested_scale is None
-                or requested_scale.minimum is None
-                or requested_scale.maximum is None
+            target_handle = _exact_existing_curve_handle(target_identity, section_context)
+            curve_index = int(target_handle.removeprefix("curve-")) - 1
+            curve = section_context.existing_curves[curve_index]
+            source_handle = curve.source_handle
+            source_and_scope_facts = [
+                item
+                for item in obligations
+                if item.owner_kind in {OwnerKind.SECTION, OwnerKind.SOURCE}
+                and item.field in {"target", "source"}
+            ]
+            target_binding_facts = [
+                item
+                for item in obligations
+                if item.owner_kind is OwnerKind.BINDING
+                and item.field == "target"
+                and _work_handle(str(item.value)) == _work_handle(target_identity)
+            ]
+            if not existing_curve_matches_source_obligations(
+                curve,
+                [*operation_facts, *target_binding_facts, *source_and_scope_facts],
+                section_context,
             ):
                 raise SectionWorkContractError(
-                    "section_operation_scale_invalid",
-                    "Scale operation lacks explicit numeric bounds.",
+                    "section_operation_scale_source_mismatch",
+                    "Scale target does not match its inspected section and source obligations.",
                 )
-            try:
-                SemanticScale.model_validate(requested_scale.model_dump(exclude_none=True))
-            except ValueError:
+            requested_scale = _scale_from_items(operation_facts)
+            if requested_scale is None or requested_scale.kind is None:
                 raise SectionWorkContractError(
                     "section_operation_scale_invalid",
-                    "Scale operation contains invalid presentation scale values.",
-                ) from None
-            target_handle = _exact_existing_curve_handle(target_identity, section_context)
+                    "Scale operation lacks a compiled scale kind.",
+                )
+            requested_scale, model_owned_parameters = _complete_existing_scale(
+                requested_scale, operation_facts, curve
+            )
+            if model_owned_parameters and any(
+                field_name in {"scale_minimum", "scale_maximum"} for field_name in proposal_fields
+            ):
+                raise SectionWorkContractError(
+                    "section_operation_model_argument_repeated",
+                    "Model-owned scale bounds must not be repeated in the planner operation.",
+                )
         elif operation.object_kind == "track":
             owner = track_owner(operation)
             if owner is None:
@@ -2052,6 +3055,16 @@ def build_section_operation_contract(
         ]
         if operation_type in {"ADD_BINDING", "ADD_FILL"} or scalar_track_creation:
             facts = operation_facts
+        if operation_type == "UPDATE_CURVE_SCALE":
+            facts = list(operation_facts)
+            facts.extend(
+                item
+                for item in obligations
+                if item.owner_kind is OwnerKind.BINDING
+                and item.field == "target"
+                and target_identity is not None
+                and _work_handle(str(item.value)) == _work_handle(target_identity)
+            )
         for proposal in operation.field_values:
             matching_facts = [item for item in facts if item.field == proposal.field]
             if (
@@ -2086,6 +3099,8 @@ def build_section_operation_contract(
             scope_ref=task.scope_ref,
             target_handle=target_handle,
             requested_scale=requested_scale,
+            model_owned_parameters=model_owned_parameters,
+            binding_handle=binding_handle,
             binding_id=binding_id,
             requested_channel=requested_channel,
             source_handle=source_handle,
@@ -2108,11 +3123,25 @@ def build_section_operation_contract(
             "section_operation_coverage_incomplete",
             "Operation inventory does not cover every request-owned track exactly once.",
         )
-    if assigned_scale_owners != set(scale_owners):
+    required_scale_targets = {owner for owner in scale_owners if _work_handle(owner) != "request"}
+    required_scale_targets.update(generic_scale_targets)
+    if not required_scale_targets:
+        required_scale_targets = set(scale_target_values)
+    if assigned_scale_owners != required_scale_targets:
         raise SectionWorkContractError(
             "section_operation_coverage_incomplete",
-            "Operation inventory does not cover every request-owned scale update exactly once.",
+            "Operation inventory does not cover every binding-owned scale update exactly once.",
         )
+    if has_add_binding_operations and not scalar_track_creation_seen:
+        required_binding_slots = {
+            next(item for item in group if item.field == "channel").slot_key or "request.binding.1"
+            for group in scalar_binding_groups
+        }
+        if assigned_binding_slots != required_binding_slots:
+            raise SectionWorkContractError(
+                "section_operation_coverage_incomplete",
+                "Operation inventory does not cover every scalar binding slot exactly once.",
+            )
     if any(item.field == "baseline" for item in fill_facts) and not any(
         item.operation_type == "ADD_FILL" for item in entries
     ):
@@ -2343,6 +3372,11 @@ def build_report_operation_contract(
                 "report_operation_duplicate_ref", "Report operation refs must be unique."
             )
         seen_refs.add(operation.local_ref)
+        if operation.scope_ref != "report":
+            raise SectionWorkContractError(
+                "report_operation_scope_mismatch",
+                "Report operation must remain within the report scope.",
+            )
         if operation.object_kind not in {"report_field", "service_title", "remark"}:
             raise SectionWorkContractError(
                 "report_operation_unsupported",
@@ -2398,8 +3432,20 @@ def build_report_operation_contract(
                     "Report operation kind does not own the requested field.",
                 )
             used_requirements.add(fact.requirement_id)
+            operation_identity = ":".join(
+                (
+                    operation.scope_ref,
+                    request_sha256,
+                    str(report_context.snapshot_id),
+                    operation.local_ref,
+                    fact.requirement_id,
+                )
+            )
             entries.append(
                 ReportOperationContractEntry(
+                    operation_id=hashlib.sha256(operation_identity.encode("utf-8")).hexdigest()[
+                        :24
+                    ],
                     operation_ref=operation.local_ref,
                     field=fact.field,
                     target=target_for(fact),
@@ -2665,14 +3711,21 @@ def validate_section_action_contract(
             operation.operation_type != "UPDATE_CURVE_SCALE"
             or operation.target_handle != contract.target_handle
             or operation.requested_scale != contract.required_scale
+            or operation.model_owned_parameters != contract.model_owned_parameters
         ):
             raise SectionWorkContractError(
                 "worker_operation_contract_target_mismatch",
                 "Scale operation contract differs from the required binding or scale.",
             )
-        if action.target.handle != contract.target_handle or not _scale_matches(
-            action.scale, contract.required_scale
-        ):
+        scale_matches = _scale_matches(action.scale, contract.required_scale)
+        if operation.model_owned_parameters:
+            scale_matches = (
+                scale_matches
+                and action.scale.minimum is not None
+                and action.scale.maximum is not None
+                and action.scale.minimum != action.scale.maximum
+            )
+        if action.target.handle != contract.target_handle or not scale_matches:
             raise SectionWorkContractError(
                 "worker_contract_incomplete",
                 "Scale update does not match its required target and scale.",

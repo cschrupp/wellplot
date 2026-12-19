@@ -984,6 +984,15 @@ class DirectNotebookSession:
                 for track in section.tracks or ()
                 for binding in track.bindings or ()
             }
+            refs.update(
+                {
+                    (binding.section_id, binding.track_id, binding.binding_id): binding.physical_ref
+                    for binding in (
+                        *(result.intent.curve_bindings or ()),
+                        *(result.intent.raster_bindings or ()),
+                    )
+                }
+            )
             if (
                 targets.keys() != selected.keys()
                 or len(set(targets.values())) != len(targets)
@@ -1231,6 +1240,38 @@ class DirectNotebookSession:
             ),
             "operation_outcomes": _safe_operation_outcomes(execution),
         }
+        slots = [slot for diagnostic in result.diagnostics for slot in diagnostic.physical_choices]
+        clarifications: list[dict[str, object]] = []
+        if slots:
+            clarifications.append(
+                {
+                    "kind": "physical_channel_selection",
+                    "clarification_question": "Select a physical representation for each binding.",
+                    "slots": slots,
+                }
+            )
+        for diagnostic in result.diagnostics:
+            if diagnostic.code == "planner.explicit_scale_requires_clarification":
+                clarifications.append(
+                    {
+                        "kind": "scale_values",
+                        "clarification_question": (
+                            "Provide valid scale endpoints for the requested scale."
+                        ),
+                        "diagnostic_code": diagnostic.code,
+                    }
+                )
+            elif diagnostic.code == "planner.scale_interpretation_requires_clarification":
+                clarifications.append(
+                    {
+                        "kind": "scale_interpretation",
+                        "clarification_question": (
+                            "Clarify the intended scale change or provide exact endpoints."
+                        ),
+                        "diagnostic_code": diagnostic.code,
+                    }
+                )
+        clarification = tuple(clarifications)
         if final_success:
             user_report = AuthoringUserReport(
                 done=("Compiled and applied the request through the direct Code Mode v2 path.",),
@@ -1242,10 +1283,14 @@ class DirectNotebookSession:
                 next_help=("The requested change persisted; review it before retrying.",),
             )
         else:
-            user_report = AuthoringUserReport(
-                could_not_do=("Apply the requested v2 authoring change.",),
-                why_not=tuple(final_errors) or ("The v2 authoring request failed.",),
-                next_help=("Inspect the deterministic validation and compilation evidence.",),
+            user_report = (
+                AuthoringUserReport(needs_clarification=clarification)
+                if clarification
+                else AuthoringUserReport(
+                    could_not_do=("Apply the requested v2 authoring change.",),
+                    why_not=tuple(final_errors) or ("The v2 authoring request failed.",),
+                    next_help=("Inspect the deterministic validation and compilation evidence.",),
+                )
             )
         if final_success:
             final_text = "Direct Code Mode v2 authoring completed."
@@ -1258,18 +1303,6 @@ class DirectNotebookSession:
             final_text = "No file change was made, but post-operation inspection or preview failed."
         else:
             final_text = "Direct Code Mode v2 authoring did not produce an accepted change."
-        slots = [slot for diagnostic in result.diagnostics for slot in diagnostic.physical_choices]
-        clarification = (
-            (
-                {
-                    "kind": "physical_channel_selection",
-                    "clarification_question": "Select a physical representation for each binding.",
-                    "slots": slots,
-                },
-            )
-            if slots
-            else ()
-        )
         return AuthoringResult(
             provider=self.provider,
             model=self.model,

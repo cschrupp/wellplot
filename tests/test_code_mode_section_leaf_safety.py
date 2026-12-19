@@ -9,15 +9,20 @@ import pytest
 
 from wellplot.agent.code_mode.enrichment import (
     EnrichedSemanticContext,
+    ExistingCurveContext,
     ReportContext,
     ResolvedSectionContext,
 )
 from wellplot.agent.code_mode.facade import CodeModeCompileFacade
+from wellplot.agent.code_mode.obligations import compile_request_contract
 from wellplot.agent.code_mode.planner import (
     PlannerSemanticError,
     ReportTask,
     SectionTask,
+    SemanticFieldValue,
+    SemanticOperation,
     SemanticPlan,
+    _attach_compiled_requirements,
 )
 from wellplot.agent.code_mode.section_leaf_safety import (
     SECTION_LEAF_POLICY_VERSION,
@@ -391,16 +396,18 @@ def test_three_safety_layers_run_in_order_before_enrichment() -> None:
             timeout_seconds=5.0,
         )
     )
-    assert result.success is True
+    assert result.success is False
     assert [diagnostic.stage for diagnostic in result.diagnostics] == [
         "capability_safety",
         "report_boundary_safety",
         "section_leaf_safety",
+        "worker_obligation",
     ]
     assert [diagnostic.code for diagnostic in result.diagnostics] == [
         "capability_safety.reference_replaced_with_normal",
         "report_boundary_safety.report_standard_added",
         "section_leaf_safety.report_note_annotation_removed",
+        "section_work_action_ambiguous",
     ]
     assert enricher.plans[0].section_tasks[0].capability_ids == (
         "section.log_plot",
@@ -408,7 +415,121 @@ def test_three_safety_layers_run_in_order_before_enrichment() -> None:
         "binding.curve",
     )
     assert workers.report_calls[0].capability_ids == ("report.standard",)
+    assert workers.section_calls == []
+    assert any(
+        diagnostic.code == "section_work_action_ambiguous" for diagnostic in result.diagnostics
+    )
+
+
+def test_three_safety_layers_preserve_grounded_work_and_dispatch() -> None:
+    """Ordered safety repairs retain a compiled action and reach both workers."""
+    request = (
+        "Prepare a report note Approved. In Main Log, change Gamma Ray curve scale "
+        "to linear 5 to 125."
+    )
+    compilation = compile_request_contract(request)
+    operation = SemanticOperation(
+        local_ref="scale",
+        scope_ref="scope.main_log",
+        verb="SET",
+        object_kind="binding",
+        target_clue="Gamma Ray",
+        field_values=(SemanticFieldValue(field="scale_minimum", state="SET", value=5.0),),
+    )
+    task = SectionTask(
+        goal="Apply the requested existing-curve scale.",
+        capability_ids=(
+            "section.log_plot",
+            "track.reference",
+            "track.normal",
+            "binding.curve",
+            "track.annotation",
+            "annotation.typed",
+        ),
+        existing_section_hint="Main Log",
+        scope_ref="scope.main_log",
+        operations=(operation,),
+    )
+    plan = _attach_compiled_requirements(
+        SemanticPlan(
+            summary="Apply the requested report and scale changes.",
+            report_task=ReportTask(goal="Prepare the requested note."),
+            section_tasks=(task,),
+        ),
+        compilation,
+    )
+
+    class GroundedEnricher:
+        def enrich(self, *, plan: SemanticPlan, **_kwargs: object) -> EnrichedSemanticContext:
+            """Return the exact existing curve under the current snapshot."""
+            return EnrichedSemanticContext(
+                plan=plan,
+                sections=(
+                    ResolvedSectionContext(
+                        task_index=0,
+                        section_id="existing",
+                        snapshot_id="snapshot-1",
+                        existing_curves=(
+                            ExistingCurveContext(
+                                track_id="existing-track",
+                                track_title="Main",
+                                track_kind="normal",
+                                binding_id="gamma-binding",
+                                channel="Gamma Ray",
+                                scale_kind="linear",
+                                scale_minimum=0.0,
+                                scale_maximum=100.0,
+                                reverse=False,
+                                scale_unit="gAPI",
+                                snapshot_id="snapshot-1",
+                            ),
+                        ),
+                    ),
+                ),
+                report=ReportContext(snapshot_id="snapshot-1"),
+            )
+
+    workers = _Workers()
+    result = asyncio.run(
+        CodeModeCompileFacade(
+            CodeModeGraphDependencies(
+                planner=_Planner(plan),
+                enricher=GroundedEnricher(),
+                report_compiler=_ReportAdapter(workers),
+                section_compiler=_SectionAdapter(workers),
+            )
+        ).compile(
+            request=request,
+            mode="revise",
+            document=_document(),
+            source_candidates=(),
+            timeout_seconds=5.0,
+        )
+    )
+
+    assert result.success is True
+    warning_stages = [
+        item.stage
+        for item in result.diagnostics
+        if item.stage in {"capability_safety", "report_boundary_safety", "section_leaf_safety"}
+    ]
+    assert warning_stages == [
+        "capability_safety",
+        "report_boundary_safety",
+        "section_leaf_safety",
+    ]
+    assert any(item.code == "capability_safety.reference_removed" for item in result.diagnostics)
+    assert any(
+        item.code == "report_boundary_safety.report_standard_added" for item in result.diagnostics
+    )
+    assert any(
+        item.code == "section_leaf_safety.report_note_annotation_removed"
+        for item in result.diagnostics
+    )
+    assert len(workers.report_calls) == 1
+    assert workers.report_calls[0].capability_ids == ("report.standard",)
     assert len(workers.section_calls) == 1
+    assert result.merged_intent is not None
 
 
 def test_section_leaf_failure_stops_enrichment_and_workers() -> None:

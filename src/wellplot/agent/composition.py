@@ -119,6 +119,7 @@ def create_canonical_dependencies(
     from ..capabilities import create_builtin_registry
 
     registry = create_builtin_registry()
+    capability_descriptors = tuple(capability.planning_descriptor() for capability in registry)
     independent_manual = (
         _load_independent_section_manual(server_root)
         if independent_scalar_section_decision
@@ -140,11 +141,15 @@ def create_canonical_dependencies(
             loader=LogfileSourceLoader(runtime_root=server_root),
             allowed_roots={"server": server_root},
         ),
-        report_compiler=CanonicalReportWorker(backend=backend),
+        report_compiler=CanonicalReportWorker(
+            backend=backend,
+            capability_descriptors=capability_descriptors,
+        ),
         section_compiler=CanonicalSectionWorker(
             backend=backend,
             independent_decision_manual=independent_manual,
             available_capability_ids=section_capabilities,
+            capability_descriptors=capability_descriptors,
             action_observer=section_action_callback,
             action_capture_mode=section_action_capture_mode,
         ),

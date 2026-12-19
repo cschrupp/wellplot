@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -26,6 +27,7 @@ from wellplot.agent.code_mode.planner import (
     SemanticPlanner,
     _PlannerWirePlan,
 )
+from wellplot.agent.code_mode.semantic_actions import SparseOperationBatchResponse
 from wellplot.agent.code_mode.typed_section_worker import CanonicalSectionWorker
 from wellplot.agent.code_mode.workflow import CodeModeGraphDependencies
 from wellplot.agent.providers.base import (
@@ -51,8 +53,29 @@ class _Backend:
         self, request: StructuredGenerationRequest, *, response_model: type[BaseModel]
     ) -> StructuredGenerationResult:
         self.calls.append(response_model.__name__)
+        raw = self.responses.pop(0)
+        if response_model is SparseOperationBatchResponse:
+            payload = json.loads(request.user_prompt)
+            descriptors = payload["operation_descriptors"]
+            if len(descriptors) != 1 or raw.get("action") != "add_binding":
+                raise AssertionError("The scalar fixture must map to one sparse add operation.")
+            descriptor = descriptors[0]
+            expected_channel = next(
+                item["value"] for item in descriptor["parameters"] if item["name"] == "channel"
+            )
+            assert raw["binding"]["channel"] == expected_channel
+            assert raw["target"]["handle"] == descriptor["target_handle"]
+            raw = {
+                "outcome": "invoke",
+                "invocations": [
+                    {
+                        "operation_handle": descriptor["operation_handle"],
+                        "arguments": {},
+                    }
+                ],
+            }
         return StructuredGenerationResult(
-            value=response_model.model_validate(self.responses.pop(0)), metrics=ProviderMetrics()
+            value=response_model.model_validate(raw), metrics=ProviderMetrics()
         )
 
 

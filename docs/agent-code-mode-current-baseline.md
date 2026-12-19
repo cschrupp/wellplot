@@ -1,5 +1,9 @@
 # Agent / Code-Mode Current Active Baseline
 
+**Superseding architecture status (2026-12-19):** SOL accepts the compiler-discovered operation and canonical section-template architecture with binding clarifications C01–C04. See [COMPILER_DISCOVERED_OPERATION_ARCHITECTURE_DESIGN.md](architecture/COMPILER_DISCOVERED_OPERATION_ARCHITECTURE_DESIGN.md). C01 requires at least one model-owned scientific interpretation not resolved by deterministic extraction; C02 requires bounded multi-operation batches in one generation with stable identities, duplicate/dependency checks and localized correction; C03 makes error disposition depend on scientist/model/host ownership and forbids silent repair of explicit invalid intent; C04 measures matched request/response sizes, model-required parameters, eliminated host-fact repetition, invocations/generation, correction scope and canonical equivalence. Human Authority authorized provider-free 1A–1D implementation for the three operation families through the existing canonical worker path. SOL independently accepted the IR01 provider-free candidate (`IR01_ACCEPTED_PROVIDER_FREE`), bounded by review archive SHA-256 `098bd251890770b49fe2887444719e389536b0ce7f6c36575ec3e2b9dc4c11cb`, base HEAD `6700340637f89114a810e53f64aa6087d78b6de6`, and production manifest SHA-256 `e60a6b55205cb49c445610b1e5bf5cc0536f87160ae16ba38387412a6d9add27`. F01 discovery remains deferred and C04 equivalence remains limited to its matched provider-free scalar-add case. Canonical section fragments remain a later increment. No endpoint, credential, or live inference was used. Campaign 006 remains terminal `INCONCLUSIVE / HARNESS`; preserve its consumed authority and evidence. Close the IR01 provider-free implementation milestone, keep the broader `well_log_os-bdn.7` workstream IN_PROGRESS, and keep C2 inactive. DRIFT_CHECK: PASS.
+
+**IR01 provider-free corrective rework (2026-12-19):** addressed F01 descriptor/response consistency by deferring unsupported discovery; F02 multi-slot physical ambiguity preservation; F03 provenance-bound model interpretation for relative scale changes, explicit clarification for unparsed bounds, and source-unit ownership; F05 independent value-origin diagnostics and safe report operation handles; and F06 preservation of delegated reconstruction source behavior. C04 is now a matched canonical comparison using the same request, starting YAML, LAS source, generation controls and canonical output; both paths publish byte-identical YAML. Focused operation/contract/enrichment/obligation tests pass 224/224, safety tests 116/116, CBL notebook construction 7/7, and mocked CBL campaign rehearsal 12/12. The construction and rehearsal runtimes were 1229.91s and 955.07s respectively; no timeout or scientific coverage changed. Production manifest SHA-256 is `bd50ee1e1c356b024c6b77656f5255acb189b59588de7aea6609b898ae3fe58e`. Matched trace artifacts are under [`wellplot-ir01-c04-matched-20261219`](../workspace/evaluations/wellplot-ir01-c04-matched-20261219/README.md). This is provider-free candidate evidence only; no provider-side schema acceptance or live competence is established. Keep the accepted architecture unchanged, preserve unrelated worktree changes, keep `well_log_os-bdn.7` IN_PROGRESS and C2 inactive. DRIFT_CHECK: PASS.
+
 **Reasoning diagnostic closed:** all twelve first responses typed-valid;
 both S2 conditions lost the dependent objective despite correct ordering;
 S3 ON omitted unit and presentation constraints. Keep thinking disabled.
@@ -2443,9 +2447,10 @@ Focused regression requirements and K-06 applicability remain pending SOL
 adjudication. Keep `well_log_os-bdn.7` IN_PROGRESS; C2 inactive. DRIFT_CHECK:
 PASS.
 
-**Campaign 005 section-default corrective candidate (2026-12-17;
-provider-free, pending independent review):** On base
-`3312c29f53c07691125924da7ec37d2855baafbd`, omitted named and ordinal curve
+**Campaign 005 section-default corrective accepted (2026-12-17;
+provider-free):** SOL independently accepted the published corrective at
+`6700340637f89114a810e53f64aa6087d78b6de6`, parent
+`3312c29f53c07691125924da7ec37d2855baafbd`. Omitted named and ordinal curve
 line styles are now tagged `HOST_STRUCTURAL_DEFAULT` while retaining
 `EXPLICIT_FIELD`, `SET`, and `solid`. Section admission accepts an omitted
 style only when a current compiler obligation authorizes that exact generated
@@ -2471,5 +2476,217 @@ obligations/provenance and continues to expose the same required `solid`
 binding values. The model-facing payload is unchanged. This does not establish
 live specialist behavior or alter Campaign 005's terminal
 `INCONCLUSIVE / HARNESS` disposition. No endpoint or credentials were used.
-No commit or push; independent review is next. Keep `well_log_os-bdn.7`
-IN_PROGRESS and C2 inactive. DRIFT_CHECK: PASS.
+SOL accepts K-06 applicability for this bounded canonical CBL scientific
+configuration; no additional engineering smoke or full canonical rehearsal is
+required. Campaign 006 is prepared only as the separate amendment
+`docs/research/WELLPLOT_CBL_CONSTRUCT_QWEN4_SCIENTIFIC_PROPOSAL_006_AMENDMENT.md`,
+SHA-256
+`f044bd2f49d1ec9d1578e5ead8ade61169f383de18c8bc145664711fd2055edd`. Its
+authority and namespace remain unallocated and unauthorized; no executable
+descriptor, endpoint check, credentials, generation, tests, rehearsal, or
+historical replay were used. Keep `well_log_os-bdn.7` IN_PROGRESS and C2
+inactive. DRIFT_CHECK: PASS.
+
+**Campaign 006 forensic disposition and compiler-discovered operation audit
+(2026-12-18; architecture only):** Preserve Campaign 006 as terminal
+`INCONCLUSIVE / HARNESS`, with consumed authority and permanently closed
+namespace, at accepted production checkpoint
+`6700340637f89114a810e53f64aa6087d78b6de6`. Independently verified archive
+SHA-256 `0da1ff3000a650cf1369de4ae5a8c203b447e1f5cdee7739c7983843b855a126`,
+terminal `48613adb4d114c4e47e4385cfbe765a374d3940eab144979eb987f5ffe87dea6`,
+and model-I/O `7b11ebefbc1a13142341854cef5283e479381d997ef5d297061b9fa0ba72f5a8`.
+Main Pass generation 4 omitted the entire compiled-required linear 0–150,
+non-reversed scale for ECGR_STGC; 91/95 compared fields matched. Repeat Pass
+matched 95/95 and reached the existing TENS ambiguity. Main failed before
+physical clarification; the incomplete clarification correctly prevented
+continuation and publication. Do not change clarification behavior. The
+section worker checks the complete action against its work contract before
+the existing compiled-requirement materialization stage, so an omitted
+authoritative field is rejected before that stage can supply it. This is a
+demonstrated responsibility-boundary failure, not authority to recast an
+explicit scale as a default.
+
+The same campaign separately establishes live report-delegation success:
+planner `compiled_obligations` delegation produced zero model report
+operations; the host materialized eight report operations and 33 contract
+entries. The initial report-worker response invented slot IDs and changed a
+remark; the native correction recovered all 33 entries and passed admission
+and lowering. This is not complete campaign success. Preserve the first
+planner `{}` and three provider-reported undeclared rejected tool-call
+interpretations as unresolved provider-boundary evidence.
+
+**Reuse audit and proposal, not an accepted implementation decision:** A
+compiler-discovered operation interface appears implementable in place; a new
+authoring engine is not indicated. Active section Pydantic action models and
+their generated schema provide the structural base (types, enums, many
+required/optional fields, numeric bounds and discriminated variants).
+`CapabilityRegistry` already owns capability identifiers and descriptive
+metadata, but the active planner uses the compact `_planning_catalog`; its
+rich worker descriptors and separate `arguments_model` path are not the
+active section action contract and must not be copied as a second schema.
+The active response model describes a complete canonical action, not a sparse
+invocation. A thin invocation wire model may therefore be needed so fields
+owned by compiled obligations/defaults can be omitted; derive it from the same
+typed parameter definitions and materialize back into the existing complete
+action model rather than maintaining a second authoring DTO/engine.
+Build context-specific descriptors from the active typed models plus the
+existing `SectionWorkContract` / `SectionOperationContract`,
+`CanonicalRequirementSet` / `RequestObligation`, inspected source and object
+context, report metadata bindings, and `AuthoringDefaultsResolution`. These
+already provide task/snapshot scope, operation targets, request ownership and
+provenance, physical source facts, preservation rules, resolved report slots,
+and eligible defaults. The gamma-ray asset-backed archetype already supplies
+green `#008000` and its scale policy; automatic scale completion remains
+gated on uniquely applicable inspected native-unit evidence.
+
+The descriptor/invocation boundary should expose only task-eligible
+operations, safe request-local handles and allowed arguments. Bind each
+host-issued operation identity to the current request, scope and snapshot.
+The worker returns the operation identity and scientifically supported
+arguments; it does not return canonical IDs, source paths, physical references,
+or values already fixed by compiled obligations. The host distinguishes
+explicit requirements, compiler-established facts, preservation, provenance-
+qualified domain/generic defaults, immutable identity and unresolved choices.
+It materializes explicit/compiler-established values and eligible defaults
+only from their existing authoritative owners; preservation is checked against
+the original snapshot, and immutable identities remain host-only. A missing
+explicit fact is materialized as that explicit fact, never relabelled a
+default. Ambiguous sources/targets require clarification;
+conflicts, stale context and host inconsistencies fail closed. Reconstruct the
+existing typed action/intent and retain the current contract checks, obligation
+verification, reconciliation, lowering, publication and postconditions.
+
+Pydantic-generated JSON Schema can supply most structural descriptor shape,
+but not the whole executable contract: units/descriptions are not complete on
+all active fields; custom model validators express cross-field rules; and
+dynamic source/target restrictions, provenance, defaults and freshness are
+contextual. Keep the same runtime validators authoritative and add descriptor
+metadata only where needed, rather than maintaining a parallel schema or
+trying to introspect arbitrary validator code. A structured diagnostic should
+identify the host operation handle, argument path, safe received value, stable
+error code, violated constraint, admissible range/values, and disposition
+(`CORRECT_INVOCATION`, `REDISCOVER`, `CLARIFY_USER`, or `HOST_FAILURE`). A
+bounded correction should return only affected invocations while retaining
+valid staged invocations in request/snapshot-bound worker state; revalidate
+dependencies and source/document freshness, then publish once atomically.
+Reuse existing repair/scope contracts where they fit; do not create a
+long-lived transaction engine.
+
+For the first interface, include one relevant descriptor in the existing
+structured-output call when the action is already host-bounded; batch only the
+small eligible set when genuine operation-family choice remains. This avoids
+an extra discovery generation. Keep the accepted structured-output transport
+for the first provider-free slice. Native function calling is not a safe
+assumption: the existing adapter rejects tool-call responses and Campaign 006
+recorded provider-rejected tool-call interpretations. MCP may later expose the
+same compiler-generated descriptor through its standard list/call adapter;
+it is not a required internal architecture. Token savings, lower correction
+rates and benefit for smaller models are estimates, not demonstrated results.
+
+Representative mapping: (A) scalar add consumes the requested channel and
+only explicit presentation arguments; host resolves a unique physical source,
+requests clarification for ambiguity, and applies eligible GR/default
+presentation from the existing resolver. (B) scale update consumes explicit
+scale arguments, binds the existing curve handle, and preserves other
+presentation state; omitted compiled scale facts can be materialized from
+their exact obligations, but unsupported null/clear or conflicting values
+remain rejected. (C) report metadata uses the existing resolved slot and
+compiled value/provenance; the report worker need not invent slot identity or
+re-serialize settled facts, while residual report interpretation still uses
+the existing report worker. Positive/negative qualification must cover exact
+obligation and default provenance, duplicate presentations, ambiguous
+physical sources, unsupported arguments, bad ranges, explicit null/clear,
+conflict, stale request/snapshot/source, preservation, and one atomic
+publication.
+
+External primary references: [Pydantic JSON Schema and field
+metadata](https://pydantic.dev/docs/validation/latest/concepts/json_schema/),
+[OpenAI Structured Outputs](https://developers.openai.com/api/docs/guides/structured-outputs),
+[OpenAI function calling](https://developers.openai.com/api/docs/guides/function-calling),
+and the [MCP 2025-11-25 server tools
+specification](https://modelcontextprotocol.io/specification/2025-11-25/server/tools).
+
+Evidence classification: the scale omission and successful report
+materialization are `EMPIRICALLY_SUPPORTED` only within this captured
+campaign. Reusing existing models/contracts/defaults is an `ADAPTED`
+architecture proposal. General sparse operation discovery/materialization is
+not implemented or provider-qualified. The estimated token/generation
+benefits remain unmeasured. No code, schema, prompt, provider, endpoint,
+credential, test, replay, commit or push was performed for this audit. Keep
+`well_log_os-bdn.7` IN_PROGRESS; C2 inactive. DRIFT_CHECK: PASS.
+
+**Composable section templates and family-resource reuse audit (2026-12-18; proposal for review only):** Campaign 006 remains terminal INCONCLUSIVE / HARNESS, with consumed authority and closed namespace. This audit is design-only: no production/schema/prompt/catalog change, provider, endpoint, credential, live inference, test, commit or push.
+
+**Reuse finding:** Pydantic models in model/authoring.py, model/intent.py, and agent/code_mode/semantic_actions.py provide active field types, enum values, declared scalar constraints and generated JSON Schema. CapabilitySpec adds capability identity/category, allowed parents, source kinds, hints, typed artifact models and an optional v2 arguments model; its planning/worker descriptor methods are existing projection patterns. The active section worker still uses semantic actions and request-bound SectionWorkContract/SectionOperationContract, so the registry's optional v2 handler path must not be mistaken for the active canonical section contract. Request obligations, inspected inventories, report bindings and AuthoringDefaultsResolution provide dynamic ownership, target/source restrictions, provenance, freshness and eligible defaults. Pydantic JSON Schema supplies much structural metadata but does not automatically encode every model-validator cross-field condition or dynamic request/snapshot/source constraint; runtime validation remains authoritative. See https://pydantic.dev/docs/validation/latest/concepts/models/ and https://pydantic.dev/docs/validation/2.12/concepts/fields/.
+
+The worker currently expects a complete typed semantic action and checks it against the work contract before apply_compiled_requirements(). Campaign 006 demonstrated that an omitted explicit scale is rejected before host materialization. Minimum direction: extend this existing contract/materialization boundary, not a second operation engine. Project a request-scoped sparse view from the active action model; only fields owned by an exact compiled obligation or eligible selected policy may be omitted from the model's required argument set. Validate supplied fields, materialize the full existing action, then run the current validators, obligation checks, lowering and postconditions. Keep ownership distinct: explicit scientist requirement, compiler-established fact, selected template/family policy, preserved existing state, generic structural default, model-owned scientific choice, or unresolved choice. Missing explicit facts are host-completed as explicit facts, never relabeled defaults. Omission is not explicit null/clear; conflicts, unauthorized clears and stale context fail closed. No source paths, physical references, canonical IDs or already-settled values go to the model.
+
+Each context-specific descriptor should identify the host-issued operation handle, scope/snapshot, parameter names/types/units, enum/range and cross-parameter constraints, requiredness, source/target restrictions, default ownership, and omission/null/clear semantics. Bundle the relevant section/track/binding/property hierarchy in the selected context rather than spending a discovery generation at each level. The model returns the handle and only requested scientific arguments or genuine decisions. Preserve the three initial operation families (add scalar curve, update curve scale, set report metadata) and existing lower-level operations for requests without a template match.
+
+Structured diagnostics should carry operation handle, parameter path, safe received value, stable code, violated constraint, admissible values/range, field owner and disposition: CORRECT_INVOCATION, REDISCOVER, CLARIFY_USER, or HOST_FAILURE. Correct only local, repairable invocation fields. Ambiguous scientific selection requires clarification; stale request/source/snapshot requires fail-closed recompilation; host-inconsistent contracts are host failures. Any valid sibling operations retained during bounded correction must remain bound to the same request, source revisions and document snapshot, have dependencies revalidated, and publish atomically at most once, using existing correction/transaction mechanisms rather than a new long-lived transaction engine.
+
+**Family knowledge boundary:** examples/families/FamiliesList.json and FamilyAssignment.json remain untracked, unchanged candidate/reference inputs with fingerprints a0ed208e5db33a335dd94a587054934fb22a364b46828930d34f108013e773dd and 10bc93065cde0bfe024aa7e996aaa234eeaa5b61cbe9e13241b87ebdc76ddbac. The A09 audit records unknown license/redistribution provenance, broad and colliding wildcard rules, heterogeneous units and sparse presentation metadata. Source search found no runtime ingestion. Do not import, reproduce, or derive the section example/catalog from these resources. The renderers do not load these family resources or resolve family membership; they consume canonical document presentation properties. The trusted packaged semantic catalog currently contains one reviewed exact GR/gAPI scalar rule scoped to one source revision; it does not authorize general GR aliases, ILM, NPHI, CBL, VDL or other source files.
+
+Existing authoring_defaults.yaml has form defaults, reference-depth, gamma-ray, porosity-overlay, resistivity-log and VDL-array archetypes, plus named density/neutron, triple-combo and CBL/VDL style presets. Family matching returns provenance/warnings and fails to a warning on ties. Binding-family classification uses the channel, not presentation IDs; classification never establishes physical identity. Only gamma-ray currently opts into automatic binding defaults; its existing policy is a linear 0 to 150 gAPI scale and green #008000, with scale application gated on complete inventory, one matching mnemonic and exact native gAPI unit. The separately trusted semantic catalog is stricter: one exact GR/gAPI scalar rule for one source revision. ILM appears in the selectable triple-combo preset with a log 0.2 to 2000 display scale, not an automatic default. The density-neutron preset has an NPHI scale from 0.45 to -0.15 and a 45 to -15 variant when observed absolute values exceed 2; that value-range condition is not unit conversion or approval for automatic family completion. ILM and NPHI do not currently opt into automatic binding defaults. A future template must still run canonical source/unit compatibility checks; preset lookup alone is not scientific family resolution. Missing, conflicting or ambiguous evidence must withhold family-specific properties or ask the user. Preserve explicit values and existing properties.
+
+Scale safety: AuthoringScale requires distinct endpoints, positive endpoints for logarithmic scales, and represents reverse separately. Do not sort descending endpoints or infer direction from family membership. Legacy LimitInf/LimitSup, LineType, Thickness, palette/fill, wrap and array fields need separately established mapping to canonical types and renderer capabilities; field names alone do not establish units, axis direction, conversion or support. Unknown fields remain inert. Unit-specific display ranges are not mathematical unit conversions.
+
+**Composable template opportunity:** the existing WellPlot-native cased_hole_cbl_vdl.yaml blueprint already describes Main/Repeat source slots, replicates_from, and ordered combo/depth/CBL/VDL track layouts. Its loader does basic validation and MCP exposes catalog/spec inspection, but no active path instantiates it into AuthoringDocumentIntent. It also mixes layout with packet-specific expected mnemonics, labels, binding specifications and workflow phases. Reuse the loader/discovery pattern and layout concepts, not those packet-specific values as universal defaults. AuthoringDocumentIntent remains the only canonical compilation target.
+
+Proposed template records use stable template ID/version/digest; purpose; source-format and measurement compatibility; required/optional measurement roles with cardinality and scalar/array kind; ordered section slots and Main/Repeat/correlation relationships; tracks referencing archetypes; binding roles referencing reviewed families; policy IDs rather than copied defaults; and explicitly permitted scientific overrides. Template data contains no well data, paths, source revisions, physical references, canonical IDs, sample arrays or transient document state. At invocation the host binds source slots to request-local inspected sources, resolves each measurement role against the complete inventory, requests grouped clarification for ambiguous physical candidates, allocates canonical handles, applies only eligible policies, and expands into the existing intent/reconciliation/lowering/publication path. Missing optional roles are omitted; missing required roles fail or clarify. Novel requests remain on lower-level operations. Template selection is a declarative macro, not an executor.
+
+Original CBL role-level illustration (design only): a cement-evaluation section template contains a Main Pass and an optional or request-required Repeat Pass; each has a shared reference-depth track, a scalar CBL amplitude role, and an optional/requested VDL waveform-array role. The CBL role may have two presentation slots on one track when explicitly requested; those slots get distinct host binding handles but may resolve to the same exact physical channel. Each pass independently binds to its inspected source. The template may reference an existing WellPlot CBL/VDL preset as a selected policy but must not copy packet-specific ranges/colors/labels as universal conventions. Missing or ambiguous physical candidates are clarified. Main/Repeat correlation here means an explicit relationship for paired display only, not numerical correlation, resampling or physical equivalence. The current canonical document has no persistent section-relation field; the relation remains transient unless a separate schema requirement is authorized.
+
+The CBL role pairing is independently supported at a high level: SLB describes CBL as an acoustic-amplitude-based cement-bond log and VDL as an acoustic waveform-amplitude display commonly used as a CBL adjunct ([CBL glossary](https://glossary.slb.com/en/terms/c/cement_bond_log), [VDL glossary](https://glossary.slb.com/en/terms/v/variable-density_log), [CBL tools](https://www.slb.com/products-and-services/innovating-in-oil-and-gas/well-construction/well-cementing/cement-evaluation/cement-bond-logging-tools)). These sources do not establish WellPlot scales, colors, styles, sample-axis values or universal role cardinality.
+
+Deriving user-defined templates from canonical documents is deferred. A future extraction must remove physical/source/document identities, source pins, well-specific report values and samples, and require user-confirmed role mapping. Existing persisted objects do not consistently retain explicit-versus-default provenance, so a document cannot self-certify reusable policy.
+
+Evidence classification: schema/contract reuse is ADAPTED; the typed composable section-template representation and compiler projection are a WellPlot-specific proposal pending SOL/Human review, not an accepted implementation. Initial descriptor projection is low-to-medium effort; a typed template expanded to existing intent is medium effort; unreviewed family-resource ingestion and document-to-template authoring are higher-risk and deferred. Reduced syntax burden/token use, fewer corrections and better smaller-model performance are estimates, not measured findings. Keep CBL as the template example without expanding the initial GR/ILM/NPHI three-family population. Provider-free qualification should cover sparse omissions and explicit/conflicting/missing metadata; GR/ILM/NPHI policy eligibility; unit and source ambiguity; scale direction/log bounds; unsupported style or array fields; template expansion/preservation; grouped channel clarification; and one atomic canonical publication. Any changed provider-facing schema requires its own provider-compatibility gate. No implementation/test/provider work is authorized here. Preserve unrelated worktree changes, keep well_log_os-bdn.7 IN_PROGRESS and C2 inactive. DRIFT_CHECK: PASS — detailed reuse/design investigation only; stop for SOL and Human design review.
+
+**Compiler-discovered operations 1A–1D provider-free candidate (2026-12-18):** Starting checkpoint `6700340637f89114a810e53f64aa6087d78b6de6`; implementation and focused provider-free qualification are complete in the uncommitted working-tree candidate. The scope is limited to sparse scalar add, existing curve-scale update, and compiler-owned report metadata using existing Pydantic/canonical action models, work contracts, request obligations, family defaults, report delegation, and the existing DirectNotebookSession transaction. No second engine, parser, workflow, catalog expansion, or section-template implementation was introduced.
+
+The model now receives request-scoped operation handles and sparse arguments. Host-owned identity, exact obligation/default ownership, existing-state preservation, and deterministic report facts are materialized and checked at the existing contract boundary. Explicit null is not omission; unsupported null, conflicting values, duplicate operation handles, inconsistent host descriptors, unauthorized arguments, stale context, and invalid physical selection fail closed. The completed canonical actions still pass existing validation, reconciliation, lowering, admission, publication, readback, and rendering.
+
+Provider-free notebook regressions cover: approved GR defaults and exact LAS identity on sparse creation; mixed compiled report metadata with two independent scale operations in one section batch; localized correction of a model-owned scale omission without dropping a valid sibling operation; a genuinely model-owned scale interpretation; duplicate-handle rejection; and distinction between unsupported explicit null (`CORRECT_INVOCATION`) and inconsistent host contract (`HOST_FAILURE`). The focused serial regression selection passed **533 tests**. The synthetic transaction examples exercised 3 generations for sparse scalar creation, 4 for the mixed report/two-scale batch, and 3 for model-owned scale interpretation; each successful transaction published once. These are mock/provider-free counts, not live model performance evidence. Mock token metrics are synthetic and are not reported as usage.
+
+Matched structured-payload inspection recorded UTF-8 byte sizes, not provider-token counts or full HTTP-envelope sizes. In the small mixed case, the legacy section user-context was 5,101 bytes versus 5,438 bytes for the sparse section context (+337 bytes, about 6.6%); input reduction is therefore not demonstrated. The mixed case measured planner system/user/schema/mock-response payloads of 11,974/7,166/11,683/953 bytes; report worker 143/2,001/1,674/99 bytes; and batched section worker 205/5,438/1,674/175 bytes. One localized section correction used 258/2,847/1,674/99 bytes. The sparse scalar case used planner 11,974/5,327/11,683/539 bytes, section 205/4,843/1,674/112 bytes, and one correction 258/3,704/1,674/99 bytes. The model-owned scale case used planner 11,974/5,941/11,683/571 bytes, section 205/4,410/1,674/130 bytes, and one correction 258/3,488/1,674/130 bytes. Sizes are internal prompt/schema/mock-body snapshots; do not infer token savings, latency improvement, provider compatibility, or model competence.
+
+Ruff lint and format, Python compilation, `git diff --check`, manifest attestation, and single-engine reachability pass. Refreshed production manifest SHA-256: `d61362676b850d0ba41cd80578c2993f3379558340b20eb5b6456d31639712ed`. Reachability reports 98 canonical components, no forbidden modules, retired compiler, or source violations. Provider-side schema compatibility remains unqualified; templates remain deferred; broader model competence and any token/latency benefit are unestablished. No endpoint, credential, or live inference was used. No commit or push was performed. Preserve all unrelated working-tree changes and Campaign 006's terminal `INCONCLUSIVE / HARNESS` disposition; `well_log_os-bdn.7` remains IN_PROGRESS and C2 inactive. DRIFT_CHECK: PASS — authorized provider-free 1A–1D implementation only.
+
+**IR01 provider-free corrective disposition (2026-12-19):** Campaign 006 remains terminal `INCONCLUSIVE / HARNESS`; no live endpoint, credential, or inference was used. The accepted 1A–1D candidate was preserved and corrected only within IR01. F01 discovery fallback is explicitly deferred: the authorized three operation families proactively receive their applicable descriptors from exact operation contracts, and no meaningful authorized missing-descriptor case exists. The implementation rejects unsupported/redundant discovery rather than hiding a descriptor or adding speculative discovery infrastructure; reopening requires a concrete authorized case.
+
+F02 now carries sparse-operation physical clarification slots through the existing typed result and continuation, with context-bound references retained privately, safe issued handles projected publicly, and no publication while a required choice remains unresolved. The synthetic two-section DLIS regression selects 60B independently, then verifies persisted exact references, native sample retrieval and render construction. F03 distinguishes model-owned scientific transformations, extracted explicit endpoint obligations and existing-state preservation. Unsupported or explicit-but-unparsed endpoints fail closed instead of being treated as model-owned; compatible existing unit/direction and omitted bounds are preserved. F04 returns structured failures for invalid operation identity and stale snapshots. F05 bounds/sanitizes received values and attributes failures to the correct host/compiler/model owner without exposing raw paths, private references or handles. F06 uses compiled source ownership for unique selection, rejects conflicting selectors and refuses unsolicited planner hints as a resolution of genuine multi-source ambiguity.
+
+Regression evidence: the focused operation/contract/enrichment selection passes **118 tests**; the three safety modules pass **116 tests**; the full CBL notebook-construction selection passes **7 tests**; and the provider-free CBL scientific rehearsal passes **12 tests in 759.63s**, with the current candidate’s production component map bound in its test authorization. The matched safety differential found all five historical expected-success nodes already fail at the accepted baseline’s capability/report-boundary admission checks; they are stale fixture expectations, not candidate-introduced behavior. The candidate now asserts those ambiguous/ungrounded cases fail closed, adds a grounded-positive safety-ordering case, and passes all six differential nodes. The separate retained 278-test comparison remains: baseline 269 passed/9 failed, successor 278 passed. The earlier 533-test focused 1A–1D result remains predecessor evidence; original 120-pass/65-failure output is still irrecoverable and is not reconstructed from pytest cache.
+
+The D5 production manifest was regenerated and checked after the corrective and final formatting. Current manifest file SHA-256: `f9550d6ae1efedd8569cd3c52218a70aeb8e5569d59f97e9b08517b129b07785` (supersedes the prior candidate fingerprints `b5610a8819f8a63b756036743add49c77d246a48f41f231ab91ec4973177123f` and `d61362676b850d0ba41cd80578c2993f3379558340b20eb5b6456d31639712ed`). The old-versus-sparse interface evidence does not establish reduced input: retained internal contexts are 5,101 versus 5,438 UTF-8 bytes, while complete matched provider-boundary request/response equivalence remains an evidence limitation; no inference savings or smaller-model benefit is claimed. Provider-side schema compatibility remains unqualified. Preserve unrelated worktree changes and Campaign 006's terminal disposition; keep `well_log_os-bdn.7` IN_PROGRESS and C2 inactive. DRIFT_CHECK: PASS — bounded provider-free IR01 corrective only.
+
+**IR01 F03 narrow rework (2026-12-19):** Campaign 006 remains terminal
+`INCONCLUSIVE / HARNESS`; this provider-free corrective used no credentials,
+endpoint, or inference. Percentage-derived scale endpoints are model-owned only
+when the residual instruction explicitly relates the percentage to the scale
+(`scale by ...%`) or describes two-sided bounds about the current scale midpoint.
+A percentage about line width or opacity, or an ungrounded pronoun, remains
+unresolved and requires clarification. Explicit endpoint wording remains
+outside this model-owned path; the established midpoint-relative scale request
+remains supported.
+
+Scale-unit provenance is represented separately in `ExistingCurveContext`:
+persisted scale/display state is `PRESERVED_EXISTING_STATE`, while a unit from
+the uniquely inspected physical channel is `INSPECTED_SOURCE_UNIT` only when no
+persisted scale unit owns that value. Direct descriptor regressions also cover
+equal display/source strings and confirm persisted-state precedence. The source
+unit integration case checks descriptor provenance without changing the
+persisted schema.
+
+Focused discovered-operation, section-work-contract, and enrichment selection:
+**135 passed**. Ruff lint/format and `git diff --check` pass. The production
+manifest was regenerated and checked; current manifest file SHA-256:
+`e60a6b55205cb49c445610b1e5bf5cc0536f87160ae16ba38387412a6d9add27`. The raw
+pytest output is included in the successor review package. No full CBL render or
+campaign rehearsal was repeated. SOL disposition is
+`IR01_ACCEPTED_PROVIDER_FREE`, bounded to the accepted review archive and
+manifest above. Campaign 006 remains terminal `INCONCLUSIVE / HARNESS`. Close
+the IR01 implementation milestone; keep the broader `well_log_os-bdn.7`
+workstream IN_PROGRESS, preserve unrelated worktree changes, and keep C2
+inactive. DRIFT_CHECK: PASS — bounded provider-free IR01 closeout.

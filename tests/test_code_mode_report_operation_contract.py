@@ -191,7 +191,7 @@ def test_compiled_report_delegation_materializes_exact_bounded_operations() -> N
 
     report = materialized.report_task
     assert report is not None
-    assert report.delegation is None
+    assert report.delegation == "compiled_obligations"
     assert report.obligations == tuple(
         item
         for item in compilation.requirements.requirements

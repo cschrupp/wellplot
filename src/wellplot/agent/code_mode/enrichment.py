@@ -31,7 +31,12 @@ from ..inspection import (
     ChannelInspectionSummary,
     HeaderSlotInspectionSummary,
 )
-from .obligations import ObligationKind, ReportMetadataBinding
+from .obligations import (
+    ObligationKind,
+    ObligationState,
+    OwnerKind,
+    ReportMetadataBinding,
+)
 from .planner import CompilationMode, SectionTask, SemanticPlan
 
 SourceFormat = Literal["las", "dlis"]
@@ -156,6 +161,8 @@ class ExistingCurveContext(_EnrichmentModel):
     scale_minimum: float | None = None
     scale_maximum: float | None = None
     reverse: bool | None = None
+    scale_unit: str | None = None
+    source_unit: str | None = None
     source_handle: str | None = None
     source_revision: str | None = None
     snapshot_id: str | None = None
@@ -243,6 +250,7 @@ class EnrichmentErrorCode(StrEnum):
     SOURCE_FORMAT_UNKNOWN = "source_format_unknown"
     SOURCE_FORMAT_CONFLICT = "source_format_conflict"
     SOURCE_AMBIGUOUS = "source_ambiguous"
+    SOURCE_SELECTOR_UNAUTHORIZED = "source_selector_unauthorized"
     SOURCE_SECTION_MISMATCH = "source_section_mismatch"
     SOURCE_LOAD_FAILED = "source_load_failed"
     SOURCE_INSPECTION_BUSY = "source_inspection_busy"
@@ -383,6 +391,7 @@ class SemanticEnricher:
                     task_index=task_index,
                     section_id=section_id,
                     document=document,
+                    mode=mode,
                 )
                 if _task_requires_source_inspection(task)
                 else ()
@@ -702,6 +711,10 @@ def _existing_curves(
                         scale_minimum=None if scale is None else scale.minimum,
                         scale_maximum=None if scale is None else scale.maximum,
                         reverse=None if scale is None else scale.reverse,
+                        scale_unit=None if scale is None else scale.unit,
+                        source_unit=(
+                            source_channels[0].unit if len(source_channels) == 1 else None
+                        ),
                         source_handle=None if source is None else source.handle,
                         source_revision=None if source is None else source.revision_token,
                         snapshot_id=snapshot_id,
@@ -917,6 +930,7 @@ def _select_sources(
     task_index: int,
     section_id: str | None,
     document: AuthoringDocumentSpec,
+    mode: CompilationMode = "reconstruct",
 ) -> tuple[_NormalizedCandidate, ...]:
     """Select an explicit source or inherit the resolved section's source."""
     section_owns_source = _section_owns_source(document, section_id)
@@ -925,6 +939,127 @@ def _select_sources(
         for candidate in candidates
         if section_id is not None and section_id in candidate.declared_section_ids
     )
+    delegated_reconstruction = (
+        mode == "reconstruct"
+        and task.existing_section_hint is not None
+        and task.scope_ref is not None
+        and section_id is not None
+        and len(task.operations) == 1
+        and task.operations[0].verb == "ENSURE"
+        and task.operations[0].object_kind == "section"
+        and task.operations[0].scope_ref == task.scope_ref
+        and not task.presentation_constraints
+        and not any(
+            (
+                task.operations[0].parent_ref,
+                task.operations[0].anchor_ref,
+                task.operations[0].relation,
+                task.operations[0].target_clue,
+                task.operations[0].condition,
+                task.operations[0].field_values,
+            )
+        )
+    )
+
+    source_facts = tuple(
+        item
+        for item in task.obligations
+        if item.owner_kind is OwnerKind.SOURCE
+        and item.field == "source"
+        and item.state is ObligationState.SET
+    )
+    if task.operations and source_facts:
+        authoritative_task = task.model_copy(
+            update={"source_hints": tuple(str(item.value) for item in source_facts)}
+        )
+        selected = _select_sources_by_hint(
+            authoritative_task,
+            candidates,
+            task_index=task_index,
+        )
+        if section_owns_source and any(item not in owned_candidates for item in selected):
+            raise SemanticEnrichmentError(
+                EnrichmentErrorCode.SOURCE_SECTION_MISMATCH,
+                "The compiled source selector conflicts with the resolved section's source.",
+                task_index=task_index,
+                candidates=tuple(
+                    _safe_candidate_id(item) for item in (*selected, *owned_candidates)
+                ),
+                candidate_details=_candidate_details((*selected, *owned_candidates)),
+            )
+        if task.source_hints:
+            proposed = _select_sources_by_hint(task, candidates, task_index=task_index)
+            if {item.candidate_id for item in proposed} != {item.candidate_id for item in selected}:
+                raise SemanticEnrichmentError(
+                    EnrichmentErrorCode.SOURCE_SELECTOR_UNAUTHORIZED,
+                    "Planner source hints conflict with the compiled source selector.",
+                    task_index=task_index,
+                    candidates=tuple(_safe_candidate_id(item) for item in selected),
+                    candidate_details=_candidate_details(selected),
+                )
+        return selected
+
+    if task.operations and not delegated_reconstruction:
+        if section_owns_source:
+            if not owned_candidates:
+                raise SemanticEnrichmentError(
+                    EnrichmentErrorCode.SOURCE_MISSING,
+                    "The resolved section's declared source is not in the available candidates.",
+                    task_index=task_index,
+                    candidates=tuple(_safe_candidate_id(item) for item in candidates),
+                    candidate_details=_candidate_details(candidates),
+                )
+            if task.source_hints:
+                proposed = _select_sources_by_hint(task, candidates, task_index=task_index)
+                if any(item not in owned_candidates for item in proposed):
+                    raise SemanticEnrichmentError(
+                        EnrichmentErrorCode.SOURCE_SECTION_MISMATCH,
+                        "Planner source hints conflict with the resolved section's source.",
+                        task_index=task_index,
+                        candidates=tuple(
+                            _safe_candidate_id(item) for item in (*proposed, *owned_candidates)
+                        ),
+                        candidate_details=_candidate_details((*proposed, *owned_candidates)),
+                    )
+            if len(owned_candidates) != 1:
+                raise SemanticEnrichmentError(
+                    EnrichmentErrorCode.SOURCE_AMBIGUOUS,
+                    "Multiple source candidates are declared for the resolved section.",
+                    task_index=task_index,
+                    candidates=tuple(_safe_candidate_id(item) for item in owned_candidates),
+                    candidate_details=_candidate_details(owned_candidates),
+                )
+            return owned_candidates
+
+        if len(candidates) == 1:
+            if task.source_hints:
+                proposed = _select_sources_by_hint(task, candidates, task_index=task_index)
+                if any(item != candidates[0] for item in proposed):
+                    raise SemanticEnrichmentError(
+                        EnrichmentErrorCode.SOURCE_SELECTOR_UNAUTHORIZED,
+                        "Planner source hints conflict with the unique host source.",
+                        task_index=task_index,
+                        candidates=(_safe_candidate_id(candidates[0]),),
+                        candidate_details=_candidate_details((candidates[0],)),
+                    )
+            return (candidates[0],)
+        if len(candidates) > 1:
+            if task.source_hints:
+                raise SemanticEnrichmentError(
+                    EnrichmentErrorCode.SOURCE_SELECTOR_UNAUTHORIZED,
+                    "A planner source hint cannot choose among multiple host sources.",
+                    task_index=task_index,
+                    candidates=tuple(_safe_candidate_id(item) for item in candidates),
+                    candidate_details=_candidate_details(candidates),
+                )
+            raise SemanticEnrichmentError(
+                EnrichmentErrorCode.SOURCE_AMBIGUOUS,
+                "Multiple source candidates require compiler-established source selection.",
+                task_index=task_index,
+                candidates=tuple(_safe_candidate_id(item) for item in candidates),
+                candidate_details=_candidate_details(candidates),
+            )
+        return ()
 
     if task.source_hints:
         selected = _select_sources_by_hint(task, candidates, task_index=task_index)

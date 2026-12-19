@@ -16,6 +16,8 @@ from wellplot.agent.code_mode.enrichment import (
     SemanticEnrichmentError,
     SourceCandidate,
     SourceMetadata,
+    _NormalizedCandidate,
+    _select_sources,
     reconciliation_channels,
     semantic_source_bindings,
     validate_enriched_snapshot,
@@ -23,6 +25,7 @@ from wellplot.agent.code_mode.enrichment import (
 from wellplot.agent.code_mode.obligations import compile_request_contract
 from wellplot.agent.code_mode.planner import (
     SectionTask,
+    SemanticOperation,
     SemanticPlan,
     _attach_compiled_requirements,
 )
@@ -31,6 +34,124 @@ from wellplot.file_revision import file_revision_token
 from wellplot.model.authoring import AuthoringDocumentSpec
 from wellplot.model.intent import AuthoringDocumentIntent
 from wellplot.semantic_catalog import ExpectedSemanticBinding
+
+
+def test_sparse_source_selection_is_host_owned_and_does_not_trust_hints() -> None:
+    """A unique source is inherited; planner hints cannot choose among multiple sources."""
+
+    def candidate(name: str, handle: str) -> _NormalizedCandidate:
+        return _NormalizedCandidate(
+            candidate_id=handle,
+            handle=handle,
+            path=Path(f"/authorized/{name}"),
+            source_format=None,
+            inspection_state="inspected",
+            labels=(name,),
+            source_basename=name,
+        )
+
+    first = candidate("main.las", "candidate-main")
+    second = candidate("repeat.las", "candidate-repeat")
+    operation = SemanticOperation(
+        local_ref="add_gr",
+        scope_ref="main_log",
+        verb="CREATE",
+        object_kind="binding",
+        semantic_ref="new_gr",
+    )
+    unique_task = SectionTask(
+        goal="Add GR to the existing track.",
+        capability_ids=("section.log_plot", "binding.curve"),
+        scope_ref="main_log",
+        operations=(operation,),
+    )
+    selected = _select_sources(
+        unique_task,
+        (first,),
+        task_index=0,
+        section_id=None,
+        document=_document(),
+    )
+    assert selected == (first,)
+
+    unsolicited_hint = unique_task.model_copy(update={"source_hints": ("repeat.las",)})
+    with pytest.raises(SemanticEnrichmentError) as unauthorized:
+        _select_sources(
+            unsolicited_hint,
+            (first, second),
+            task_index=0,
+            section_id=None,
+            document=_document(),
+        )
+    assert unauthorized.value.code is EnrichmentErrorCode.SOURCE_SELECTOR_UNAUTHORIZED
+    assert {item["candidate_id"] for item in unauthorized.value.candidate_details} == {
+        "candidate-main",
+        "candidate-repeat",
+    }
+
+    ambiguous = unique_task.model_copy(update={"source_hints": ()})
+    with pytest.raises(SemanticEnrichmentError) as unresolved:
+        _select_sources(
+            ambiguous,
+            (first, second),
+            task_index=0,
+            section_id=None,
+            document=_document(),
+        )
+    assert unresolved.value.code is EnrichmentErrorCode.SOURCE_AMBIGUOUS
+
+
+def test_delegated_reconstruction_preserves_existing_source_hint_selection() -> None:
+    """The sparse source guard does not replace reconstruction's source semantics."""
+    candidates = tuple(
+        _NormalizedCandidate(
+            candidate_id=name,
+            handle=name,
+            path=Path(f"/authorized/{name}"),
+            source_format="las",
+            inspection_state="inspected",
+            labels=(name,),
+            source_basename=name,
+        )
+        for name in ("main.las", "repeat.las")
+    )
+    task = SectionTask(
+        goal="Reconstruct the resolved section.",
+        capability_ids=("section.log_plot",),
+        existing_section_hint="Main Pass",
+        source_hints=("repeat.las",),
+        scope_ref="main_pass",
+        operations=(
+            SemanticOperation(
+                local_ref="ensure_main_pass",
+                scope_ref="main_pass",
+                verb="ENSURE",
+                object_kind="section",
+                semantic_ref="main_pass",
+            ),
+        ),
+    )
+
+    selected = _select_sources(
+        task,
+        candidates,
+        task_index=0,
+        section_id="main",
+        document=_document(),
+        mode="reconstruct",
+    )
+
+    assert tuple(item.candidate_id for item in selected) == ("repeat.las",)
+    with pytest.raises(SemanticEnrichmentError) as sparse_rejection:
+        _select_sources(
+            task,
+            candidates,
+            task_index=0,
+            section_id="main",
+            document=_document(),
+            mode="revise",
+        )
+    assert sparse_rejection.value.code is EnrichmentErrorCode.SOURCE_SELECTOR_UNAUTHORIZED
 
 
 @dataclass

@@ -79,10 +79,27 @@ def _context(*, section_id: str | None = "main") -> ResolvedSectionContext:
                 canonical_path="/private/source/fixture.las",
                 source_format="las",
                 channels=(
-                    ChannelContext(mnemonic="BI", kind="scalar"),
-                    ChannelContext(mnemonic="GR_STGC", kind="scalar"),
-                    ChannelContext(mnemonic="GR", kind="scalar"),
-                    ChannelContext(mnemonic="DEPT", kind="scalar", unit="ft"),
+                    ChannelContext(
+                        mnemonic="BI",
+                        kind="scalar",
+                        physical_identity={"format": "LAS", "curve_index": 2},
+                    ),
+                    ChannelContext(
+                        mnemonic="GR_STGC",
+                        kind="scalar",
+                        physical_identity={"format": "LAS", "curve_index": 3},
+                    ),
+                    ChannelContext(
+                        mnemonic="GR",
+                        kind="scalar",
+                        physical_identity={"format": "LAS", "curve_index": 4},
+                    ),
+                    ChannelContext(
+                        mnemonic="DEPT",
+                        kind="scalar",
+                        unit="ft",
+                        physical_identity={"format": "LAS", "curve_index": 1},
+                    ),
                 ),
             ),
         ),
@@ -430,14 +447,18 @@ def test_add_binding_worker_uses_nondefault_host_assigned_identity() -> None:
     )
     work_contract = built_contract.model_copy(update={"required_bindings": (assigned_binding,)})
     operation_contract = build_section_operation_contract(task, section_context)
-    response = {
-        "action": "add_binding",
-        "target": {"handle": "track-handle-z"},
-        "binding": {"semantic_id": assigned_handle, "channel": "BI"},
-    }
+    operation_contract = operation_contract.model_copy(
+        update={
+            "operations": tuple(
+                item.model_copy(update={"binding_handle": assigned_handle})
+                for item in operation_contract.operations
+            )
+        }
+    )
 
     class _Backend:
-        requests: list[StructuredGenerationRequest] = []
+        def __init__(self) -> None:
+            self.requests: list[StructuredGenerationRequest] = []
 
         async def generate_structured(
             self,
@@ -446,8 +467,21 @@ def test_add_binding_worker_uses_nondefault_host_assigned_identity() -> None:
             response_model: type[BaseModel],
         ) -> SimpleNamespace:
             self.requests.append(generation_request)
+            payload = json.loads(generation_request.user_prompt)
+            (descriptor,) = payload["operation_descriptors"]
             return SimpleNamespace(
-                value=response_model.model_validate(response), logical_call_index=1
+                value=response_model.model_validate(
+                    {
+                        "outcome": "invoke",
+                        "invocations": [
+                            {
+                                "operation_handle": descriptor["operation_handle"],
+                                "arguments": {},
+                            }
+                        ],
+                    }
+                ),
+                logical_call_index=1,
             )
 
     backend = _Backend()
@@ -494,22 +528,20 @@ def test_add_binding_worker_uses_nondefault_host_assigned_identity() -> None:
         )
     )
 
-    assert result.success is True, result.diagnostics
+    assert result.success is True, result.diagnostics[0].operation_issue
     assert result.intent_fragment is not None
     (binding_intent,) = result.intent_fragment.curve_bindings
     assert binding_intent.binding_id == assigned_binding.host_binding_id
     assert binding_intent.channel == "BI"
-    system_prompt = backend.requests[0].system_prompt
-    assert "required_bindings[].handle verbatim" in system_prompt
-    assert "source_handle and the channel mnemonic are not binding identities" in system_prompt
     payload = json.loads(backend.requests[0].user_prompt)
-    identity_rule = payload["authority_rules"]["binding_identity"]
-    assert "source_handle identifies a source only" in identity_rule
-    (projected_binding,) = payload["section_work_contract"]["required_bindings"]
-    assert projected_binding["handle"] == assigned_handle
-    assert "host_binding_id" not in projected_binding
-    assert payload["section_work_contract"]["source_handle"] != assigned_handle
-    assert payload["section_work_contract"]["required_bindings"][0]["channel"] == "BI"
+    (descriptor,) = payload["operation_descriptors"]
+    assert descriptor["family"] == "add_scalar_curve"
+    assert descriptor["target_handle"] == "track-handle-z"
+    assert descriptor["parameters"][0]["value"] == "BI"
+    assert descriptor["parameters"][1]["owner"] == "HOST_IDENTITY"
+    assert assigned_handle not in json.dumps(payload)
+    assert "host-binding-id" not in json.dumps(payload)
+    assert "/private/source/fixture.las" not in json.dumps(payload)
 
 
 def _scale_update_contract_inputs(
@@ -550,6 +582,140 @@ def _scale_update_contract_inputs(
     context = _context().model_copy(update={"snapshot_id": "snapshot-scale-update"})
     work_contract = build_section_work_contract(task, context)
     return task, context, work_contract
+
+
+def _scale_revision_with_existing_state(
+    request: str,
+) -> tuple[SectionTask, ResolvedSectionContext, SectionWorkContract]:
+    """Build a revision against a complete inspected scale with nondefault state."""
+    obligations = compile_request_contract(request).requirements.requirements
+    kind_fact = next(item for item in obligations if item.field == "scale_kind")
+    task = SectionTask(
+        goal="Revise the requested existing scale.",
+        capability_ids=("section.log_plot", "binding.curve"),
+        existing_section_hint="Main Log",
+        scope_ref="main_log",
+        obligations=obligations,
+        operations=(
+            {
+                "local_ref": "scale_revision",
+                "scope_ref": "main_log",
+                "verb": "SET",
+                "object_kind": "binding",
+                "target_clue": "Gamma Ray",
+                "field_values": [{"field": "scale_kind", "state": "SET", "value": kind_fact.value}],
+            },
+        ),
+    )
+    existing_curve = (
+        _context()
+        .existing_curves[0]
+        .model_copy(
+            update={
+                "scale_kind": "linear",
+                "scale_minimum": 5.0,
+                "scale_maximum": 125.0,
+                "reverse": True,
+                "scale_unit": "gAPI",
+            }
+        )
+    )
+    context = _context().model_copy(
+        update={"snapshot_id": "snapshot-scale-provenance", "existing_curves": (existing_curve,)}
+    )
+    return task, context, build_section_work_contract(task, context)
+
+
+@pytest.mark.parametrize(
+    ("request_text", "model_owned"),
+    [
+        ("Change Gamma Ray scale to linear 5..125.", ()),
+        ("Change Gamma Ray curve scale to log.", ()),
+        (
+            "Change Gamma Ray curve scale to linear, expanded by approximately 25% "
+            "on either side of its current midpoint.",
+            ("scale.minimum", "scale.maximum"),
+        ),
+    ],
+)
+def test_scale_ownership_preserves_existing_omitted_properties(
+    request_text: str, model_owned: tuple[str, ...]
+) -> None:
+    """Only relative endpoint interpretation is delegated; other omitted state is preserved."""
+    task, context, work_contract = _scale_revision_with_existing_state(request_text)
+    operation_contract = build_section_operation_contract(task, context)
+    expected_bounds = (None, None) if model_owned else (5.0, 125.0)
+
+    assert work_contract.model_owned_parameters == model_owned
+    assert work_contract.required_scale is not None
+    assert (work_contract.required_scale.minimum, work_contract.required_scale.maximum) == (
+        expected_bounds
+    )
+    assert work_contract.required_scale.reverse is True
+    assert work_contract.required_scale.unit == "gAPI"
+    operation = operation_contract.operations[0]
+    assert operation.model_owned_parameters == model_owned
+    assert operation.requested_scale == work_contract.required_scale
+
+
+def test_unparsed_scale_endpoints_and_invalid_log_endpoints_fail_closed() -> None:
+    """Unrecognized explicit bounds are not treated as permission to preserve or infer."""
+    unsupported = "Change Gamma Ray curve scale to linear between -10 and 110."
+    result = compile_request_contract(unsupported)
+    assert result.status.value == "UNRESOLVED_SUPPORTED"
+    assert "scale_interpretation_requires_clarification" in result.diagnostic_codes
+
+    with pytest.raises(SectionWorkContractError) as error:
+        _scale_revision_with_existing_state("Change Gamma Ray curve scale to log 0..100.")
+    assert error.value.code == "section_operation_scale_invalid"
+
+
+@pytest.mark.parametrize(
+    ("fault", "expected_code"),
+    [
+        ("invalid_operation_identity", "operation_contract_invalid"),
+        ("stale_snapshot", "operation_snapshot_stale"),
+    ],
+)
+def test_sparse_early_failures_return_structured_diagnostics(
+    fault: str, expected_code: str
+) -> None:
+    """Invalid operation identity and stale snapshot fail without a TypeError."""
+    from wellplot.agent.code_mode.semantic_actions import SparseOperationBatchResponse
+    from wellplot.agent.code_mode.typed_section_worker import CanonicalSectionWorker
+
+    task, context, work_contract = _scale_update_contract_inputs()
+    operation_contract = build_section_operation_contract(task, context)
+    if fault == "invalid_operation_identity":
+        operation_contract = operation_contract.model_copy(update={"operations": ()})
+    else:
+        operation_contract = operation_contract.model_copy(update={"snapshot_id": "stale"})
+
+    result = asyncio.run(
+        CanonicalSectionWorker(backend=object())._compile_sparse_batch(
+            SparseOperationBatchResponse(outcome="invoke", invocations=()),
+            task=task,
+            task_index=0,
+            section_context=context,
+            document=object(),
+            authoritative_request="Change Gamma Ray scale to linear 5..125.",
+            work_contract=work_contract,
+            operation_contract=operation_contract,
+            timeout_seconds=1,
+            temperature=0,
+            max_output_tokens=64,
+            payload={},
+            first_logical_call_index=1,
+        )
+    )
+
+    assert not result.success
+    (diagnostic,) = result.diagnostics
+    assert diagnostic.code == expected_code
+    assert diagnostic.operation_issue is not None
+    assert diagnostic.operation_issue["parameter_owner"] == "HOST_CONTRACT"
+    assert diagnostic.operation_issue["received_origin"] == "HOST_CONTRACT"
+    assert result.stage_evidence.worker_obligation == "FAIL"
 
 
 def _request_owned_scale_inputs(
@@ -1095,6 +1261,8 @@ def test_canonical_worker_accepts_two_operation_bound_sparse_additions() -> None
     operation_contract = build_section_operation_contract(task, section_context)
     response = _valid_add_tracks_payload()
 
+    requests: list[StructuredGenerationRequest] = []
+
     class _Backend:
         async def generate_structured(
             self,
@@ -1102,6 +1270,7 @@ def test_canonical_worker_accepts_two_operation_bound_sparse_additions() -> None
             *,
             response_model: type[BaseModel],
         ) -> SimpleNamespace:
+            requests.append(request)
             return SimpleNamespace(
                 value=response_model.model_validate(response), logical_call_index=1
             )
@@ -1546,14 +1715,10 @@ def test_scale_update_operation_contract_rejects_conflicting_scale_payload() -> 
     assert error.value.code == "section_operation_field_mismatch"
 
 
-def test_scale_update_operation_contract_rejects_invalid_scale_bounds() -> None:
-    """The section operation contract applies the existing semantic scale rules."""
-    task, context, _work_contract = _scale_update_contract_inputs(
-        "Change Gamma Ray scale to linear 5..5."
-    )
-
+def test_scale_update_work_contract_rejects_invalid_scale_bounds() -> None:
+    """Invalid bounds fail before operation dispatch through the shared scale validator."""
     with pytest.raises(SectionWorkContractError) as error:
-        build_section_operation_contract(task, context)
+        _scale_update_contract_inputs("Change Gamma Ray scale to linear 5..5.")
 
     assert error.value.code == "section_operation_scale_invalid"
 
@@ -1951,7 +2116,7 @@ def test_action_schemas_and_static_examples_are_versioned_and_specific() -> None
         "add_binding",
     }
     assert set(_ACTION_RESPONSE_MODELS) == expected
-    assert set(_SECTION_ACTION_EXAMPLES) == expected - {"add_binding"}
+    assert set(_SECTION_ACTION_EXAMPLES) == expected - {"add_binding"} | {"baseline_split"}
     for action_name in sorted(expected - {"add_binding"}):
         model = _ACTION_RESPONSE_MODELS[action_name]
         schema = model.model_json_schema()

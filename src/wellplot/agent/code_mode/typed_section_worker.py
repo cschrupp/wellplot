@@ -4,9 +4,10 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import re
 from collections import Counter
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Literal
@@ -41,12 +42,14 @@ from .obligations import (
     SectionObjectBindings,
     ValidationIssue,
     ValidationIssueSet,
+    model_interpreted_scale_endpoint_ids,
     validate_section_obligations,
     verify_document_obligations,
     verify_lowered_existing_curve_obligations,
 )
 from .planner import SectionTask
 from .section_semantics import (
+    CurveBindingSemanticDraft,
     PhysicalClarification,
     SectionSemanticDraft,
     SectionSemanticValidationError,
@@ -61,9 +64,13 @@ from .semantic_actions import (
     AddFillAction,
     AddTrackAction,
     AddTracksAction,
+    ExistingCurveSelector,
+    ExistingTrackSelector,
     ReconstructSectionAction,
     SectionSemanticAction,
     SemanticActionError,
+    SparseOperationBatchResponse,
+    SparseOperationInvocation,
     UpdateCurveScaleAction,
     lower_section_action,
 )
@@ -72,9 +79,14 @@ from .worker_contracts import (
     SectionOperationContract,
     SectionWorkContract,
     SectionWorkContractError,
+    WorkerOperationContractEntry,
+    _PRIVATE_DIAGNOSTIC_TEXT,
+    _safe_diagnostic_value,
+    _safe_operation_handle,
     _channel_request_mnemonic,
     _source_name,
     build_scalar_binding_slot,
+    project_section_operation_descriptors,
     validate_section_action_contract,
 )
 
@@ -317,6 +329,7 @@ class CanonicalSectionWorker:
     backend: ModelBackendProtocol
     independent_decision_manual: str | None = None
     available_capability_ids: tuple[str, ...] = ()
+    capability_descriptors: tuple[dict[str, object], ...] = ()
 
     async def observe_first_response(
         self, request: StructuredGenerationRequest
@@ -489,6 +502,451 @@ class CanonicalSectionWorker:
                 raise
         return error
 
+    async def _compile_sparse_batch(
+        self,
+        proposal: SparseOperationBatchResponse,
+        *,
+        task: SectionTask,
+        task_index: int,
+        section_context: ResolvedSectionContext,
+        document: object,
+        authoritative_request: str,
+        work_contract: SectionWorkContract,
+        operation_contract: SectionOperationContract,
+        timeout_seconds: float,
+        temperature: float | None,
+        max_output_tokens: int | None,
+        payload: Mapping[str, object],
+        first_logical_call_index: int | None,
+    ) -> CanonicalWorkerResult:
+        """Materialize one bounded sparse batch through existing section validation."""
+        expected = {item.operation_id: item for item in operation_contract.operations}
+        if not expected or len(expected) != len(operation_contract.operations):
+            return _sparse_operation_failure(
+                "operation_contract_invalid",
+                "The host operation contract has missing or duplicate identities.",
+                disposition="HOST_FAILURE",
+                parameter_path="operation_contract",
+                received={"operation_count": len(operation_contract.operations)},
+                received_origin="HOST_CONTRACT",
+                parameter_owner="HOST_CONTRACT",
+            )
+        if (
+            operation_contract.snapshot_id != section_context.snapshot_id
+            or work_contract.snapshot_id != section_context.snapshot_id
+        ):
+            return _sparse_operation_failure(
+                "operation_snapshot_stale",
+                "The sparse operation snapshot changed before materialization.",
+                disposition="INVALIDATE_CONTEXT",
+                parameter_path="snapshot_id",
+                received={"matches_current_context": False},
+                received_origin="HOST_CONTRACT",
+                parameter_owner="HOST_CONTRACT",
+            )
+        initial: dict[str, SparseOperationInvocation] = {}
+        for invocation in proposal.invocations:
+            if invocation.operation_handle in initial:
+                return _sparse_operation_failure(
+                    "operation_handle_duplicate",
+                    "The sparse batch repeats an operation handle.",
+                    disposition="FAIL_CLOSED",
+                    operation_handle=invocation.operation_handle,
+                    parameter_path="operation_handle",
+                    received=invocation.operation_handle,
+                    received_origin="MODEL_OUTPUT",
+                    parameter_owner="MODEL_OUTPUT",
+                )
+            if invocation.operation_handle not in expected:
+                return _sparse_operation_failure(
+                    "operation_handle_unauthorized",
+                    "The sparse batch includes an operation outside the host allowlist.",
+                    disposition="FAIL_CLOSED",
+                    operation_handle=invocation.operation_handle,
+                    parameter_path="operation_handle",
+                    received=invocation.operation_handle,
+                    received_origin="MODEL_OUTPUT",
+                    parameter_owner="MODEL_OUTPUT",
+                )
+            initial[invocation.operation_handle] = invocation
+
+        self._observe_sparse_proposal(
+            proposal, attempt=1, logical_call_index=first_logical_call_index
+        )
+        staged, issues = self._materialize_sparse_invocations(
+            initial,
+            expected=expected,
+            task=task,
+            task_index=task_index,
+            section_context=section_context,
+            document=document,
+            work_contract=work_contract,
+            operation_contract=operation_contract,
+            logical_call_index=first_logical_call_index,
+            attempt=1,
+        )
+        if not issues:
+            return _sparse_operation_success(staged)
+        if any(issue["disposition"] != "CORRECT_INVOCATION" for issue in issues):
+            return _sparse_operation_failure_from_issues(issues, correction="NOT_REACHED")
+
+        correction_handles = tuple(
+            dict.fromkeys(str(issue["operation_handle"]) for issue in issues)
+        )
+        descriptor_by_handle = {
+            str(item["operation_handle"]): item
+            for item in payload.get("operation_descriptors", ())
+            if isinstance(item, Mapping)
+        }
+        correction_payload = {
+            "authoritative_request": authoritative_request,
+            "snapshot_id": operation_contract.snapshot_id,
+            "operation_descriptors": [
+                descriptor_by_handle[handle]
+                for handle in correction_handles
+                if handle in descriptor_by_handle
+            ],
+            "operation_issues": issues,
+            "inspected_target_state": [
+                curve
+                for curve in _canonical_section_context(section_context, work_contract)[
+                    "existing_curves"
+                ]
+                if any(
+                    expected[handle].target_handle == curve["handle"]
+                    for handle in correction_handles
+                )
+            ],
+        }
+        try:
+            corrected = await self.backend.generate_structured(
+                StructuredGenerationRequest(
+                    system_prompt=(
+                        "Correct only the listed sparse operation invocations. Preserve every "
+                        "valid sibling already staged by the host. Return exactly the listed "
+                        "operation handles, with only descriptor-owned arguments. Do not alter "
+                        "explicit scientist requirements or operation scope."
+                    ),
+                    user_prompt=_json_payload(correction_payload),
+                    timeout_seconds=timeout_seconds,
+                    temperature=temperature,
+                    max_output_tokens=max_output_tokens,
+                ),
+                response_model=SparseOperationBatchResponse,
+            )
+        except ProviderRequestError:
+            raise
+        except ValidationError:
+            return _sparse_operation_failure_from_issues(
+                issues,
+                code="structured_schema_validation_failure",
+                message="Localized operation correction did not match its schema.",
+                correction="FAIL",
+            )
+        correction = SparseOperationBatchResponse.model_validate(corrected.value)
+        self._observe_sparse_proposal(
+            correction,
+            attempt=2,
+            logical_call_index=getattr(corrected, "logical_call_index", None),
+        )
+        if correction.outcome != "invoke":
+            return _sparse_operation_failure_from_issues(
+                issues,
+                code="operation_correction_outcome_invalid",
+                message="Localized correction did not return invocations.",
+                correction="FAIL",
+            )
+        corrected_by_handle: dict[str, SparseOperationInvocation] = {}
+        for invocation in correction.invocations:
+            handle = invocation.operation_handle
+            if handle not in correction_handles or handle in corrected_by_handle:
+                return _sparse_operation_failure(
+                    "operation_correction_scope_violation",
+                    "Localized correction changed or duplicated an operation identity.",
+                    disposition="FAIL_CLOSED",
+                    operation_handle=handle,
+                    parameter_path="operation_handle",
+                    received=handle,
+                    received_origin="MODEL_OUTPUT",
+                    parameter_owner="MODEL_OUTPUT",
+                    correction="FAIL",
+                )
+            corrected_by_handle[handle] = invocation
+        if set(corrected_by_handle) != set(correction_handles):
+            missing = next(iter(set(correction_handles) - set(corrected_by_handle)))
+            return _sparse_operation_failure(
+                "operation_correction_incomplete",
+                "Localized correction omitted a required operation invocation.",
+                disposition="FAIL_CLOSED",
+                operation_handle=missing,
+                parameter_path="invocation",
+                received=None,
+                received_origin="MODEL_OUTPUT",
+                parameter_owner="MODEL_OUTPUT",
+                correction="FAIL",
+            )
+
+        complete = {**initial, **corrected_by_handle}
+        staged, issues = self._materialize_sparse_invocations(
+            complete,
+            expected=expected,
+            task=task,
+            task_index=task_index,
+            section_context=section_context,
+            document=document,
+            work_contract=work_contract,
+            operation_contract=operation_contract,
+            logical_call_index=getattr(corrected, "logical_call_index", None),
+            attempt=2,
+        )
+        if issues:
+            return _sparse_operation_failure_from_issues(issues, correction="FAIL")
+        return _sparse_operation_success(staged, correction="PASS")
+
+    def _materialize_sparse_invocations(
+        self,
+        invocations: Mapping[str, SparseOperationInvocation],
+        *,
+        expected: Mapping[str, WorkerOperationContractEntry],
+        task: SectionTask,
+        task_index: int,
+        section_context: ResolvedSectionContext,
+        document: object,
+        work_contract: SectionWorkContract,
+        operation_contract: SectionOperationContract,
+        logical_call_index: int | None,
+        attempt: int,
+    ) -> tuple[list[AuthoringDocumentIntent], list[dict[str, object]]]:
+        """Validate every staged invocation before exposing any intent fragment."""
+        issues: list[dict[str, object]] = []
+        staged: dict[str, AuthoringDocumentIntent] = {}
+        for entry in operation_contract.operations:
+            invocation = invocations.get(entry.operation_id)
+            if invocation is None:
+                issues.append(
+                    _sparse_operation_issue(
+                        entry,
+                        code="operation_invocation_missing",
+                        message="A required host-authorized operation was omitted.",
+                        parameter_path="invocation",
+                        received=None,
+                        received_origin="MODEL_OUTPUT",
+                        parameter_owner="COMPILER_ESTABLISHED_FACT",
+                        disposition="CORRECT_INVOCATION",
+                    )
+                )
+                continue
+            action, issue = _materialize_sparse_action(entry, invocation)
+            if issue is not None:
+                issues.append(issue)
+                if (
+                    entry.operation_type == "ADD_BINDING"
+                    and issue["code"] == "operation_parameter_not_authorized"
+                ):
+                    host_action, host_issue = _materialize_sparse_action(
+                        entry,
+                        SparseOperationInvocation(operation_handle=entry.operation_id),
+                    )
+                    if host_action is not None and host_issue is None:
+                        try:
+                            _validate_sparse_binding_physical_selection(
+                                entry,
+                                host_action,
+                                section_context=section_context,
+                                section_title=task.existing_section_hint,
+                            )
+                        except PhysicalClarification as error:
+                            issues.append(
+                                _sparse_operation_issue(
+                                    entry,
+                                    code="physical_channel_clarification",
+                                    message=(
+                                        "Physical channel selection requires scientist "
+                                        "clarification."
+                                    ),
+                                    parameter_path="channel",
+                                    received=entry.requested_channel,
+                                    received_origin="COMPILER_ESTABLISHED_FACT",
+                                    parameter_owner="COMPILER_ESTABLISHED_FACT",
+                                    disposition="CLARIFY_USER",
+                                    physical_choices=tuple(error.slots),
+                                )
+                            )
+                continue
+            assert action is not None
+            try:
+                if isinstance(action, AddBindingAction):
+                    _validate_sparse_binding_physical_selection(
+                        entry,
+                        action,
+                        section_context=section_context,
+                        section_title=task.existing_section_hint,
+                    )
+                operation_task = _task_for_operation(task, entry)
+                operation_obligations = operation_task.obligations
+                operation_work = _work_contract_for_operation(work_contract, entry)
+                operation_contract_one = operation_contract.model_copy(
+                    update={
+                        "operations": (entry,),
+                        "omitted_operations": (),
+                        "ordering_constraints": (),
+                    }
+                )
+                contract_error = self._validate_observed_action(
+                    action,
+                    operation_work,
+                    operation_contract_one,
+                    task_obligations=operation_obligations,
+                    current_snapshot_id=section_context.snapshot_id,
+                    task_index=task_index,
+                    attempt=attempt,
+                    logical_call_index=logical_call_index,
+                )
+                if contract_error is not None:
+                    issues.append(
+                        _sparse_operation_issue(
+                            entry,
+                            code=contract_error.code,
+                            message="Host-materialized action failed its canonical contract.",
+                            parameter_path="materialized_action",
+                            received=None,
+                            received_origin="HOST_CONTRACT",
+                            parameter_owner="HOST_CONTRACT",
+                            disposition="HOST_FAILURE",
+                            constraint=contract_error.details,
+                        )
+                    )
+                    continue
+                object_bindings = resolve_section_object_bindings(
+                    action,
+                    operation_obligations,
+                    work_contract=operation_work,
+                )
+                resolved_color = (
+                    operation_work.required_bindings[0].color
+                    if isinstance(action, AddBindingAction)
+                    and len(operation_work.required_bindings) == 1
+                    else None
+                )
+                action = apply_compiled_requirements(
+                    action,
+                    operation_obligations,
+                    object_bindings=object_bindings,
+                    resolved_binding_color=resolved_color,
+                )
+                validation = _collect_validation_issues(
+                    action,
+                    operation_obligations,
+                    section_context=section_context,
+                    section_title=task.existing_section_hint,
+                    object_bindings=object_bindings,
+                )
+                if validation.issues:
+                    raise SemanticActionError(
+                        "semantic_contract_incomplete",
+                        "Compiled operation requirements remain unsatisfied.",
+                    )
+                validate_section_obligations(
+                    action,
+                    operation_obligations,
+                    section_context=section_context,
+                    section_title=task.existing_section_hint,
+                    object_bindings=object_bindings,
+                )
+                lowered = lower_section_action(
+                    action,
+                    context=section_context,
+                    document=document,
+                    host_binding_id=(
+                        entry.binding_id if entry.operation_type == "ADD_BINDING" else None
+                    ),
+                    source_handle=(
+                        entry.source_handle if entry.operation_type == "ADD_BINDING" else None
+                    ),
+                    expected_snapshot_id=operation_contract.snapshot_id,
+                )
+                verify_lowered_existing_curve_obligations(
+                    action,
+                    lowered,
+                    operation_obligations,
+                    section_context=section_context,
+                )
+                staged[entry.operation_id] = lowered
+            except PhysicalClarification as error:
+                issues.append(
+                    _sparse_operation_issue(
+                        entry,
+                        code="physical_channel_clarification",
+                        message="Physical channel selection requires scientist clarification.",
+                        parameter_path="channel",
+                        received=entry.requested_channel,
+                        received_origin="COMPILER_ESTABLISHED_FACT",
+                        parameter_owner="COMPILER_ESTABLISHED_FACT",
+                        disposition="CLARIFY_USER",
+                        physical_choices=tuple(error.slots),
+                    )
+                )
+            except (
+                SectionWorkContractError,
+                SemanticActionError,
+                ValidationError,
+                ValueError,
+            ) as error:
+                code = getattr(error, "code", "worker_operation_materialization_failed")
+                issues.append(
+                    _sparse_operation_issue(
+                        entry,
+                        code=code,
+                        message="The host could not materialize the authorized operation safely.",
+                        parameter_path="materialized_action",
+                        received=None,
+                        received_origin="HOST_CONTRACT",
+                        parameter_owner="HOST_CONTRACT",
+                        disposition="HOST_FAILURE",
+                    )
+                )
+            except Exception:
+                issues.append(
+                    _sparse_operation_issue(
+                        entry,
+                        code="worker_operation_materialization_failed",
+                        message="The host could not materialize the authorized operation safely.",
+                        parameter_path="materialized_action",
+                        received=None,
+                        received_origin="HOST_CONTRACT",
+                        parameter_owner="HOST_CONTRACT",
+                        disposition="HOST_FAILURE",
+                    )
+                )
+        if issues:
+            return [], issues
+        return [staged[item.operation_id] for item in operation_contract.operations], []
+
+    def _observe_sparse_proposal(
+        self,
+        proposal: SparseOperationBatchResponse,
+        *,
+        attempt: int,
+        logical_call_index: int | None,
+    ) -> None:
+        """Retain a sanitized sparse proposal separately from host materialization."""
+        if self.action_observer is None:
+            return
+        payload = proposal.model_dump(mode="json", exclude_unset=True)
+        encoded = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
+        self.action_observer(
+            {
+                "event_version": "wellplot.section-sparse-operation.v1",
+                "event": "SECTION_SPARSE_BATCH_RECEIVED",
+                "worker_role": "section_worker",
+                "attempt": attempt,
+                "logical_call_index": logical_call_index,
+                "response_sha256": hashlib.sha256(encoded).hexdigest(),
+                "response_size_bytes": len(encoded),
+                "proposal": payload,
+            }
+        )
+
     async def compile(
         self,
         *,
@@ -529,6 +987,19 @@ class CanonicalSectionWorker:
                 "Independent decision observation is limited to one authorized scalar binding.",
             )
 
+        sparse_invocation_mode = (
+            not independent_decision
+            and work_contract.required_action in {"add_binding", "update_curve_scale"}
+            and operation_contract is not None
+            and bool(operation_contract.operations)
+            and not operation_contract.omitted_operations
+            and all(
+                item.operation_type in {"ADD_BINDING", "UPDATE_CURVE_SCALE"}
+                and item.parent_operation_id is None
+                for item in operation_contract.operations
+            )
+        )
+
         if independent_decision:
             payload = _independent_section_decision_payload(
                 task=task,
@@ -539,6 +1010,48 @@ class CanonicalSectionWorker:
                 available_capability_ids=self.available_capability_ids,
             )
             system_prompt = self.independent_decision_manual
+        elif sparse_invocation_mode:
+            assert operation_contract is not None
+            authorized_capability_ids = set(task.capability_ids)
+            descriptors = project_section_operation_descriptors(
+                work_contract,
+                operation_contract,
+                section_context=section_context,
+                obligations=task.obligations,
+                capability_ids=task.capability_ids,
+                capability_descriptors=self.capability_descriptors,
+            )
+            payload = {
+                "section_scope": {
+                    "goal": task.goal,
+                    "section_title": task.existing_section_hint,
+                    "capability_ids": task.capability_ids,
+                },
+                "capabilities": [
+                    item
+                    for item in self.capability_descriptors
+                    if item.get("id") in authorized_capability_ids
+                ],
+                "operation_descriptors": [
+                    {key: value for key, value in descriptor.items() if key != "capabilities"}
+                    for descriptor in descriptors
+                ],
+                "authoritative_request": authoritative_request,
+                "rules": (
+                    "Return exactly one invocation per supplied host-issued operation handle. "
+                    "Arguments may contain only parameters owned by MODEL_SCIENTIFIC_ARGUMENT. "
+                    "Omit compiler-established facts, defaults, preserved state, source and "
+                    "target identities, and host bookkeeping. Do not encode null, clear, or "
+                    "substitutions. "
+                    "The host materializes the existing canonical action and validates the full "
+                    "request contract before any transaction can publish."
+                ),
+            }
+            system_prompt = (
+                "Interpret the authorized scientific request, select its supplied operations, "
+                "and provide only unresolved scientific arguments. Use no WellPlot internal "
+                "identifiers except the host-issued operation handles."
+            )
         else:
             payload = {
                 "section_work_contract": _provider_work_contract(work_contract),
@@ -608,6 +1121,8 @@ class CanonicalSectionWorker:
                 response_model=(
                     SectionSpecialistObservation
                     if independent_decision
+                    else SparseOperationBatchResponse
+                    if sparse_invocation_mode
                     else _ACTION_RESPONSE_MODELS[work_contract.required_action]
                 ),
             )
@@ -617,6 +1132,23 @@ class CanonicalSectionWorker:
             return _canonical_failure(
                 "structured_schema_validation_failure",
                 "Section output did not match the canonical semantic action schema.",
+            )
+        if sparse_invocation_mode:
+            assert operation_contract is not None
+            return await self._compile_sparse_batch(
+                generated.value,
+                task=task,
+                task_index=task_index,
+                section_context=section_context,
+                document=document,
+                authoritative_request=authoritative_request,
+                work_contract=work_contract,
+                operation_contract=operation_contract,
+                timeout_seconds=timeout_seconds,
+                temperature=temperature,
+                max_output_tokens=max_output_tokens,
+                payload=payload,
+                first_logical_call_index=getattr(generated, "logical_call_index", None),
             )
         if independent_decision:
             observation = SectionSpecialistObservation.model_validate(generated.value)
@@ -713,6 +1245,7 @@ class CanonicalSectionWorker:
                 normalization="PASS",
                 worker_obligation="FAIL",
             )
+
         try:
             error = self._validate_observed_action(
                 raw_action,
@@ -1035,6 +1568,563 @@ class CanonicalSectionWorker:
         )
 
 
+def _materialize_sparse_action(
+    entry: WorkerOperationContractEntry,
+    invocation: SparseOperationInvocation,
+) -> tuple[SectionSemanticAction | None, dict[str, object] | None]:
+    """Build a complete typed action from only descriptor-owned model values."""
+    supplied = set(invocation.arguments.model_fields_set)
+    if entry.operation_type == "ADD_BINDING":
+        if supplied:
+            return None, _sparse_operation_issue(
+                entry,
+                code="operation_parameter_not_authorized",
+                message="Scalar addition accepts no model-owned presentation arguments.",
+                parameter_path=sorted(supplied)[0],
+                received=invocation.arguments.model_dump(mode="json", exclude_unset=True).get(
+                    sorted(supplied)[0]
+                ),
+                received_origin="MODEL_OUTPUT",
+                parameter_owner="COMPILER_ESTABLISHED_FACT",
+                disposition="CORRECT_INVOCATION",
+                constraint="Only the host-issued operation handle is required.",
+                admissible={"arguments": {}},
+            )
+        if not all(
+            (
+                entry.target_handle,
+                entry.binding_handle,
+                entry.binding_id,
+                entry.requested_channel,
+            )
+        ):
+            return None, _sparse_operation_issue(
+                entry,
+                code="operation_descriptor_incomplete",
+                message="Host binding descriptor lacks a required grounded identity.",
+                parameter_path="binding_identity",
+                received=None,
+                received_origin="HOST_CONTRACT",
+                parameter_owner="HOST_CONTRACT",
+                disposition="HOST_FAILURE",
+            )
+        return (
+            AddBindingAction(
+                action="add_binding",
+                target=ExistingTrackSelector(handle=entry.target_handle),
+                binding=CurveBindingSemanticDraft(
+                    semantic_id=entry.binding_handle,
+                    channel=entry.requested_channel,
+                ),
+            ),
+            None,
+        )
+
+    if entry.operation_type != "UPDATE_CURVE_SCALE":
+        return None, _sparse_operation_issue(
+            entry,
+            code="operation_family_unsupported",
+            message="This worker does not materialize the operation family.",
+            parameter_path="operation_family",
+            received=entry.operation_type,
+            received_origin="HOST_CONTRACT",
+            parameter_owner="HOST_CONTRACT",
+            disposition="HOST_FAILURE",
+        )
+    if entry.target_handle is None or entry.requested_scale is None:
+        return None, _sparse_operation_issue(
+            entry,
+            code="operation_descriptor_incomplete",
+            message="Host scale descriptor lacks a grounded target or scale kind.",
+            parameter_path="target_or_scale",
+            received=None,
+            received_origin="HOST_CONTRACT",
+            parameter_owner="HOST_CONTRACT",
+            disposition="HOST_FAILURE",
+        )
+
+    model_owned = set(entry.model_owned_parameters)
+    if model_owned and model_owned != {"scale.minimum", "scale.maximum"}:
+        return None, _sparse_operation_issue(
+            entry,
+            code="operation_descriptor_inconsistent",
+            message="Host scale descriptor has an unsupported ownership declaration.",
+            parameter_path="model_owned_parameters",
+            received=sorted(model_owned),
+            received_origin="HOST_CONTRACT",
+            parameter_owner="HOST_CONTRACT",
+            disposition="HOST_FAILURE",
+        )
+    permitted_arguments = {name.rsplit(".", maxsplit=1)[-1] for name in model_owned}
+    unauthorized = supplied - permitted_arguments
+    if unauthorized:
+        field_name = sorted(unauthorized)[0]
+        value = invocation.arguments.model_dump(mode="json", exclude_unset=True).get(field_name)
+        return None, _sparse_operation_issue(
+            entry,
+            code="operation_parameter_not_authorized",
+            message="The invocation supplied a value owned by the host contract.",
+            parameter_path=f"scale.{field_name}",
+            received=value,
+            received_origin="MODEL_OUTPUT",
+            parameter_owner="COMPILER_ESTABLISHED_FACT",
+            disposition="CORRECT_INVOCATION",
+            constraint="Only parameters marked MODEL_SCIENTIFIC_ARGUMENT may be supplied.",
+            admissible={"allowed_arguments": sorted(permitted_arguments)},
+        )
+    missing = permitted_arguments - supplied
+    if missing:
+        field_name = sorted(missing)[0]
+        return None, _sparse_operation_issue(
+            entry,
+            code="operation_argument_missing",
+            message="A required model-owned scale endpoint is missing.",
+            parameter_path=f"scale.{field_name}",
+            received=None,
+            received_origin="MODEL_OUTPUT",
+            parameter_owner="MODEL_SCIENTIFIC_ARGUMENT",
+            disposition="CORRECT_INVOCATION",
+            constraint="Both model-owned scale endpoints are required.",
+            admissible={"type": "finite number"},
+        )
+    values = invocation.arguments.model_dump(mode="python", exclude_unset=True)
+    if any(value is None for value in values.values()):
+        field_name = next(name for name, value in values.items() if value is None)
+        return None, _sparse_operation_issue(
+            entry,
+            code="operation_argument_null_unsupported",
+            message="Null is not a scale value and does not mean omission or clear.",
+            parameter_path=f"scale.{field_name}",
+            received=None,
+            received_origin="MODEL_OUTPUT",
+            parameter_owner=(
+                "MODEL_SCIENTIFIC_ARGUMENT"
+                if field_name in permitted_arguments
+                else "COMPILER_ESTABLISHED_FACT"
+            ),
+            disposition="CORRECT_INVOCATION",
+            constraint="Supply a finite numeric endpoint; null and clear are unsupported.",
+            admissible={"type": "finite number"},
+        )
+    scale_values = entry.requested_scale.model_dump(exclude_none=True)
+    scale_values.update(values)
+    try:
+        scale = SemanticScale.model_validate(scale_values)
+    except ValidationError:
+        minimum = scale_values.get("minimum")
+        maximum = scale_values.get("maximum")
+        kind = str(scale_values.get("kind", "linear"))
+        if minimum == maximum:
+            code = "scale_endpoints_equal"
+            constraint = "Scale minimum and maximum must differ."
+            admissible: dict[str, object] = {"minimum": "must differ from maximum"}
+        elif kind == "log" and (
+            not isinstance(minimum, (int, float))
+            or not isinstance(maximum, (int, float))
+            or minimum <= 0
+            or maximum <= 0
+        ):
+            code = "scale_log_endpoint_not_positive"
+            constraint = "Both logarithmic scale endpoints must be positive."
+            admissible = {
+                "minimum": {"exclusiveMinimum": 0},
+                "maximum": {"exclusiveMinimum": 0},
+            }
+        else:
+            code = "scale_value_invalid"
+            constraint = "Scale values must satisfy the canonical scale model."
+            admissible = {}
+        return None, _sparse_operation_issue(
+            entry,
+            code=code,
+            message="Model-owned scale values failed canonical validation.",
+            parameter_path="scale",
+            received={"minimum": minimum, "maximum": maximum},
+            received_origin="MODEL_OUTPUT",
+            parameter_owner="MODEL_SCIENTIFIC_ARGUMENT",
+            disposition="CORRECT_INVOCATION",
+            constraint=constraint,
+            admissible=admissible,
+        )
+    return (
+        UpdateCurveScaleAction(
+            action="update_curve_scale",
+            target=ExistingCurveSelector(handle=entry.target_handle),
+            scale=scale,
+        ),
+        None,
+    )
+
+
+def _validate_sparse_binding_physical_selection(
+    entry: WorkerOperationContractEntry,
+    action: AddBindingAction,
+    *,
+    section_context: ResolvedSectionContext,
+    section_title: str | None,
+) -> None:
+    """Run sparse additions through the shared source-scoped physical resolver."""
+    if not entry.source_handle or not entry.binding_handle:
+        raise SectionWorkContractError(
+            "operation_descriptor_incomplete",
+            "Sparse binding lacks a host-owned source or binding slot.",
+        )
+    sources = [item for item in section_context.sources if item.handle == entry.source_handle]
+    tracks = [
+        item for item in section_context.existing_tracks if item.handle == entry.target_handle
+    ]
+    if (
+        len(sources) != 1
+        or sources[0].inspection_state != "inspected"
+        or not sources[0].canonical_path
+        or len(tracks) != 1
+        or tracks[0].kind not in {"normal", "reference"}
+    ):
+        raise SectionWorkContractError(
+            "operation_target_unverified",
+            "Sparse binding target or inspected source is not uniquely grounded.",
+        )
+    source = sources[0]
+    track = tracks[0]
+    draft = {
+        "title": section_title or section_context.section_id or "Existing section",
+        "source_candidate": source.candidate_id,
+        "tracks": [
+            {
+                "semantic_id": entry.target_handle,
+                "kind": track.kind,
+                "title": track.title,
+                "bindings": [
+                    {
+                        "kind": "curve",
+                        "semantic_id": entry.binding_handle,
+                        "channel": action.binding.channel,
+                    }
+                ],
+            }
+        ],
+    }
+    validate_section_semantics(
+        draft,
+        section_context=section_context,
+        allow_existing_section=True,
+    )
+
+
+def _task_for_operation(task: SectionTask, entry: WorkerOperationContractEntry) -> SectionTask:
+    """Project one planner operation and only its owned obligations for validation."""
+    matching = tuple(item for item in task.operations if item.local_ref == entry.operation_ref)
+    if len(matching) != 1:
+        raise SectionWorkContractError(
+            "operation_task_binding_invalid",
+            "Host operation handle does not resolve to one planner operation.",
+        )
+    requirement_ids = set(entry.requirement_ids)
+    obligations = tuple(
+        item
+        for item in task.obligations
+        if item.requirement_id in requirement_ids
+        or (
+            entry.operation_type == "ADD_BINDING"
+            and item.owner_kind in {OwnerKind.SECTION, OwnerKind.SOURCE, OwnerKind.TRACK}
+            and item.field in {"target", "source"}
+        )
+    )
+    return task.model_copy(update={"operations": matching, "obligations": obligations})
+
+
+def _work_contract_for_operation(
+    work_contract: SectionWorkContract,
+    entry: WorkerOperationContractEntry,
+) -> SectionWorkContract:
+    """Narrow a task contract to one host-issued operation without new authority."""
+    if entry.operation_type == "ADD_BINDING":
+        bindings = tuple(
+            item for item in work_contract.required_bindings if item.handle == entry.binding_handle
+        )
+        if len(bindings) != 1:
+            raise SectionWorkContractError(
+                "operation_binding_slot_invalid",
+                "Add-binding operation does not resolve to one host binding slot.",
+            )
+        action = "add_binding"
+    elif entry.operation_type == "UPDATE_CURVE_SCALE":
+        bindings = ()
+        action = "update_curve_scale"
+    else:
+        raise SectionWorkContractError(
+            "operation_family_unsupported",
+            "Operation family is outside the sparse section contract.",
+        )
+    return work_contract.model_copy(
+        update={
+            "required_action": action,
+            "required_bindings": bindings,
+            "target_handle": entry.target_handle,
+            "source_handle": entry.source_handle or work_contract.source_handle,
+            "required_scale": entry.requested_scale,
+            "model_owned_parameters": entry.model_owned_parameters,
+        }
+    )
+
+
+def _safe_physical_choices(
+    slots: Sequence[Mapping[str, object]],
+) -> tuple[dict[str, object], ...]:
+    """Project clarification choices without source paths or physical object IDs."""
+
+    def label(value: object) -> str | None:
+        if (
+            not isinstance(value, str)
+            or not value
+            or len(value) > 96
+            or "/" in value
+            or "\\" in value
+            or _PRIVATE_DIAGNOSTIC_TEXT.search(value)
+        ):
+            return None
+        return value
+
+    def source_label(value: object) -> str | None:
+        if (
+            isinstance(value, str)
+            and len(value) <= 96
+            and Path(value).name == value
+            and re.fullmatch(r"[A-Za-z0-9 _.-]+\.(?:las|dlis)", value, re.IGNORECASE)
+        ):
+            return value
+        return None
+
+    result: list[dict[str, object]] = []
+    for slot in slots[:12]:
+        safe_slot: dict[str, object] = {}
+        for key in ("section", "track", "binding", "channel"):
+            safe = label(slot.get(key))
+            if safe is not None:
+                safe_slot[key] = safe
+        safe_source = source_label(slot.get("source"))
+        if safe_source is not None:
+            safe_slot["source"] = safe_source
+        candidates: list[dict[str, object]] = []
+        raw_candidates = slot.get("candidates", ())
+        if not isinstance(raw_candidates, (list, tuple)):
+            raw_candidates = ()
+        for candidate in raw_candidates[:32]:
+            if not isinstance(candidate, Mapping):
+                continue
+            safe_candidate: dict[str, object] = {}
+            raw_handle = candidate.get("handle")
+            handle = (
+                raw_handle
+                if isinstance(raw_handle, str) and re.fullmatch(r"[a-f0-9]{64}", raw_handle)
+                else label(raw_handle)
+            )
+            if handle is not None:
+                safe_candidate["handle"] = handle
+            for key in ("unit", "frame", "index_type", "direction"):
+                safe = label(candidate.get(key))
+                if safe is not None:
+                    safe_candidate[key] = safe
+            for key in ("logical_file", "curve_index"):
+                value = candidate.get(key)
+                if type(value) is int and 0 <= value <= 1_000_000:
+                    safe_candidate[key] = value
+            if safe_candidate:
+                candidates.append(safe_candidate)
+        safe_slot["candidates"] = candidates
+        if candidates:
+            result.append(safe_slot)
+    return tuple(result)
+
+
+def _sparse_operation_issue(
+    entry: WorkerOperationContractEntry,
+    *,
+    code: str,
+    message: str,
+    parameter_path: str,
+    received: object,
+    received_origin: str,
+    parameter_owner: str,
+    disposition: str,
+    constraint: object | None = None,
+    admissible: object | None = None,
+    physical_choices: tuple[dict[str, object], ...] = (),
+) -> dict[str, object]:
+    """Build a bounded diagnostic tied to one operation and ownership origin."""
+    issue: dict[str, object] = {
+        "operation_handle": _safe_operation_handle(entry.operation_id),
+        "parameter_path": parameter_path,
+        "received": _safe_diagnostic_value(received),
+        "received_origin": received_origin,
+        "code": code,
+        "parameter_owner": parameter_owner,
+        "disposition": disposition,
+        "requirement_ids": [
+            item for item in entry.requirement_ids if re.fullmatch(r"[a-f0-9]{24}", item)
+        ][:20],
+    }
+    if constraint is not None:
+        issue["constraint"] = _safe_diagnostic_value(constraint)
+    if admissible is not None:
+        issue["admissible"] = _safe_diagnostic_value(admissible)
+    if physical_choices:
+        issue["physical_choices"] = list(_safe_physical_choices(physical_choices))
+    return issue
+
+
+def _sparse_operation_failure(
+    code: str,
+    message: str,
+    *,
+    disposition: str,
+    operation_handle: str | None = None,
+    parameter_path: str,
+    received: object,
+    received_origin: str,
+    parameter_owner: str,
+    correction: str = "NOT_REACHED",
+) -> CanonicalWorkerResult:
+    """Return structured sparse-operation failure without exposing raw context."""
+    issue = {
+        "operation_handle": _safe_operation_handle(operation_handle),
+        "parameter_path": parameter_path,
+        "received": _safe_diagnostic_value(received),
+        "received_origin": received_origin,
+        "code": code,
+        "parameter_owner": parameter_owner,
+        "disposition": disposition,
+    }
+    return CanonicalWorkerResult(
+        success=False,
+        intent_fragment=None,
+        diagnostics=(
+            SemanticDiagnostic(
+                stage="semantic_worker",
+                code=code,
+                message=message,
+                remediation_hint="Return only the host-authorized sparse invocation.",
+                operation_issue=issue,
+            ),
+        ),
+        metrics=SemanticMetrics(),
+        stage_evidence=SemanticStageEvidence(
+            provider_wire="PASS",
+            python_validation="PASS",
+            normalization="PASS",
+            worker_obligation="FAIL",
+            correction=correction,
+        ),
+    )
+
+
+def _sparse_operation_failure_from_issue(
+    issue: Mapping[str, object],
+    *,
+    code: str | None = None,
+    message: str | None = None,
+    correction: str = "NOT_REACHED",
+) -> CanonicalWorkerResult:
+    """Project one operation issue through the existing worker diagnostic result."""
+    return CanonicalWorkerResult(
+        success=False,
+        intent_fragment=None,
+        diagnostics=(
+            SemanticDiagnostic(
+                stage="semantic_worker",
+                code=code or str(issue["code"]),
+                message=message or "A sparse operation did not satisfy its contract.",
+                remediation_hint="Correct only the affected invocation or stop fail-closed.",
+                physical_choices=tuple(issue.get("physical_choices", ())),
+                operation_issue={
+                    key: value for key, value in issue.items() if key != "physical_choices"
+                },
+            ),
+        ),
+        metrics=SemanticMetrics(),
+        stage_evidence=SemanticStageEvidence(
+            provider_wire="PASS",
+            python_validation="PASS",
+            normalization="PASS",
+            worker_obligation="FAIL",
+            correction=correction,
+        ),
+    )
+
+
+def _sparse_operation_failure_from_issues(
+    issues: Sequence[Mapping[str, object]],
+    *,
+    code: str | None = None,
+    message: str | None = None,
+    correction: str = "NOT_REACHED",
+) -> CanonicalWorkerResult:
+    """Project every issue and physical-choice slot without exposing staged work."""
+    diagnostics = tuple(
+        SemanticDiagnostic(
+            stage="semantic_worker",
+            code=code or str(issue["code"]),
+            message=message or "A sparse operation did not satisfy its contract.",
+            remediation_hint="Correct the reported invocation or resolve every required choice.",
+            physical_choices=tuple(issue.get("physical_choices", ())),
+            operation_issue={
+                key: value for key, value in issue.items() if key != "physical_choices"
+            },
+        )
+        for issue in issues
+    )
+    return CanonicalWorkerResult(
+        success=False,
+        intent_fragment=None,
+        diagnostics=diagnostics,
+        metrics=SemanticMetrics(),
+        stage_evidence=SemanticStageEvidence(
+            provider_wire="PASS",
+            python_validation="PASS",
+            normalization="PASS",
+            worker_obligation="FAIL",
+            correction=correction,
+        ),
+    )
+
+
+def _sparse_operation_success(
+    fragments: list[AuthoringDocumentIntent],
+    *,
+    correction: str = "NOT_REACHED",
+) -> CanonicalWorkerResult:
+    """Merge all validated fragments through the established intent merger."""
+    from .workflow import merge_v2_intents
+
+    try:
+        intent = merge_v2_intents(fragments)
+    except (TypeError, ValueError, ValidationError):
+        return _sparse_operation_failure(
+            "operation_batch_merge_conflict",
+            "Validated operations conflict when merged into the canonical intent.",
+            disposition="HOST_FAILURE",
+            parameter_path="intent_fragment",
+            received=None,
+            received_origin="HOST_CONTRACT",
+            parameter_owner="HOST_CONTRACT",
+            correction=correction,
+        )
+    return CanonicalWorkerResult(
+        success=True,
+        intent_fragment=intent,
+        diagnostics=(),
+        metrics=SemanticMetrics(),
+        stage_evidence=SemanticStageEvidence(
+            provider_wire="PASS",
+            python_validation="PASS",
+            normalization="PASS",
+            worker_obligation="PASS",
+            semantic_lowering="PASS",
+            correction=correction,
+        ),
+    )
+
+
 def _canonical_section_context(
     context: ResolvedSectionContext,
     work_contract: SectionWorkContract,
@@ -1062,6 +2152,7 @@ def _canonical_section_context(
                 "scale_minimum": curve.scale_minimum,
                 "scale_maximum": curve.scale_maximum,
                 "reverse": curve.reverse,
+                "scale_unit": curve.scale_unit,
             }
             for index, curve in enumerate(context.existing_curves, start=1)
         ],
@@ -2460,6 +3551,7 @@ def _collect_validation_issues(
     """Collect each unsatisfied requirement independently in stable source order."""
     issues: list[ValidationIssue] = []
     slotted_channel_ids: set[str] = set()
+    interpreted_endpoint_ids = model_interpreted_scale_endpoint_ids(obligations)
     if action.action == "reconstruct":
         for item in obligations:
             if not (
@@ -2499,6 +3591,26 @@ def _collect_validation_issues(
         if item.state is ObligationState.FORBIDDEN or item.kind is ObligationKind.PRESERVATION:
             continue
         if item.requirement_id in slotted_channel_ids:
+            continue
+        if item.requirement_id in interpreted_endpoint_ids:
+            if (
+                isinstance(action, UpdateCurveScaleAction)
+                and math.isfinite(float(action.scale.minimum))
+                and math.isfinite(float(action.scale.maximum))
+                and action.scale.minimum < action.scale.maximum
+            ):
+                continue
+            issues.append(
+                ValidationIssue(
+                    requirement_id=item.requirement_id,
+                    owner_kind=item.owner_kind,
+                    owner_ref=item.owner_ref,
+                    field=item.field,
+                    slot_key=item.slot_key,
+                    code="model_interpreted_scale_missing",
+                    expected_value=None,
+                )
+            )
             continue
         try:
             validate_section_obligations(

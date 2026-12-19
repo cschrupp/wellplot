@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Annotated, Literal, TypeAlias
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from ...authoring_defaults import default_track_width_mm
 from ...model.authoring import AuthoringScale
@@ -23,6 +23,9 @@ from .section_semantics import (
     SectionSemanticDraft,
     SemanticScale,
     TrackSemanticDraft,
+    physical_slot,
+    physical_targets,
+    selected_physical_ref,
 )
 from .semantic_section_compiler import compile_section_semantics
 
@@ -40,13 +43,19 @@ class _SemanticActionModel(BaseModel):
 class ExistingCurveSelector(_SemanticActionModel):
     """Request-local existing-curve identity; canonical IDs stay host-owned."""
 
-    handle: str = Field(min_length=1)
+    handle: str = Field(
+        min_length=1,
+        description="Opaque request-local handle for one inspected existing curve.",
+    )
 
 
 class ExistingTrackSelector(_SemanticActionModel):
     """Request-local selector for one host-bound existing track."""
 
-    handle: str = Field(min_length=1)
+    handle: str = Field(
+        min_length=1,
+        description="Opaque request-local handle for one inspected existing track.",
+    )
 
 
 class BetweenCurvesFill(_SemanticActionModel):
@@ -150,6 +159,41 @@ class AddBindingAction(_SemanticActionModel):
     binding: CurveBindingSemanticDraft
 
 
+class SparseOperationArguments(_SemanticActionModel):
+    """Finite optional argument superset; each operation descriptor narrows it."""
+
+    minimum: float | None = Field(
+        default=None,
+        allow_inf_nan=False,
+        description="Finite lower scale endpoint in the target curve's native display coordinates.",
+    )
+    maximum: float | None = Field(
+        default=None,
+        allow_inf_nan=False,
+        description="Finite upper scale endpoint in the target curve's native display coordinates.",
+    )
+
+
+class SparseOperationInvocation(_SemanticActionModel):
+    """One host-issued operation handle with only its declared scientific arguments."""
+
+    operation_handle: str = Field(
+        min_length=1,
+        max_length=128,
+        description="Opaque host-issued handle for one authorized request-local operation.",
+    )
+    arguments: SparseOperationArguments = Field(default_factory=SparseOperationArguments)
+
+
+class SparseOperationBatchResponse(_SemanticActionModel):
+    """One bounded invocation batch for host-projected operation descriptors."""
+
+    outcome: Literal["invoke"]
+    invocations: tuple[SparseOperationInvocation, ...] = Field(
+        default=(), max_length=MAX_SEMANTIC_OPERATIONS
+    )
+
+
 SectionSemanticAction: TypeAlias = Annotated[
     ReconstructSectionAction
     | UpdateCurveScaleAction
@@ -176,6 +220,7 @@ def lower_section_action(
     context: ResolvedSectionContext,
     document: object,
     host_binding_id: str | None = None,
+    source_handle: str | None = None,
     expected_snapshot_id: str | None = None,
 ) -> AuthoringDocumentIntent:
     """Lower one validated action into a provider-neutral authoring intent."""
@@ -221,17 +266,51 @@ def lower_section_action(
             raise SemanticActionError(
                 "binding_kind_unsupported", "Sparse HOST-02 bindings must be scalar curves."
             )
-        return AuthoringDocumentIntent(
-            curve_bindings=[
-                AuthoringCurveBindingIntent(
-                    kind="curve",
-                    binding_id=host_binding_id,
-                    section_id=section_id,
-                    track_id=target.track_id,
-                    channel=action.binding.channel,
-                    **({"style": action.binding.style} if action.binding.style is not None else {}),
+        source = next(
+            (item for item in context.sources if item.handle == source_handle),
+            None,
+        )
+        source_path = None if source is None else source.canonical_path
+        physical_ref = selected_physical_ref(
+            context,
+            action.target.handle,
+            action.binding.semantic_id,
+            action.binding.channel,
+            source_path,
+        )
+        if physical_ref is not None and source is None:
+            raise SemanticActionError(
+                "physical_source_missing",
+                "The selected physical channel lost its inspected source binding.",
+            )
+        binding_values: dict[str, object] = {
+            "kind": "curve",
+            "binding_id": host_binding_id,
+            "section_id": section_id,
+            "track_id": target.track_id,
+            "channel": action.binding.channel,
+        }
+        if physical_ref is not None:
+            binding_values["physical_ref"] = physical_ref
+            targets = physical_targets.get()
+            if targets is not None:
+                slot = physical_slot(
+                    context,
+                    action.target.handle,
+                    action.binding.semantic_id,
+                    action.binding.channel,
+                    source_path,
                 )
-            ]
+                target_identity = (section_id, target.track_id, host_binding_id)
+                if targets.setdefault(slot, target_identity) != target_identity:
+                    raise SemanticActionError(
+                        "physical_binding_target_conflict",
+                        "The selected physical representation maps to conflicting bindings.",
+                    )
+        if action.binding.style is not None:
+            binding_values["style"] = action.binding.style
+        return AuthoringDocumentIntent(
+            curve_bindings=[AuthoringCurveBindingIntent(**binding_values)]
         )
 
     if action.action == "add_track":

@@ -110,6 +110,7 @@ class AgentDiagnostic(_SessionModel):
     stage: str = Field(min_length=1)
     code: str = Field(min_length=1)
     message: str = Field(min_length=1)
+    operation_issue: dict[str, object] | None = None
     physical_choices: tuple[dict[str, object], ...] = ()
     candidate_details: tuple[dict[str, object], ...] = ()
     severity: AgentDiagnosticSeverity = AgentDiagnosticSeverity.ERROR
@@ -449,6 +450,7 @@ def _project_diagnostic(diagnostic: _DiagnosticLike) -> AgentDiagnostic:
         candidate_details=getattr(diagnostic, "candidate_details", ()),
         code=diagnostic.code,
         message=diagnostic.message,
+        operation_issue=getattr(diagnostic, "operation_issue", None),
         severity=severity,
         failure_owner=getattr(diagnostic, "failure_owner", None),
         retryable=diagnostic.retryable,

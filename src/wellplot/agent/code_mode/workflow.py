@@ -145,6 +145,11 @@ def build_compile_graph(dependencies: CodeModeGraphDependencies) -> CompiledStat
             )
         return {
             "plan": plan.model_dump(mode="json"),
+            # ReportTask.delegation is host-only and excluded from its JSON
+            # representation, so carry the validated decision separately.
+            "compiled_report_delegation": (
+                None if plan.report_task is None else plan.report_task.delegation
+            ),
             "planned_document_revision": document_revision,
         }
 
@@ -257,6 +262,15 @@ def build_compile_graph(dependencies: CodeModeGraphDependencies) -> CompiledStat
         """Dispatch only the task-local context required by each worker."""
         _trace(dependencies, "DISPATCH_ENTER")
         plan = SemanticPlan.model_validate(state["plan"])
+        compiled_report_delegation = state.get("compiled_report_delegation")
+        if compiled_report_delegation == "compiled_obligations" and plan.report_task is not None:
+            plan = plan.model_copy(
+                update={
+                    "report_task": plan.report_task.model_copy(
+                        update={"delegation": compiled_report_delegation}
+                    )
+                }
+            )
         context = EnrichedSemanticContext.model_validate(state["enriched_context"])
         _validate_snapshot_if_present(dependencies, context, _document(state))
         sends: list[Send] = []
@@ -295,6 +309,11 @@ def build_compile_graph(dependencies: CodeModeGraphDependencies) -> CompiledStat
                             plan_order=0,
                             report_task=plan.report_task.model_dump(mode="json"),
                             report_context=context.report.model_dump(mode="json"),
+                            **(
+                                {"report_compiled_delegation": compiled_report_delegation}
+                                if compiled_report_delegation is not None
+                                else {}
+                            ),
                             **(
                                 {
                                     "report_operation_contract": (
@@ -531,7 +550,7 @@ def build_compile_graph(dependencies: CodeModeGraphDependencies) -> CompiledStat
                     else None
                 )
                 result = await dependencies.report_compiler.compile(
-                    task=ReportTask.model_validate(worker_state["report_task"]),
+                    task=_report_task_from_worker_state(worker_state),
                     report_context=ReportContext.model_validate(worker_state["report_context"]),
                     document=document,
                     authoritative_request=worker_state["authoritative_request"],
@@ -749,6 +768,7 @@ def _semantic_diagnostics(values: object) -> tuple[SemanticDiagnostic, ...]:
                 severity=payload.get("severity", "error"),
                 code=payload.get("code"),
                 remediation_hint=payload.get("remediation_hint"),
+                operation_issue=payload.get("operation_issue"),
             )
         )
     return tuple(diagnostics)
@@ -831,6 +851,15 @@ def _worker_payload(
             **scoped,
         },
     )
+
+
+def _report_task_from_worker_state(worker_state: CodeModeWorkerState) -> ReportTask:
+    """Restore graph-carried host delegation after JSON-safe worker transport."""
+    task = ReportTask.model_validate(worker_state["report_task"])
+    delegation = worker_state.get("report_compiled_delegation")
+    if delegation is None:
+        return task
+    return task.model_copy(update={"delegation": delegation})
 
 
 def _planner_source_summary(state: CodeModeGraphState) -> dict[str, object]:

@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import re
+from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Literal
 
@@ -38,11 +40,14 @@ from .obligations import (
     verify_obligation_spans,
     verify_worker_correction_scope,
 )
-from .planner import ReportTask
-from .semantic_actions import SectionSemanticAction
+from .planner import MAX_SEMANTIC_OPERATIONS, ReportTask
+from .semantic_actions import SectionSemanticAction, SparseOperationBatchResponse
 from .worker_contracts import (
     CanonicalWorkerResult,
     ReportOperationContract,
+    _safe_diagnostic_value,
+    _safe_operation_handle,
+    project_report_operation_descriptors,
     resolve_report_metadata,
 )
 
@@ -61,8 +66,14 @@ class ReportSlotValue(_SemanticModel):
     """One host-approved report slot mutation."""
 
     slot_id: str = Field(min_length=1)
-    value: str | float | int
-    unit: str | None = Field(default=None, min_length=1)
+    value: str | float | int = Field(
+        description="Explicit report-slot value, already resolved by the compiler."
+    )
+    unit: str | None = Field(
+        default=None,
+        min_length=1,
+        description="Unit established by the request and report-slot contract.",
+    )
 
 
 class ReportRemark(_SemanticModel):
@@ -70,8 +81,14 @@ class ReportRemark(_SemanticModel):
 
     semantic_id: str = Field(min_length=1)
     title: str | None = Field(default=None, min_length=1)
-    text: str | None = None
-    lines: tuple[str, ...] = ()
+    text: str | None = Field(
+        default=None,
+        description="Exact request-owned remark text when represented as a single value.",
+    )
+    lines: tuple[str, ...] = Field(
+        default=(),
+        description="Ordered lines when the compiled remark has an explicit line structure.",
+    )
     alignment: Literal["left", "center", "right"] = "left"
 
     @model_validator(mode="after")
@@ -124,7 +141,10 @@ class ReportSemanticResponse(_SemanticModel):
     page_orientation: Literal["portrait", "landscape"] | None = None
     depth_unit: str | None = Field(default=None, min_length=1)
     depth_scale: str | float | None = None
-    tail_enabled: bool | None = None
+    tail_enabled: bool | None = Field(
+        default=None,
+        description="Whether the report tail is explicitly enabled or disabled.",
+    )
 
     model_config = ConfigDict(
         extra="forbid",
@@ -183,6 +203,7 @@ class CanonicalReportWorker:
     """Generate one sparse report semantic response and lower it deterministically."""
 
     backend: ModelBackendProtocol
+    capability_descriptors: tuple[dict[str, object], ...] = ()
 
     async def observe_first_response(
         self, request: StructuredGenerationRequest
@@ -230,55 +251,96 @@ class CanonicalReportWorker:
             return _failure(
                 "report_metadata_stale", "Report operation bindings no longer match inspection."
             )
-        payload = {
-            "report_task": task.model_dump(mode="json"),
-            "operation_contract": (
-                operation_contract.model_dump(mode="json", exclude={"metadata_bindings"})
-                if operation_contract is not None
-                else None
-            ),
-            "report_context": {
-                "header_slots": [
-                    slot.model_dump(mode="json") for slot in report_context.header_slots
-                ],
-                "slot_groups": {
-                    "general_fields": _report_slots(
-                        report_context,
-                        report_context.general_slot_ids,
-                    ),
-                    "service_titles": _report_slots(
-                        report_context,
-                        report_context.service_title_slot_ids,
-                    ),
-                    "detail_fields": _report_slots(
-                        report_context,
-                        report_context.detail_slot_ids,
-                    ),
+        sparse_report_mode = _compiled_report_batch_eligible(task, operation_contract)
+        if sparse_report_mode:
+            assert operation_contract is not None
+            descriptors = project_report_operation_descriptors(
+                operation_contract,
+                obligations=task.obligations,
+                report_context=report_context,
+                capability_ids=task.capability_ids,
+                capability_descriptors=self.capability_descriptors,
+            )
+            authorized_capability_ids = set(task.capability_ids)
+            payload: dict[str, object] = {
+                "report_scope": {
+                    "goal": task.goal,
+                    "capability_ids": task.capability_ids,
                 },
-            },
-            "authoritative_request": authoritative_request,
-            "rules": (
-                "The operation_contract, when present, is the host-owned mapping from each "
-                "request-local operation ref to its exact report field/slot and value. Satisfy "
-                "every mapped target; do not move values between slot groups. NO_OP entries "
-                "preserve existing state and require no response field. "
-                "Return only explicit report values. Put general values in general_fields, "
-                "service-title values in service_titles, and detail-table values in "
-                "detail_fields. Use only the slot IDs in the matching slot_groups list. "
-                "The report/document title and subtitle belong only to the top-level title "
-                "and subtitle fields; general_fields, service_titles, and detail_fields are "
-                "header-slot assignments only. An empty header-slot inventory does not "
-                "prevent a title or subtitle mutation. Never translate a report title into "
-                "a general or other header slot. "
-                "When a requested field matches a detail-table key or label, use that "
-                "detail_fields slot even if a similar general label exists. "
-                "Never place a service-title slot in detail_fields or general_fields. Do not "
-                "emit sections, bindings, fills, annotations, paths, programs, or SDK calls."
-            ),
-        }
+                "capabilities": [
+                    item
+                    for item in self.capability_descriptors
+                    if item.get("id") in authorized_capability_ids
+                ],
+                "operation_descriptors": [
+                    {key: value for key, value in item.items() if key != "capabilities"}
+                    for item in descriptors
+                ],
+                "authoritative_request": authoritative_request,
+                "rules": (
+                    "Invoke every descriptor whose compiler-established fact is explicitly "
+                    "authorized by this request. Return only the host-issued operation handle "
+                    "and no argument values. Omission, null, clear, rewording and substitution "
+                    "are not authorized. The host materializes the exact compiled values and "
+                    "preserves their ownership and order."
+                ),
+            }
+        else:
+            payload = {
+                "report_task": task.model_dump(mode="json"),
+                "operation_contract": (
+                    operation_contract.model_dump(mode="json", exclude={"metadata_bindings"})
+                    if operation_contract is not None
+                    else None
+                ),
+                "report_context": {
+                    "header_slots": [
+                        slot.model_dump(mode="json") for slot in report_context.header_slots
+                    ],
+                    "slot_groups": {
+                        "general_fields": _report_slots(
+                            report_context,
+                            report_context.general_slot_ids,
+                        ),
+                        "service_titles": _report_slots(
+                            report_context,
+                            report_context.service_title_slot_ids,
+                        ),
+                        "detail_fields": _report_slots(
+                            report_context,
+                            report_context.detail_slot_ids,
+                        ),
+                    },
+                },
+                "authoritative_request": authoritative_request,
+                "rules": (
+                    "The operation_descriptors, when present, are generated from the host-owned "
+                    "report contract. Emit no argument for compiler-owned values; the host applies "
+                    "those exact facts after admission. The operation_contract is the mapping "
+                    "from each "
+                    "request-local operation ref to its exact report field/slot and value. Satisfy "
+                    "every mapped target; do not move values between slot groups. NO_OP entries "
+                    "preserve existing state and require no response field. "
+                    "Return only explicit report values. Put general values in general_fields, "
+                    "service-title values in service_titles, and detail-table values in "
+                    "detail_fields. Use only the slot IDs in the matching slot_groups list. "
+                    "The report/document title and subtitle belong only to the top-level title "
+                    "and subtitle fields; general_fields, service_titles, and detail_fields are "
+                    "header-slot assignments only. An empty header-slot inventory does not "
+                    "prevent a title or subtitle mutation. Never translate a report title into "
+                    "a general or other header slot. "
+                    "When a requested field matches a detail-table key or label, use that "
+                    "detail_fields slot even if a similar general label exists. "
+                    "Never place a service-title slot in detail_fields or general_fields. Do not "
+                    "emit sections, bindings, fills, annotations, paths, programs, or SDK calls."
+                ),
+            }
         request = StructuredGenerationRequest(
             system_prompt=(
-                "You are the Wellplot report semantic worker. Return one sparse JSON object "
+                "You are the Wellplot report semantic worker. Return one sparse operation batch "
+                "containing only explicit report semantics requested by the user."
+                if sparse_report_mode
+                else "You are the Wellplot report semantic worker. Return one sparse JSON object "
                 "containing only explicit report semantics requested by the user."
             ),
             user_prompt=_json_payload(payload),
@@ -294,7 +356,11 @@ class CanonicalReportWorker:
             try:
                 generated = await self.backend.generate_structured(
                     request,
-                    response_model=ReportSemanticResponse,
+                    response_model=(
+                        SparseOperationBatchResponse
+                        if sparse_report_mode
+                        else ReportSemanticResponse
+                    ),
                 )
             except ProviderRequestError:
                 raise
@@ -307,6 +373,22 @@ class CanonicalReportWorker:
                 return _failure(
                     "structured_schema_validation_failure",
                     "Report output did not match the canonical semantic schema.",
+                )
+            if sparse_report_mode:
+                assert operation_contract is not None
+                return await _compile_sparse_report_batch(
+                    self.backend,
+                    generated.value,
+                    task=task,
+                    report_context=report_context,
+                    document=document,
+                    metadata=metadata,
+                    operation_contract=operation_contract,
+                    authoritative_request=authoritative_request,
+                    timeout_seconds=timeout_seconds,
+                    temperature=temperature,
+                    max_output_tokens=max_output_tokens,
+                    payload=payload,
                 )
             try:
                 response = _normalize_report_slot_groups(generated.value, report_context)
@@ -370,6 +452,388 @@ class CanonicalReportWorker:
             "semantic_context_validation_failure",
             "Report semantics could not be validated against host context.",
         )
+
+
+def _report_operation_handle(
+    entry: object,
+    contract: ReportOperationContract,
+) -> str:
+    """Return a stable opaque host handle for one report operation."""
+    operation_id = getattr(entry, "operation_id", None)
+    if operation_id:
+        return str(operation_id)
+    operation_ref = str(entry.operation_ref)
+    requirement_id = str(getattr(entry, "requirement_id", None) or "")
+    identity = ":".join(
+        (
+            contract.scope_ref,
+            contract.request_sha256,
+            contract.snapshot_id,
+            operation_ref,
+            requirement_id,
+        )
+    )
+    return hashlib.sha256(identity.encode("utf-8")).hexdigest()[:24]
+
+
+def _compiled_report_batch_eligible(
+    task: ReportTask,
+    contract: ReportOperationContract | None,
+) -> bool:
+    """Admit sparse report execution only when contracts cover all compiled work."""
+    if (
+        contract is None
+        or not contract.entries
+        or len(contract.entries) > MAX_SEMANTIC_OPERATIONS
+        or task.delegation != "compiled_obligations"
+        or task.requirements
+        or task.constraints
+        or task.presentation_constraints
+        or not task.operations
+        or any(item.state is not ObligationState.SET for item in task.obligations)
+    ):
+        return False
+    required_ids = {
+        item.requirement_id
+        for item in task.obligations
+        if item.owner_kind is OwnerKind.REPORT and item.state is ObligationState.SET
+    }
+    operation_ids = {item.requirement_id for item in contract.entries}
+    if (
+        not required_ids
+        or operation_ids != required_ids
+        or len(operation_ids) != len(contract.entries)
+    ):
+        return False
+    if any(item.request_sha256 != contract.request_sha256 for item in task.obligations):
+        return False
+    return all(
+        item.field in {"metadata", "service_title", "remark", "tail_enabled"}
+        and item.requirement_id is not None
+        for item in contract.entries
+    )
+
+
+async def _compile_sparse_report_batch(
+    backend: ModelBackendProtocol,
+    proposal: SparseOperationBatchResponse,
+    *,
+    task: ReportTask,
+    report_context: ReportContext,
+    document: AuthoringDocumentSpec,
+    metadata: tuple[ReportMetadataBinding, ...],
+    operation_contract: ReportOperationContract,
+    authoritative_request: str,
+    timeout_seconds: float,
+    temperature: float | None,
+    max_output_tokens: int | None,
+    payload: Mapping[str, object],
+) -> CanonicalWorkerResult:
+    """Select complete compiled report operations and materialize their values."""
+    expected = {
+        _report_operation_handle(item, operation_contract): item
+        for item in operation_contract.entries
+    }
+    if len(expected) != len(operation_contract.entries):
+        return _sparse_report_failure(
+            "report_operation_identity_conflict",
+            "Host report operations do not have unique request-local identities.",
+            issue={
+                "operation_handle": None,
+                "parameter_path": "operation_handle",
+                "received": None,
+                "received_origin": "HOST_CONTRACT",
+                "code": "report_operation_identity_conflict",
+                "parameter_owner": "HOST_IDENTITY",
+                "disposition": "HOST_FAILURE",
+            },
+        )
+    actual: dict[str, object] = {}
+    for invocation in proposal.invocations:
+        handle = invocation.operation_handle
+        if handle in actual:
+            return _sparse_report_failure(
+                "operation_handle_duplicate",
+                "The report batch repeats an operation handle.",
+                issue={
+                    "operation_handle": _safe_operation_handle(handle),
+                    "parameter_path": "operation_handle",
+                    "received": handle,
+                    "received_origin": "MODEL_OUTPUT",
+                    "code": "operation_handle_duplicate",
+                    "parameter_owner": "MODEL_OUTPUT",
+                    "disposition": "FAIL_CLOSED",
+                },
+            )
+        if handle not in expected:
+            return _sparse_report_failure(
+                "operation_handle_unauthorized",
+                "The report batch includes an operation outside the host contract.",
+                issue={
+                    "operation_handle": _safe_operation_handle(handle),
+                    "parameter_path": "operation_handle",
+                    "received": handle,
+                    "received_origin": "MODEL_OUTPUT",
+                    "code": "operation_handle_unauthorized",
+                    "parameter_owner": "MODEL_OUTPUT",
+                    "disposition": "FAIL_CLOSED",
+                },
+            )
+        actual[handle] = invocation
+
+    issues = [
+        {
+            "operation_handle": _safe_operation_handle(handle),
+            "parameter_path": "arguments",
+            "received": invocation.arguments.model_dump(mode="json", exclude_unset=True),
+            "message": "Compiler-owned report values must not be repeated by the worker.",
+            "received_origin": "MODEL_OUTPUT",
+            "code": "operation_parameter_not_authorized",
+            "parameter_owner": "COMPILER_ESTABLISHED_FACT",
+            "disposition": "CORRECT_INVOCATION",
+        }
+        for handle, invocation in actual.items()
+        if invocation.arguments.model_fields_set
+    ]
+    issues.extend(
+        {
+            "operation_handle": _safe_operation_handle(handle),
+            "parameter_path": "invocation",
+            "received": None,
+            "message": "One host-authorized report assignment is missing.",
+            "received_origin": "MODEL_OUTPUT",
+            "code": "operation_invocation_missing",
+            "parameter_owner": "COMPILER_ESTABLISHED_FACT",
+            "disposition": "CORRECT_INVOCATION",
+        }
+        for handle in sorted(set(expected) - set(actual))
+    )
+    correction_used = False
+    if issues:
+        handles = tuple(dict.fromkeys(str(item["operation_handle"]) for item in issues))
+        descriptors = {
+            str(item["operation_handle"]): item
+            for item in payload.get("operation_descriptors", ())
+            if isinstance(item, Mapping)
+        }
+        if any(handle not in descriptors for handle in handles):
+            return _sparse_report_failure_from_issue(
+                issues[0],
+                code="operation_descriptor_inconsistent",
+                message="Host report descriptor set does not cover a correctable operation.",
+            )
+        correction_payload = {
+            "authoritative_request": authoritative_request,
+            "snapshot_id": operation_contract.snapshot_id,
+            "operation_descriptors": [descriptors[handle] for handle in handles],
+            "operation_issues": issues,
+        }
+        try:
+            corrected = await backend.generate_structured(
+                StructuredGenerationRequest(
+                    system_prompt=(
+                        "Correct only the listed report operation handles. Return exactly those "
+                        "handles with empty arguments. The compiler owns every report value."
+                    ),
+                    user_prompt=_json_payload(correction_payload),
+                    timeout_seconds=timeout_seconds,
+                    temperature=temperature,
+                    max_output_tokens=max_output_tokens,
+                ),
+                response_model=SparseOperationBatchResponse,
+            )
+        except ProviderRequestError:
+            raise
+        except ValidationError:
+            return _sparse_report_failure_from_issue(
+                issues[0],
+                code="structured_schema_validation_failure",
+                message="Localized report correction did not match its schema.",
+                correction="FAIL",
+            )
+        correction = SparseOperationBatchResponse.model_validate(corrected.value)
+        if correction.outcome != "invoke":
+            return _sparse_report_failure_from_issue(
+                issues[0],
+                code="operation_correction_outcome_invalid",
+                message="Localized report correction did not return invocations.",
+                correction="FAIL",
+            )
+        corrected_values: dict[str, object] = {}
+        for invocation in correction.invocations:
+            handle = invocation.operation_handle
+            if handle not in handles or handle in corrected_values:
+                return _sparse_report_failure(
+                    "operation_correction_scope_violation",
+                    "Localized report correction changed or duplicated an operation handle.",
+                    issue={
+                        "operation_handle": _safe_operation_handle(handle),
+                        "parameter_path": "operation_handle",
+                        "received": handle,
+                        "received_origin": "MODEL_OUTPUT",
+                        "code": "operation_correction_scope_violation",
+                        "parameter_owner": "MODEL_OUTPUT",
+                        "disposition": "FAIL_CLOSED",
+                    },
+                    correction="FAIL",
+                )
+            if invocation.arguments.model_fields_set:
+                return _sparse_report_failure(
+                    "operation_correction_parameter_violation",
+                    "Localized report correction supplied an unauthorized parameter.",
+                    issue={
+                        "operation_handle": _safe_operation_handle(handle),
+                        "parameter_path": "arguments",
+                        "received": invocation.arguments.model_dump(
+                            mode="json", exclude_unset=True
+                        ),
+                        "received_origin": "MODEL_OUTPUT",
+                        "code": "operation_correction_parameter_violation",
+                        "parameter_owner": "COMPILER_ESTABLISHED_FACT",
+                        "disposition": "FAIL_CLOSED",
+                    },
+                    correction="FAIL",
+                )
+            corrected_values[handle] = invocation
+        if set(corrected_values) != set(handles):
+            return _sparse_report_failure_from_issue(
+                issues[0],
+                code="operation_correction_incomplete",
+                message="Localized report correction omitted a required handle.",
+                correction="FAIL",
+            )
+        actual.update(corrected_values)
+        correction_used = True
+
+    if set(actual) != set(expected):
+        return _sparse_report_failure(
+            "report_operation_coverage_incomplete",
+            "Report invocation set does not cover every compiled operation.",
+            issue={
+                "operation_handle": None,
+                "parameter_path": "invocations",
+                "received": sorted(actual),
+                "received_origin": "MODEL_OUTPUT",
+                "code": "report_operation_coverage_incomplete",
+                "parameter_owner": "COMPILER_ESTABLISHED_FACT",
+                "disposition": "FAIL_CLOSED",
+            },
+            correction="PASS" if correction_used else "NOT_REACHED",
+        )
+
+    if report_context.model_copy(update={"metadata_bindings": None}) != inspect_report_context(
+        document, report_context.snapshot_id
+    ):
+        return _sparse_report_failure(
+            "report_operation_snapshot_stale",
+            "Report document snapshot changed before materialization.",
+            issue={
+                "operation_handle": None,
+                "parameter_path": "snapshot_id",
+                "received": report_context.snapshot_id,
+                "received_origin": "HOST_CONTRACT",
+                "code": "report_operation_snapshot_stale",
+                "parameter_owner": "HOST_IDENTITY",
+                "disposition": "INVALIDATE_CONTEXT",
+            },
+            correction="PASS" if correction_used else "NOT_REACHED",
+        )
+    try:
+        # The existing compiled-requirement applier creates the complete typed
+        # response. model_construct is only the empty internal accumulator.
+        response = ReportSemanticResponse.model_construct()
+        response = _apply_compiled_report_requirements(
+            response, report_context, task.obligations, metadata
+        )
+        validate_report_obligations(response, task.obligations)
+        _validate_report_operation_contract(response, operation_contract)
+        intent = _lower_report(response, report_context)
+    except (ValidationError, ValueError):
+        return _sparse_report_failure(
+            "report_host_materialization_failure",
+            "Compiler-owned report operations failed existing report validation.",
+            issue={
+                "operation_handle": None,
+                "parameter_path": "compiled_report",
+                "received": None,
+                "received_origin": "HOST_CONTRACT",
+                "code": "report_host_materialization_failure",
+                "parameter_owner": "HOST_CONTRACT",
+                "disposition": "HOST_FAILURE",
+            },
+            correction="PASS" if correction_used else "NOT_REACHED",
+        )
+    return CanonicalWorkerResult(
+        success=True,
+        intent_fragment=intent,
+        diagnostics=(),
+        metrics=SemanticMetrics(),
+        stage_evidence=SemanticStageEvidence(
+            provider_wire="PASS",
+            python_validation="PASS",
+            worker_obligation="PASS",
+            semantic_lowering="PASS",
+            correction="PASS" if correction_used else "NOT_REACHED",
+        ),
+    )
+
+
+def _sparse_report_failure(
+    code: str,
+    message: str,
+    *,
+    issue: Mapping[str, object],
+    correction: str = "NOT_REACHED",
+) -> CanonicalWorkerResult:
+    """Return report invocation diagnostics through the established result type."""
+    safe_issue = {
+        "operation_handle": _safe_operation_handle(issue.get("operation_handle")),
+        "parameter_path": _safe_diagnostic_value(issue.get("parameter_path")),
+        "received": _safe_diagnostic_value(issue.get("received")),
+        "received_origin": _safe_diagnostic_value(issue.get("received_origin")),
+        "code": _safe_diagnostic_value(issue.get("code")),
+        "parameter_owner": _safe_diagnostic_value(issue.get("parameter_owner")),
+        "disposition": _safe_diagnostic_value(issue.get("disposition")),
+    }
+    for key in ("message", "constraint", "admissible"):
+        if key in issue:
+            safe_issue[key] = _safe_diagnostic_value(issue[key])
+    return CanonicalWorkerResult(
+        success=False,
+        intent_fragment=None,
+        diagnostics=(
+            SemanticDiagnostic(
+                stage="semantic_worker",
+                code=code,
+                message=message,
+                remediation_hint="Correct only the affected report invocation or stop.",
+                operation_issue=safe_issue,
+            ),
+        ),
+        metrics=SemanticMetrics(),
+        stage_evidence=SemanticStageEvidence(
+            provider_wire="PASS",
+            python_validation="PASS",
+            worker_obligation="FAIL",
+            correction=correction,
+        ),
+    )
+
+
+def _sparse_report_failure_from_issue(
+    issue: Mapping[str, object],
+    *,
+    code: str | None = None,
+    message: str | None = None,
+    correction: str = "NOT_REACHED",
+) -> CanonicalWorkerResult:
+    """Retain one structured report operation issue without raw provider data."""
+    return _sparse_report_failure(
+        code or str(issue["code"]),
+        message or "A sparse report operation did not satisfy its contract.",
+        issue=issue,
+        correction=correction,
+    )
 
 
 def _lower_report(

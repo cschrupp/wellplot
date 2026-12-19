@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
@@ -11,7 +12,7 @@ from enum import StrEnum
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, model_validator
+from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError, model_validator
 
 from ...authoring_executor import _omit_undefined, _order_plan_operations, _resolve_clears
 from ...authoring_reconciler import AuthoringOperation, AuthoringReconciliationPlan
@@ -165,6 +166,8 @@ class RequirementProvenance(BaseModel):
         "SHARED_CLAUSE",
         "ORDINAL_CLAUSE",
         "PRESERVATION",
+        "PRESERVE_EXISTING_STATE",
+        "MODEL_SCIENTIFIC_INTERPRETATION",
         "FORBIDDEN",
         "HOST_STRUCTURAL_DEFAULT",
     ] = "DIRECT"
@@ -647,7 +650,7 @@ _SCALE_CLAUSE_RE = re.compile(
 _SCALE_TARGET_RE = re.compile(
     r"\b(?:change|set)\s+(?:the\s+)?"
     r"(?P<target>[A-Za-z][A-Za-z0-9 _-]*?)\s+(?:curve|binding)\s+"
-    r"(?:scale\s+)?(?:to|with)\s+(?:a\s+)?(?:linear|log(?:arithmic)?)\b",
+    r"(?:scale\s+)?(?:to|with)\s+(?:a\s+)?(?P<kind>linear|log(?:arithmic)?)\b",
     re.IGNORECASE,
 )
 _SCALE_PREFIX_RANGE_RE = re.compile(
@@ -656,6 +659,10 @@ _SCALE_PREFIX_RANGE_RE = re.compile(
     r"(?:to|\.\.|[\u2012\u2013\u2014-])\s*"
     r"(?P<maximum>-?[0-9]+(?:\.[0-9]+)?)\s+scale\b",
     re.IGNORECASE,
+)
+_SCALE_NUMBER_RE = re.compile(r"(?<![A-Za-z])[-+]?[0-9]+(?:\.[0-9]+)?")
+_SCALE_ENDPOINT_LANGUAGE_RE = re.compile(
+    r"\b(?:from|between|minimum|maximum|lower|upper|endpoint|bounds?)\b", re.IGNORECASE
 )
 _SPARSE_SCALE_REVISION_RE = re.compile(
     _SECTION_IN_COMMA_TARGET_RE.pattern
@@ -932,6 +939,87 @@ def _make_obligation(
         end_byte=end,
         span_sha256=hashlib.sha256(data).hexdigest(),
     )
+
+
+def _unresolved_scale_endpoint_obligations(
+    request: str,
+    request_sha256: str,
+    *,
+    start: int,
+    end: int,
+    derivation: Literal["DIRECT", "MODEL_SCIENTIFIC_INTERPRETATION"],
+) -> tuple[RequestObligation, RequestObligation]:
+    """Bind unresolved endpoints to the exact unparsed scale-request span."""
+    start_byte = _byte_offset(request, start)
+    end_byte = _byte_offset(request, end)
+    span_sha256 = hashlib.sha256(request.encode("utf-8")[start_byte:end_byte]).hexdigest()
+    provenance = (
+        RequirementProvenance(
+            request_sha256=request_sha256,
+            start_byte=start_byte,
+            end_byte=end_byte,
+            span_sha256=span_sha256,
+            derivation=derivation,
+        ),
+    )
+    minimum, maximum = (
+        RequestObligation(
+            kind=ObligationKind.EXPLICIT_FIELD,
+            owner_kind=OwnerKind.BINDING,
+            owner_ref="request",
+            field=field,
+            value=None,
+            state=ObligationState.UNRESOLVED,
+            request_sha256=request_sha256,
+            start_byte=start_byte,
+            end_byte=end_byte,
+            span_sha256=span_sha256,
+            provenance=provenance,
+        )
+        for field in ("scale_minimum", "scale_maximum")
+    )
+    return minimum, maximum
+
+
+def _scale_target_tail(
+    request: str,
+    match: re.Match[str],
+) -> tuple[str, int, int]:
+    """Return unclaimed same-clause text after removing compiled source selectors."""
+    remainder = request[match.end() :]
+    boundary = re.search(r"[.!?](?=\s|$)|\n", remainder)
+    end = match.end() + (boundary.start() if boundary is not None else len(remainder))
+    chars = list(request[match.end() : end])
+    for source_match in _SOURCE_RE.finditer(request, match.end(), end):
+        left = max(source_match.start(), match.end()) - match.end()
+        right = min(source_match.end(), end) - match.end()
+        for index in range(left, right):
+            chars[index] = " "
+    tail = "".join(chars).strip(" \t\r\n.,;:")
+    while True:
+        connector = re.match(r"(?i)(?:and|then|also)\s+", tail)
+        if connector is None:
+            break
+        tail = tail[connector.end() :].strip(" \t\r\n.,;:")
+    return tail, match.end(), end
+
+
+def _percentage_is_scale_scoped(tail: str) -> bool:
+    """Authorize scale interpretation only when the percentage names its object."""
+    numbers = tuple(_SCALE_NUMBER_RE.finditer(tail))
+    if len(numbers) != 1:
+        return False
+    number = numbers[0]
+    if not tail[number.end() :].lstrip().startswith("%"):
+        return False
+    if _SCALE_ENDPOINT_LANGUAGE_RE.search(tail) is not None:
+        return False
+    scale_object = re.search(r"\bscale\s+by\s+$", tail[: number.start()], re.IGNORECASE)
+    scale_geometry = (
+        re.search(r"\bmidpoint\b", tail, re.IGNORECASE) is not None
+        and re.search(r"\beither\s+side\b", tail, re.IGNORECASE) is not None
+    )
+    return scale_object is not None or scale_geometry
 
 
 def _append_conflicts(obligations: list[RequestObligation]) -> tuple[RequestObligation, ...]:
@@ -1490,6 +1578,48 @@ def extract_supported_obligations(request: str) -> tuple[RequestObligation, ...]
                     value=target.strip(),
                 )
             )
+            has_scale_range = any(
+                range_match.start() < match.end() and match.start() < range_match.end()
+                for range_pattern in (_SCALE_RE, _SCALE_CLAUSE_RE, _SCALE_PREFIX_RANGE_RE)
+                for range_match in range_pattern.finditer(request)
+            )
+            if pattern is _SCALE_TARGET_RE and not has_scale_range:
+                scale_kind = match.group("kind").casefold()
+                if scale_kind == "logarithmic":
+                    scale_kind = "log"
+                scale_fact = _make_obligation(
+                    request=request,
+                    request_sha256=request_sha256,
+                    match=match,
+                    kind=ObligationKind.EXPLICIT_FIELD,
+                    owner_kind=OwnerKind.BINDING,
+                    owner_ref="request",
+                    field="scale_kind",
+                    value=scale_kind,
+                )
+                tail, tail_start, tail_end = _scale_target_tail(request, match)
+                if not tail:
+                    preservation_marker = scale_fact.provenance[0].model_copy(
+                        update={"derivation": "PRESERVE_EXISTING_STATE"}
+                    )
+                    scale_fact = scale_fact.model_copy(
+                        update={"provenance": (*scale_fact.provenance, preservation_marker)}
+                    )
+                    obligations.append(scale_fact)
+                else:
+                    is_percentage = _percentage_is_scale_scoped(tail)
+                    obligations.append(scale_fact)
+                    obligations.extend(
+                        _unresolved_scale_endpoint_obligations(
+                            request,
+                            request_sha256,
+                            start=tail_start,
+                            end=tail_end,
+                            derivation=(
+                                "MODEL_SCIENTIFIC_INTERPRETATION" if is_percentage else "DIRECT"
+                            ),
+                        )
+                    )
     targeted_channel_spans: set[tuple[int, int]] = set()
     for match in _TARGET_CHANNEL_RE.finditer(request):
         targeted_channel_spans.add(match.span())
@@ -2281,6 +2411,40 @@ def verify_standalone_baseline_split(request: str, compilation: RequestCompilati
     verify_anchor_coverage(request, requirements)
 
 
+def _has_invalid_explicit_scale(obligations: Sequence[RequestObligation]) -> bool:
+    """Identify explicit complete scale triples rejected by the canonical scale model."""
+    from .section_semantics import SemanticScale
+
+    fields = {"scale_kind", "scale_minimum", "scale_maximum"}
+    grouped: dict[tuple[str, str | None], list[RequestObligation]] = {}
+    for item in obligations:
+        if (
+            item.owner_kind is OwnerKind.BINDING
+            and item.field in fields
+            and item.state is ObligationState.SET
+            and item.kind is ObligationKind.EXPLICIT_FIELD
+        ):
+            grouped.setdefault((item.owner_ref, item.slot_key), []).append(item)
+    for facts in grouped.values():
+        by_field = {
+            field: {fact.value for fact in facts if fact.field == field} for field in fields
+        }
+        if any(len(values) != 1 for values in by_field.values()):
+            continue
+        values = {field: next(iter(field_values)) for field, field_values in by_field.items()}
+        try:
+            SemanticScale.model_validate(
+                {
+                    "kind": values["scale_kind"],
+                    "minimum": values["scale_minimum"],
+                    "maximum": values["scale_maximum"],
+                }
+            )
+        except ValidationError:
+            return True
+    return False
+
+
 def compile_request_contract(request: str) -> RequestCompilationResult:
     """Compile request facts once and independently verify supported coverage."""
     if not isinstance(request, str) or not request.strip():
@@ -2418,6 +2582,20 @@ def compile_request_contract(request: str) -> RequestCompilationResult:
         diagnostics.append("conflicting_request_values")
     elif not obligations and not scopes.scopes and not anchors:
         status = RequestCompilationStatus.NO_SUPPORTED_SEMANTICS
+    elif status is RequestCompilationStatus.EXTRACTION_COMPLETE and _has_invalid_explicit_scale(
+        obligations
+    ):
+        status = RequestCompilationStatus.UNRESOLVED_SUPPORTED
+        diagnostics.append("explicit_scale_requires_clarification")
+    elif status is RequestCompilationStatus.EXTRACTION_COMPLETE and any(
+        item.owner_kind is OwnerKind.BINDING
+        and item.field in {"scale_minimum", "scale_maximum"}
+        and item.state is ObligationState.UNRESOLVED
+        and any(provenance.derivation == "DIRECT" for provenance in item.provenance)
+        for item in obligations
+    ):
+        status = RequestCompilationStatus.UNRESOLVED_SUPPORTED
+        diagnostics.append("scale_interpretation_requires_clarification")
 
     requirement_set = CanonicalRequirementSet(
         request_sha256=request_sha256,
@@ -3516,6 +3694,50 @@ def _validate_sparse_binding_context(
     raise ValueError("Sparse binding context does not satisfy the request obligation.")
 
 
+def model_interpreted_scale_endpoint_ids(
+    obligations: Sequence[RequestObligation],
+) -> frozenset[str]:
+    """Return only a complete provenance-bound pair of model-owned scale endpoints."""
+    unresolved = tuple(item for item in obligations if item.state is ObligationState.UNRESOLVED)
+    if len(unresolved) != 2:
+        return frozenset()
+    if {item.field for item in unresolved} != {"scale_minimum", "scale_maximum"}:
+        return frozenset()
+    first = unresolved[0]
+    if any(
+        item.kind is not ObligationKind.EXPLICIT_FIELD
+        or item.owner_kind is not OwnerKind.BINDING
+        or item.owner_ref != first.owner_ref
+        or item.scope != first.scope
+        or item.scope_key != first.scope_key
+        or item.slot_key != first.slot_key
+        or item.request_sha256 != first.request_sha256
+        or item.start_byte != first.start_byte
+        or item.end_byte != first.end_byte
+        or item.span_sha256 != first.span_sha256
+        or not item.provenance
+        or any(
+            evidence.derivation != "MODEL_SCIENTIFIC_INTERPRETATION"
+            or evidence.request_sha256 != item.request_sha256
+            or evidence.start_byte != item.start_byte
+            or evidence.end_byte != item.end_byte
+            or evidence.span_sha256 != item.span_sha256
+            for evidence in item.provenance
+        )
+        for item in unresolved
+    ):
+        return frozenset()
+    return frozenset(item.requirement_id for item in unresolved)
+
+
+def is_model_interpreted_scale_endpoint(
+    item: RequestObligation,
+    obligations: Sequence[RequestObligation],
+) -> bool:
+    """Check exact membership in the complete compiler-authorized endpoint pair."""
+    return item.requirement_id in model_interpreted_scale_endpoint_ids(obligations)
+
+
 def validate_section_obligations(
     action: SectionSemanticAction,
     obligations: tuple[RequestObligation, ...],
@@ -3889,8 +4111,18 @@ def _validate_existing_curve_scale_obligations(
         "scale_minimum": float(action.scale.minimum),
         "scale_maximum": float(action.scale.maximum),
     }
+    interpreted_endpoint_ids = model_interpreted_scale_endpoint_ids(obligations)
+    if interpreted_endpoint_ids and (
+        not math.isfinite(scale_values["scale_minimum"])
+        or not math.isfinite(scale_values["scale_maximum"])
+        or scale_values["scale_minimum"] >= scale_values["scale_maximum"]
+    ):
+        raise ValueError("Model-interpreted scale endpoints are not a valid ordered pair.")
     for item in obligations:
-        if item.state in {ObligationState.CONFLICTING, ObligationState.UNRESOLVED}:
+        if item.state is ObligationState.CONFLICTING or (
+            item.state is ObligationState.UNRESOLVED
+            and item.requirement_id not in interpreted_endpoint_ids
+        ):
             raise ValueError("Request obligation is unresolved or conflicting.")
         if item.state is ObligationState.FORBIDDEN:
             if (
@@ -3925,6 +4157,10 @@ def _validate_existing_curve_scale_obligations(
             actual = target.label
         else:
             raise ValueError(f"Existing-curve update cannot satisfy {item.field}.")
+        if item.requirement_id in interpreted_endpoint_ids:
+            if item.field not in {"scale_minimum", "scale_maximum"}:
+                raise ValueError("Only scale endpoints may be model-interpreted.")
+            continue
         expected = item.value
         if item.field == "scale_kind" and actual is not None:
             actual = str(actual).casefold()
@@ -3964,9 +4200,19 @@ def verify_lowered_existing_curve_obligations(
         "scale_minimum": float(binding.scale.minimum),
         "scale_maximum": float(binding.scale.maximum),
     }
+    interpreted_endpoint_ids = model_interpreted_scale_endpoint_ids(obligations)
+    action_scale = getattr(action, "scale", None)
     for item in obligations:
         if item.owner_kind is OwnerKind.BINDING and item.field in actual:
-            expected = item.value
+            if item.state is ObligationState.UNRESOLVED:
+                if item.requirement_id not in interpreted_endpoint_ids or action_scale is None:
+                    raise ValueError("Lowered scale contains an unauthorized unresolved endpoint.")
+                expected = getattr(
+                    action_scale,
+                    "minimum" if item.field == "scale_minimum" else "maximum",
+                )
+            else:
+                expected = item.value
             if item.field == "scale_kind":
                 expected = str(expected).casefold()
             if actual[item.field] != expected:
@@ -4202,6 +4448,110 @@ def _verify_between_curves_fill_obligation(
         )
 
 
+def _verified_interpreted_scale_endpoint(
+    item: RequestObligation,
+    obligations: tuple[RequestObligation, ...],
+    *,
+    candidate_sections: list[dict[str, Any]],
+    candidate_binding: dict[str, Any],
+    before: object | None,
+    grounded_operations: Sequence[object],
+) -> float:
+    """Verify one interpreted endpoint against its exact update and saved state."""
+    if (
+        item.requirement_id not in model_interpreted_scale_endpoint_ids(obligations)
+        or item.field not in {"scale_minimum", "scale_maximum"}
+        or before is None
+    ):
+        raise ValueError("Unresolved scale endpoint lacks its bounded interpretation authority.")
+
+    binding_id = str(candidate_binding.get("binding_id", candidate_binding.get("id", "")))
+    candidate_locations = [
+        (section, track, binding)
+        for section in candidate_sections
+        for track in section.get("tracks", ())
+        for binding in track.get("bindings", ())
+        if str(binding.get("binding_id", binding.get("id", ""))) == binding_id
+    ]
+    if len(candidate_locations) != 1 or not binding_id:
+        raise ValueError("Interpreted scale target is not one saved binding.")
+    candidate_section, candidate_track, candidate_binding = candidate_locations[0]
+
+    before_dump = before.model_dump(mode="json")
+    prior_locations = [
+        (section, track, binding)
+        for section in before_dump.get("sections", ())
+        for track in section.get("tracks", ())
+        for binding in track.get("bindings", ())
+        if str(binding.get("binding_id", binding.get("id", ""))) == binding_id
+    ]
+    if len(prior_locations) != 1:
+        raise ValueError("Interpreted scale target is not one pre-existing binding.")
+    prior_section, prior_track, prior_binding = prior_locations[0]
+    if (
+        prior_section.get("id") != candidate_section.get("id")
+        or prior_track.get("id") != candidate_track.get("id")
+        or prior_binding.get("channel") != candidate_binding.get("channel")
+        or prior_binding.get("physical_ref") != candidate_binding.get("physical_ref")
+    ):
+        raise ValueError("Interpreted scale update changed the pre-existing target identity.")
+
+    exact_updates = []
+    for operation in grounded_operations:
+        object_kind = str(getattr(operation, "object_kind", "")).casefold().rsplit(".", 1)[-1]
+        action = str(getattr(operation, "action", "")).casefold().rsplit(".", 1)[-1]
+        if (
+            object_kind == "curve_binding"
+            and action == "update"
+            and getattr(operation, "object_id", None) == binding_id
+            and getattr(operation, "section_id", None) == candidate_section.get("id")
+            and getattr(operation, "track_id", None) == candidate_track.get("id")
+        ):
+            exact_updates.append(operation)
+    if len(exact_updates) != 1:
+        raise ValueError("Interpreted scale endpoint lacks one grounded target update.")
+
+    payload = getattr(exact_updates[0], "payload", {})
+    patch = payload.get("patch") if isinstance(payload, Mapping) else None
+    scale_patch = patch.get("scale") if isinstance(patch, Mapping) else None
+    saved_scale = candidate_binding.get("scale")
+    if not isinstance(scale_patch, Mapping) or not isinstance(saved_scale, Mapping):
+        raise ValueError("Grounded scale update or saved scale is incomplete.")
+    if not {"kind", "minimum", "maximum"}.issubset(scale_patch):
+        raise ValueError("Grounded scale update lacks its complete interpreted scale.")
+
+    minimum = scale_patch["minimum"]
+    maximum = scale_patch["maximum"]
+    if (
+        isinstance(minimum, bool)
+        or not isinstance(minimum, (int, float))
+        or isinstance(maximum, bool)
+        or not isinstance(maximum, (int, float))
+        or not math.isfinite(float(minimum))
+        or not math.isfinite(float(maximum))
+        or minimum >= maximum
+    ):
+        raise ValueError("Grounded interpreted scale endpoints are not finite and ordered.")
+
+    saved_kind = saved_scale.get("kind")
+    if (
+        not isinstance(saved_kind, str)
+        or str(scale_patch["kind"]).casefold() != saved_kind.casefold()
+    ):
+        raise ValueError("Saved scale kind differs from its grounded update.")
+    expected_key = "minimum" if item.field == "scale_minimum" else "maximum"
+    expected_value = float(scale_patch[expected_key])
+    saved_value = saved_scale.get(expected_key)
+    if (
+        isinstance(saved_value, bool)
+        or not isinstance(saved_value, (int, float))
+        or not math.isfinite(float(saved_value))
+        or float(saved_value) != expected_value
+    ):
+        raise ValueError("Saved scale endpoint differs from its grounded update.")
+    return expected_value
+
+
 def verify_document_obligations(
     document: object,
     obligations: tuple[RequestObligation, ...],
@@ -4247,11 +4597,18 @@ def verify_document_obligations(
         if any(fact.field == "kind" and fact.value == "between_curves" for fact in facts)
     }
     verified_between_fills: set[tuple[str | None, str]] = set()
+    interpreted_scale_endpoint_ids = model_interpreted_scale_endpoint_ids(obligations)
     for item in obligations:
         if item.owner_kind is OwnerKind.REPORT:
             continue
         scoped_sections = _document_sections_for_obligation(sections, item)
-        if item.state in {ObligationState.CONFLICTING, ObligationState.UNRESOLVED}:
+        if item.state is ObligationState.CONFLICTING:
+            raise ValueError("Candidate contains unresolved request obligations.")
+        if item.state is ObligationState.UNRESOLVED and (
+            item.requirement_id not in interpreted_scale_endpoint_ids
+            or item.owner_kind is not OwnerKind.BINDING
+            or item.field not in {"scale_minimum", "scale_maximum"}
+        ):
             raise ValueError("Candidate contains unresolved request obligations.")
         if item.state is ObligationState.FORBIDDEN:
             if item.owner_kind is OwnerKind.BINDING and item.field == "channel":
@@ -4628,7 +4985,20 @@ def verify_document_obligations(
             actual = scale.get(key) if isinstance(scale, dict) else None
             if item.field == "scale_kind" and actual is not None:
                 actual = str(actual).casefold()
-            if actual != item.value:
+            if item.state is ObligationState.UNRESOLVED:
+                if len(matches) != 1:
+                    raise ValueError("Post-lowering interpreted scale target is unresolved.")
+                expected = _verified_interpreted_scale_endpoint(
+                    item,
+                    obligations,
+                    candidate_sections=sections,
+                    candidate_binding=matches[0],
+                    before=before,
+                    grounded_operations=grounded_operations,
+                )
+                if actual is None or isinstance(actual, bool) or float(actual) != expected:
+                    raise ValueError("Post-lowering interpreted scale endpoint failed.")
+            elif actual != item.value:
                 raise ValueError(f"Post-lowering scale {item.field} obligation failed.")
         if item.owner_kind is OwnerKind.SOURCE and item.field == "source":
             sources = [

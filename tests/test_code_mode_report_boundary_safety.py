@@ -702,7 +702,7 @@ def test_graph_report_repair_runs_before_report_worker() -> None:
 
 
 def test_graph_section_only_cleanup_skips_report_worker() -> None:
-    """Section-only repair removes the report work before dispatch."""
+    """Section-only repair removes report work and rejects its ungrounded task."""
     plan = _plan(
         report_task=ReportTask(goal="spurious report", capability_ids=("report.standard",)),
         section_tasks=(_section_task("section.log_plot", "track.normal", "binding.curve"),),
@@ -710,18 +710,21 @@ def test_graph_section_only_cleanup_skips_report_worker() -> None:
     workers = _Workers()
     enricher = _Enricher()
     result = _compile(plan, "Show the density curve in one log view.", workers, enricher)
-    assert result.success is True
+    assert result.success is False
     assert workers.report_calls == []
-    assert len(workers.section_calls) == 1
+    assert workers.section_calls == []
     assert enricher.plans[0].report_task is None
     assert any(
         diagnostic.code == "report_boundary_safety.unrequested_report_task_removed"
         for diagnostic in result.diagnostics
     )
+    assert any(
+        diagnostic.code == "section_work_action_ambiguous" for diagnostic in result.diagnostics
+    )
 
 
 def test_graph_mixed_repair_keeps_both_work_units() -> None:
-    """Mixed intent adds the report capability without changing section work."""
+    """Mixed repair retains both scopes, then rejects ungrounded section work."""
     section = _section_task("section.log_plot", "track.normal", "binding.curve")
     plan = _plan(report_task=ReportTask(goal="prepare memo"), section_tasks=(section,))
     workers = _Workers()
@@ -732,9 +735,12 @@ def test_graph_mixed_repair_keeps_both_work_units() -> None:
         workers,
         enricher,
     )
-    assert result.success is True
+    assert result.success is False
     assert len(workers.report_calls) == 1
-    assert len(workers.section_calls) == 1
+    assert workers.section_calls == []
+    assert any(
+        diagnostic.code == "section_work_action_ambiguous" for diagnostic in result.diagnostics
+    )
     assert enricher.plans[0].section_tasks == (section,)
 
 
@@ -784,7 +790,7 @@ def test_reference_safety_failure_prevents_report_boundary_and_workers() -> None
 
 
 def test_composed_safety_layers_preserve_order_and_emit_both_warnings() -> None:
-    """CM-58.1 runs before CM-58.2 and both repairs reach enrichment."""
+    """Both ordered repairs reach enrichment before ungrounded work fails closed."""
     section = _section_task(
         "section.log_plot",
         "track.reference",
@@ -798,8 +804,9 @@ def test_composed_safety_layers_preserve_order_and_emit_both_warnings() -> None:
     workers = _Workers()
     enricher = _Enricher()
     result = _compile(plan, "Show the curve in one log view.", workers, enricher)
-    assert result.success is True
+    assert result.success is False
     assert workers.report_calls == []
+    assert workers.section_calls == []
     assert enricher.plans[0].report_task is None
     assert enricher.plans[0].section_tasks[0].capability_ids == (
         "section.log_plot",
@@ -812,3 +819,6 @@ def test_composed_safety_layers_preserve_order_and_emit_both_warnings() -> None:
         if diagnostic.stage in {"capability_safety", "report_boundary_safety"}
     ]
     assert safety_stages == ["capability_safety", "report_boundary_safety"]
+    assert any(
+        diagnostic.code == "section_work_action_ambiguous" for diagnostic in result.diagnostics
+    )

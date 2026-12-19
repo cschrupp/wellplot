@@ -76,6 +76,7 @@ class CompileDiagnostic(_CompileModel):
     stage: str = Field(min_length=1)
     code: str = Field(min_length=1)
     message: str = Field(min_length=1)
+    operation_issue: dict[str, object] | None = None
     physical_choices: tuple[dict[str, object], ...] = ()
     candidate_details: tuple[dict[str, object], ...] = ()
     severity: CompileDiagnosticSeverity = CompileDiagnosticSeverity.ERROR
@@ -413,6 +414,7 @@ def _semantic_diagnostic(
     return CompileDiagnostic(
         stage=diagnostic.stage,
         code=diagnostic.code or "program.unknown",
+        operation_issue=diagnostic.operation_issue,
         physical_choices=diagnostic.physical_choices,
         message=diagnostic.message,
         severity=CompileDiagnosticSeverity(diagnostic.severity.value),
