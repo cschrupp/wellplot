@@ -1,0 +1,100 @@
+{
+  "profile_id": "S06-PQ-H01",
+  "status": "FROZEN_PROFILE_NOT_AUTHORIZED",
+  "accepted_checkpoint": "fe6c755d858eaf401fde7bba29681d8143efd9a8",
+  "production_manifest_sha256": "e60a6b55205cb49c445610b1e5bf5cc0536f87160ae16ba38387412a6d9add27",
+  "runtime": {
+    "provider": "openai_compat",
+    "model": "qwen4-35b-a3b-ud-q4_k_xl",
+    "base_url": "http://192.168.2.140:8080/v1",
+    "project_config_fingerprint_sha256": "14357a627f060572e73a822ab9efe9ed3a6cca6727b7247361a2a5adfa5bd498",
+    "runtime_defaults_sha256": "2e086e33a95c7d0b2077a1ffc7185fc47e261cec3ec4b23e637722892bc68b4e",
+    "endpoint_identity": {
+      "model_catalog": ["qwen4-35b-a3b-ud-q4_k_xl"],
+      "model_path_basename": "Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf",
+      "model_path_fingerprint_sha256": "d1e1fcee8e4ed5e52f4cd8958e5440c95cf1a9079d8090736156b61e63ad08c5",
+      "context_size": 65536,
+      "build_info": "PolyStrata 0.1.66",
+      "total_slots": 1,
+      "chat_template_sha256": "50383841da44f207c2963a785171af043576cd160e905140878537cf72dd4e78",
+      "runtime_defaults_sha256": "2e086e33a95c7d0b2077a1ffc7185fc47e261cec3ec4b23e637722892bc68b4e",
+      "structured_output_contract": "json_schema",
+      "gguf_byte_identity": "NOT_AVAILABLE"
+    },
+    "context_tokens": 65536,
+    "max_output_tokens": 16384,
+    "temperature": 0.0,
+    "thinking_controls": {
+      "chat_template_kwargs": {"enable_thinking": false},
+      "reasoning_effort": "off"
+    },
+    "sdk_retries": 0,
+    "transport_retries": 0,
+    "timeout_seconds": 900,
+    "structured_output_contract": "json_schema"
+  },
+  "limits": {
+    "case_count": 3,
+    "first_pass_generations_per_case": 2,
+    "logical_generations_per_case": 4,
+    "logical_generations_total": 12,
+    "physical_attempts_total": 12,
+    "role_generations_per_case": {
+      "planner": 2,
+      "report_worker": 2,
+      "section_worker": 2,
+      "response_agent": 0
+    },
+    "publications_per_case": 1,
+    "response_agent_generations": 0
+  },
+  "source": {
+    "relative_path": "tests/fixtures/s06_pq/fixture.las",
+    "sha256": "564f89caa6a35742cfb91feba6511ab8eb0b7036a98af1541e2b6786bc7eca25"
+  },
+  "starting_document_template": {
+    "relative_path": "tests/fixtures/s06_pq/starting_template.log.yaml",
+    "sha256": "e47692c85b23d8c1923447a4398b07425b6fb11614819fc8ca5135f81e0e2447"
+  },
+  "cases": [
+    {
+      "case_id": "PQ-S01",
+      "request": "Add GR to Main.",
+      "starting_variant": "no_gr_binding",
+      "expected": {
+        "operation_family": "add_scalar_curve",
+        "target_track_title": "Main",
+        "channel": "GR",
+        "curve_index": 3,
+        "color": "#008000",
+        "scale": {"kind": "linear", "minimum": 0.0, "maximum": 150.0}
+      }
+    },
+    {
+      "case_id": "PQ-S02",
+      "request": "In Main Log, set the GR curve to a linear scale expanded by approximately 25% on either side of its current midpoint.",
+      "starting_variant": "existing_gr_scale_0_100",
+      "expected": {
+        "operation_family": "update_curve_scale",
+        "target_track_title": "GR",
+        "binding_id": "pq-gr-existing",
+        "channel": "GR",
+        "curve_index": 3,
+        "scale": {"kind": "linear", "minimum": -25.0, "maximum": 125.0},
+        "absolute_tolerance": 1e-9,
+        "relative_tolerance": 0.0
+      }
+    },
+    {
+      "case_id": "PQ-S03",
+      "request": "Set the report metadata to:\nCompany: Compiler Lab.",
+      "starting_variant": "company_original",
+      "expected": {
+        "operation_family": "set_report_metadata",
+        "report_field": "company",
+        "starting_value": "Original Company",
+        "final_value": "Compiler Lab"
+      }
+    }
+  ]
+}

@@ -40,10 +40,25 @@ def _smoke_004_responses() -> dict[str, str]:
     return responses
 
 
+def _test_bound_proposal(
+    proposal: dict[str, object], tmp_path: Path
+) -> tuple[dict[str, object], Path]:
+    """Bind a temporary test proposal to the current harness identity."""
+    bound = dict(proposal)
+    bound["qualified_harness_sha256"] = d5._notebook_smoke_harness_sha256(REPO_ROOT)
+    bound["production_manifest_sha256"] = d5._sha256_file(
+        REPO_ROOT / "docs/architecture/D5_SINGLE_ENGINE_PRODUCTION_MANIFEST.json"
+    )
+    proposal_path = tmp_path / "cbl-notebook-smoke-proposal.json"
+    proposal_path.parent.mkdir(parents=True, exist_ok=True)
+    proposal_path.write_text(json.dumps(bound), encoding="utf-8")
+    return bound, proposal_path
+
+
 def _build_smoke_context(
-    proposal: dict[str, object], artifact_root: Path
+    proposal: dict[str, object], artifact_root: Path, proposal_path: Path
 ) -> tuple[d5.D5Authorization, dict[str, object]]:
-    """Create a provider-free copy of the explicit Smoke 004 proposal."""
+    """Create provider-free authorization for a temporary frozen-input copy."""
     runtime = proposal["runtime"]
     runtime_fixture = json.loads(
         (REPO_ROOT / "tests/fixtures/cbl_runtime_defaults_diagnostic.json").read_text(
@@ -88,9 +103,7 @@ def _build_smoke_context(
         runtime_defaults_sha256=runtime_defaults_sha256,
         endpoint_identity=endpoint_identity,
         notebook_smoke_mode=d5.CBL_NOTEBOOK_SMOKE_MODE,
-        notebook_smoke_proposal_sha256=d5._sha256_file(
-            REPO_ROOT / d5.CBL_NOTEBOOK_SMOKE_PROPOSAL_PATH
-        ),
+        notebook_smoke_proposal_sha256=d5._sha256_file(proposal_path),
         notebook_smoke_harness_sha256=d5._notebook_smoke_harness_sha256(REPO_ROOT),
         notebook_smoke_worktree_porcelain_sha256=hashlib.sha256(
             d5._git_porcelain_raw(REPO_ROOT).encode("utf-8")
@@ -109,8 +122,7 @@ def _mock_generation_transport(
     requests: list[dict[str, object]],
     handler_errors: list[str],
     reject_planner: bool = False,
-    captured_responses: dict[str, str] | None = None,
-    correct_section_binding_identity: bool = False,
+    wrong_section_operation_handle: bool = False,
 ) -> object:
     """Build only the provider HTTP transport; all notebook work stays real."""
 
@@ -121,60 +133,30 @@ def _mock_generation_transport(
             schema = body["response_format"]["json_schema"]["name"]
             content: str | None = None
             if schema == "PlannerWirePlan":
-                if captured_responses is not None and not reject_planner:
-                    content = captured_responses["planner"]
-                else:
-                    value = (
-                        {"invalid": "planner"}
-                        if reject_planner
-                        else json.loads(captured_planner_response)
-                    )
+                value = (
+                    {"invalid": "planner"}
+                    if reject_planner
+                    else json.loads(captured_planner_response)
+                )
             elif schema == "ReportSemanticResponse":
-                if captured_responses is not None:
-                    content = captured_responses["report_worker"]
-                else:
-                    value = {
-                        "general_fields": [
-                            {"slot_id": "general.well", "value": "CBL Engineering Smoke"}
-                        ]
-                    }
-            elif schema == "AddBindingAction":
-                context = json.loads(body["messages"][1]["content"])
-                contract = context["section_work_contract"]
-                (binding,) = contract["required_bindings"]
-                if captured_responses is not None:
-                    content = captured_responses["section_worker"]
-                    if correct_section_binding_identity:
-                        old = '"semantic_id":"source-1.CBL"'
-                        new = f'"semantic_id":{json.dumps(binding["handle"])}'
-                        if content.count(old) != 1:
-                            raise AssertionError("captured section response identity changed")
-                        content = content.replace(old, new, 1)
-                else:
-                    value = {
-                        "action": "add_binding",
-                        "target": {"handle": contract["target_handle"]},
-                        "binding": {"semantic_id": binding["handle"], "channel": "CBL"},
-                    }
-            elif schema in {"ReconstructSectionAction", "SectionSpecialistObservation"}:
-                context = json.loads(body["messages"][1]["content"])
-                contract = context["section_work_contract"]
                 value = {
-                    "action": "reconstruct",
-                    "section": {
-                        "title": "Main Pass",
-                        "source_candidate": contract["source_handle"],
-                        "tracks": [
-                            {
-                                "semantic_id": "combo",
-                                "kind": "normal",
-                                "title": "Combo",
-                                "width_mm": 50,
-                                "bindings": [{"semantic_id": "cbl", "channel": "CBL"}],
-                            }
-                        ],
-                    },
+                    "general_fields": [
+                        {"slot_id": "general.well", "value": "CBL Engineering Smoke"}
+                    ]
                 }
+            elif schema == "SparseOperationBatchResponse":
+                context = json.loads(body["messages"][1]["content"])
+                descriptors = context["operation_descriptors"]
+                invocations = []
+                for descriptor in descriptors:
+                    handle = descriptor["operation_handle"]
+                    if (
+                        wrong_section_operation_handle
+                        and descriptor["family"] == "add_scalar_curve"
+                    ):
+                        handle = "unissued-section-operation"
+                    invocations.append({"operation_handle": handle, "arguments": {}})
+                value = {"outcome": "invoke", "invocations": invocations}
             else:
                 raise AssertionError(f"unexpected schema: {schema}")
             return httpx.Response(
@@ -218,10 +200,9 @@ def _run_notebook_smoke(
     readiness_failure: bool = False,
     static_failure: bool = False,
     consumed_namespace: bool = False,
-    captured_responses: dict[str, str] | None = None,
-    correct_section_binding_identity: bool = False,
+    wrong_section_operation_handle: bool = False,
 ) -> tuple[dict[str, object], d5.EvidencePaths, list[dict[str, object]], list[bool]]:
-    proposal = _proposal()
+    proposal, proposal_path = _test_bound_proposal(_proposal(), tmp_path)
     planner_response = (
         (REPO_ROOT / "tests/fixtures/cbl_engineering_smoke_002_planner_response.json")
         .read_text(encoding="utf-8")
@@ -232,7 +213,7 @@ def _run_notebook_smoke(
     )
     assert all("source_hints" not in task for task in json.loads(planner_response)["section_tasks"])
     paths = d5.EvidencePaths(tmp_path / "evidence", str(proposal["namespace"]))
-    authorization, props = _build_smoke_context(proposal, paths.root)
+    authorization, props = _build_smoke_context(proposal, paths.root, proposal_path)
     if consumed_namespace:
         paths.root.mkdir(parents=True)
         paths.terminal.write_text("consumed", encoding="utf-8")
@@ -247,8 +228,7 @@ def _run_notebook_smoke(
         requests=requests,
         handler_errors=handler_errors,
         reject_planner=reject_planner,
-        captured_responses=captured_responses,
-        correct_section_binding_identity=correct_section_binding_identity,
+        wrong_section_operation_handle=wrong_section_operation_handle,
     )
     adapters: list[object] = []
 
@@ -303,6 +283,7 @@ def _run_notebook_smoke(
         return {"status": "PASS"}
 
     with pytest.MonkeyPatch.context() as monkeypatch:
+        monkeypatch.setattr(d5, "CBL_NOTEBOOK_SMOKE_PROPOSAL_PATH", proposal_path)
         monkeypatch.setattr(
             d5,
             "_load_planner_population",
@@ -406,7 +387,11 @@ def test_cbl_engineering_notebook_smoke_uses_canonical_runner_and_custody(
     )
     assert len(requests) == 3
     schemas = [item["response_format"]["json_schema"]["name"] for item in requests]
-    assert schemas == ["PlannerWirePlan", "ReportSemanticResponse", "AddBindingAction"]
+    assert schemas == [
+        "PlannerWirePlan",
+        "ReportSemanticResponse",
+        "SparseOperationBatchResponse",
+    ]
     assert all(item["model"] == proposal["runtime"]["model"] for item in requests)
     assert all(item["temperature"] == 0 for item in requests)
     assert all(item["max_completion_tokens"] == 4096 for item in requests)
@@ -442,13 +427,14 @@ def test_cbl_engineering_notebook_smoke_uses_canonical_runner_and_custody(
     )
     assert "both report_task and the matching section_tasks" in compiled_context["guidance"]
     section_context = json.loads(requests[2]["messages"][1]["content"])
-    source_facts = section_context["section_work_contract"]["source_facts"]
-    assert [source["name"] for source in source_facts] == ["CBL_Main.dlis"]
-    assert any(
-        channel["mnemonic"] == "CBL" and channel["unit"] == "mV"
-        for source in source_facts
-        for channel in source["channels"]
-    )
+    (section_descriptor,) = section_context["operation_descriptors"]
+    descriptor_parameters = {item["name"]: item for item in section_descriptor["parameters"]}
+    assert section_descriptor["family"] == "add_scalar_curve"
+    assert descriptor_parameters["channel"]["value"] == "CBL"
+    assert descriptor_parameters["channel"]["unit"] == "mV"
+    assert descriptor_parameters["source"]["owner"] == "HOST_IDENTITY"
+    assert descriptor_parameters["target"]["owner"] == "HOST_IDENTITY"
+    assert descriptor_parameters["binding_id"]["owner"] == "HOST_IDENTITY"
 
     model_io_rows = [
         json.loads(line) for line in paths.model_io.read_text().splitlines() if line.strip()
@@ -470,18 +456,15 @@ def test_cbl_engineering_notebook_smoke_uses_canonical_runner_and_custody(
     assert state["model"] == proposal["runtime"]["model"]
 
 
-@pytest.mark.parametrize("correct_binding_identity", [False, True])
-def test_smoke_004_captured_responses_replay_through_canonical_notebook(
+@pytest.mark.parametrize("wrong_handle", [True, False])
+def test_sparse_worker_operation_handle_is_host_bound(
     tmp_path: Path,
-    correct_binding_identity: bool,
+    wrong_handle: bool,
 ) -> None:
-    """Preserve the live failure and isolate only its host-handle mismatch."""
-    captured = _smoke_004_responses()
-    original_section = captured["section_worker"]
+    """The current sparse response accepts only issued handles and publishes atomically."""
     result, paths, requests, run_calls = _run_notebook_smoke(
         tmp_path=tmp_path,
-        captured_responses=captured,
-        correct_section_binding_identity=correct_binding_identity,
+        wrong_section_operation_handle=wrong_handle,
     )
 
     assert run_calls == [True]
@@ -494,22 +477,17 @@ def test_smoke_004_captured_responses_replay_through_canonical_notebook(
     assert [request["response_format"]["json_schema"]["name"] for request in requests[:3]] == [
         "PlannerWirePlan",
         "ReportSemanticResponse",
-        "AddBindingAction",
+        "SparseOperationBatchResponse",
     ]
     section_context = json.loads(requests[2]["messages"][1]["content"])
-    contract = section_context["section_work_contract"]
-    (required_binding,) = contract["required_bindings"]
-    assert required_binding["handle"] != contract["source_handle"]
-    assert required_binding["channel"] == "CBL"
+    (descriptor,) = section_context["operation_descriptors"]
+    assert descriptor["family"] == "add_scalar_curve"
+    assert descriptor["parameters"][0]["name"] == "channel"
+    assert descriptor["parameters"][0]["value"] == "CBL"
+    assert descriptor["parameters"][0]["owner"] == "COMPILER_ESTABLISHED_FACT"
     system_prompt = requests[2]["messages"][0]["content"]
-    assert "required_bindings[].handle verbatim" in system_prompt
-    assert "source_handle and the channel mnemonic are not binding identities" in system_prompt
-    assert (
-        "source_handle identifies a source only"
-        in section_context["authority_rules"]["binding_identity"]
-    )
-    assert "source-1.CBL" not in system_prompt
-    assert "request.binding.1" not in system_prompt
+    assert "host-issued operation handle" in system_prompt
+    assert "binding_id" in json.dumps(descriptor)
 
     model_io_rows = [
         json.loads(line) for line in paths.model_io.read_text(encoding="utf-8").splitlines()
@@ -519,27 +497,22 @@ def test_smoke_004_captured_responses_replay_through_canonical_notebook(
         for row in model_io_rows
         if row.get("event") == "physical_response" and row.get("role") == "section_worker"
     )
-    if not correct_binding_identity:
-        assert section_response == original_section
+    section_payload = json.loads(section_response)
+    if wrong_handle:
         assert result["status"] == "SMOKE_FAIL"
         assert result["publication_count"] == 0
         assert result["transaction_postconditions"]["diagnostics"]
         (diagnostic,) = result["transaction_postconditions"]["diagnostics"]
-        assert diagnostic["code"] == "worker_contract_binding_mismatch"
+        assert diagnostic["stage"] == "semantic_worker"
         assert diagnostic["worker_kind"] == "section"
         assert result["transaction_postconditions"]["failed_stage"] == diagnostic["stage"]
-        assert result["transaction_postconditions"]["failed_stage"] is not None
         turn_record = json.loads(paths.evidence.read_text(encoding="utf-8").splitlines()[-1])
         assert turn_record["transaction_postconditions"]["diagnostics"] == [diagnostic]
         assert turn_record["transaction_postconditions"]["failed_stage"] == diagnostic["stage"]
     else:
-        expected_corrected = original_section.replace(
-            '"semantic_id":"source-1.CBL"',
-            f'"semantic_id":{json.dumps(required_binding["handle"])}',
-            1,
+        assert (
+            section_payload["invocations"][0]["operation_handle"] == descriptor["operation_handle"]
         )
-        assert section_response == expected_corrected
-        assert json.loads(section_response)["binding"]["semantic_id"] == required_binding["handle"]
         assert result["status"] == "SMOKE_PASS", json.dumps(result, indent=2)
         assert result["publication_count"] == 1
         assert result["transaction_postconditions"]["status"] == "PASS"
@@ -702,44 +675,44 @@ def test_cbl_notebook_smoke_static_readiness_and_namespace_gates_precede_run(
         _run_notebook_smoke(tmp_path=tmp_path / "consumed", consumed_namespace=True)
 
 
-def test_cbl_default_static_preflight_uses_the_bound_worktree_allowlist() -> None:
-    """The actual preflight accepts its digest-pinned dirty tree without allocating evidence."""
-    proposal = _proposal()
+def test_cbl_default_static_preflight_rejects_preserved_historical_namespace(
+    tmp_path: Path,
+) -> None:
+    """Historical custody blocks namespace reuse without changing its evidence."""
+    proposal, proposal_path = _test_bound_proposal(_proposal(), tmp_path)
     artifact_root = (REPO_ROOT / "workspace/evaluations" / str(proposal["namespace"])).resolve()
     paths = d5.EvidencePaths(artifact_root, str(proposal["namespace"]))
-    assert not artifact_root.exists()
+    assert artifact_root.exists()
+    prior_artifact_digests = {
+        item.name: d5._sha256_file(item) for item in artifact_root.iterdir() if item.is_file()
+    }
 
-    authorization, _props = _build_smoke_context(proposal, artifact_root)
+    authorization, _props = _build_smoke_context(proposal, artifact_root, proposal_path)
     authorization = replace(
         authorization,
         implementation_checkpoint=d5._git(REPO_ROOT, "rev-parse", "HEAD"),
         minimum_context_size=int(proposal["runtime"]["context_tokens"]),
     )
 
-    result = d5._default_cbl_notebook_smoke_static_checks(
-        REPO_ROOT,
-        authorization,
-        paths,
-    )
+    with pytest.MonkeyPatch.context() as monkeypatch:
+        monkeypatch.setattr(d5, "CBL_NOTEBOOK_SMOKE_PROPOSAL_PATH", proposal_path)
+        with pytest.raises(d5.D5StaticPreflightError, match="fresh smoke artifact path"):
+            d5._default_cbl_notebook_smoke_static_checks(
+                REPO_ROOT,
+                authorization,
+                paths,
+            )
 
-    assert result["status"] == "PASS"
-    assert result["scientific_population_loaded"] is False
-    assert result["scientific_campaign_started"] is False
-    assert (
-        result["thinking_control_options_sha256"] == authorization.thinking_control_options_sha256
-    )
-    assert result["thinking_control_options_sha256"] == d5._sha256_json(
-        d5.CBL_NOTEBOOK_SMOKE_THINKING_CONTROLS
-    )
-    assert result["thinking_control_options_sha256"] != d5.THINKING_CONTROL_OPTIONS_SHA256
-    assert not artifact_root.exists()
+    assert {
+        item.name: d5._sha256_file(item) for item in artifact_root.iterdir() if item.is_file()
+    } == prior_artifact_digests
 
 
 def test_notebook_smoke_authority_rejects_wrong_mode_before_readiness(tmp_path: Path) -> None:
     """Wrong or missing notebook-smoke mode cannot build a provider or query LAN."""
-    proposal = _proposal()
+    proposal, proposal_path = _test_bound_proposal(_proposal(), tmp_path)
     artifact_root = tmp_path / "evidence"
-    authorization, _props = _build_smoke_context(proposal, artifact_root)
+    authorization, _props = _build_smoke_context(proposal, artifact_root, proposal_path)
     ordinary = _authorization(campaign_id=authorization.campaign_id)
     calls = []
     with pytest.raises(d5.D5StaticPreflightError, match="not for notebook-smoke"):
@@ -772,7 +745,14 @@ def test_canonical_launcher_dispatches_notebook_mode_without_population(tmp_path
     """The supported shell mode reaches the dedicated runner branch, pre-generation."""
     proposal = _proposal()
     artifact_root = REPO_ROOT / "workspace/evaluations" / str(proposal["namespace"])
-    authorization, _props = _build_smoke_context(proposal, artifact_root)
+    prior_artifact_digests = {
+        item.name: d5._sha256_file(item) for item in artifact_root.iterdir() if item.is_file()
+    }
+    authorization, _props = _build_smoke_context(
+        proposal,
+        artifact_root,
+        REPO_ROOT / d5.CBL_NOTEBOOK_SMOKE_PROPOSAL_PATH,
+    )
     payload = asdict(authorization)
     payload["implementation_checkpoint"] = d5._git(REPO_ROOT, "rev-parse", "HEAD")
     payload["notebook_smoke_proposal_sha256"] = "0" * 64
@@ -795,7 +775,9 @@ def test_canonical_launcher_dispatches_notebook_mode_without_population(tmp_path
     assert "SMOKE_PREFLIGHT_REJECTED" in completed.stdout
     assert "CBL notebook-smoke proposal custody drifted" in completed.stdout
     assert "--population" not in completed.stdout
-    assert not artifact_root.exists()
+    assert {
+        item.name: d5._sha256_file(item) for item in artifact_root.iterdir() if item.is_file()
+    } == prior_artifact_digests
 
 
 @pytest.mark.parametrize("mode", ["preflight", "planner-smoke"])

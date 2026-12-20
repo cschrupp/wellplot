@@ -6,7 +6,7 @@ readonly WATCHDOG_SECONDS=10800
 readonly TERMINATION_GRACE_SECONDS=10
 
 usage() {
-    printf 'Usage: %s {preflight|execute|planner-smoke} {d4|final|a10-53|h1-development|h1b-development|s03-revised-development|isolated-specialists|response-agent-development|reasoning-mode-development|qwen4-schema} AUTHORIZATION_JSON\n       %s notebook-smoke cbl AUTHORIZATION_JSON\n' "$0" "$0" >&2
+    printf 'Usage: %s {preflight|execute|planner-smoke} {d4|final|a10-53|h1-development|h1b-development|s03-revised-development|isolated-specialists|response-agent-development|reasoning-mode-development|qwen4-schema} AUTHORIZATION_JSON\n       %s notebook-smoke {cbl|s06-pq} AUTHORIZATION_JSON\n' "$0" "$0" >&2
 }
 
 if [[ $# -ne 3 ]]; then
@@ -29,7 +29,7 @@ case "$mode" in
         runner_mode="--execute-planner-smoke"
         ;;
     notebook-smoke)
-        if [[ "$population" != "cbl" ]]; then
+        if [[ "$population" != "cbl" && "$population" != "s06-pq" ]]; then
             usage
             exit 64
         fi

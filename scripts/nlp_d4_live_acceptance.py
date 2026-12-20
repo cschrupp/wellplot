@@ -49,6 +49,7 @@ from wellplot.agent.code_mode.planner import (
     _PlannerWirePlan,
     _S03ObservationResponse,
 )
+from wellplot.agent.code_mode.semantic_actions import SparseOperationBatchResponse
 from wellplot.agent.code_mode.typed_section_worker import _ACTION_RESPONSE_MODELS
 from wellplot.agent.direct_notebook import DirectNotebookSession
 from wellplot.agent.providers.base import (
@@ -377,10 +378,27 @@ class CountingBackend:
             raise ValueError("counting backend and logical-call ledger caps must match")
 
     @staticmethod
-    def _generation_role(operation: str, response_model: type[Any] | None) -> str:
+    def _generation_role(
+        operation: str,
+        response_model: type[Any] | None,
+        request: object | None = None,
+    ) -> str:
         """Map structured response models to bounded semantic worker roles."""
         if operation != "structured":
             raise PreflightError("program generation is forbidden for the typed D4 harness")
+        if response_model is SparseOperationBatchResponse:
+            user_prompt = getattr(request, "user_prompt", None)
+            try:
+                payload = json.loads(user_prompt)
+                descriptors = payload["operation_descriptors"]
+                families = {item["family"] for item in descriptors}
+            except (TypeError, KeyError, json.JSONDecodeError):
+                raise PreflightError("sparse operation role context is invalid") from None
+            if families == {"set_report_metadata"}:
+                return "report_worker"
+            if families and families <= {"add_scalar_curve", "update_curve_scale"}:
+                return "section_worker"
+            raise PreflightError("sparse operation role family is unsupported")
         roles = {
             ReportSpecialistObservation: "report_worker",
             SectionSpecialistObservation: "section_worker",
@@ -553,7 +571,7 @@ class CountingBackend:
         response_model: type[Any],
     ) -> StructuredGenerationResult[Any]:
         """Delegate one structured call and record only bounded metadata."""
-        generation_role = self._generation_role("structured", response_model)
+        generation_role = self._generation_role("structured", response_model, request)
         is_specialist = response_model in (
             ReportSpecialistObservation,
             SectionSpecialistObservation,

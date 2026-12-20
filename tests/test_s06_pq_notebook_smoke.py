@@ -1,0 +1,715 @@
+"""Provider-free rehearsal for the bounded S06 PQ notebook-smoke profile."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import shutil
+import subprocess
+from collections.abc import Callable, Mapping
+from dataclasses import asdict, replace
+from pathlib import Path
+from typing import Any
+
+import httpx
+import pytest
+from scripts import nlp_d5_live_semantic_qualification as d5
+from tests.test_nlp_d5_live_semantic_qualification import PROJECT_CONFIG, REPO_ROOT
+
+from wellplot.agent.session import AgentSessionConfig
+from wellplot.project_config import ProjectConfig
+
+
+def _planner_plan(case_id: str) -> dict[str, Any]:
+    """Return the fixed provider-shaped planner response for one frozen request."""
+    if case_id == "PQ-S03":
+        return {
+            "version": "wellplot.semantic-plan.v2",
+            "summary": "Set only the compiled report metadata objective.",
+            "report_task": {
+                "goal": "Set the compiled report metadata.",
+                "capability_ids": ["report.standard"],
+                "requirements": [],
+                "constraints": [],
+                "delegation": "compiled_obligations",
+                "operations": [],
+                "presentation_constraints": [],
+            },
+            "section_tasks": [],
+        }
+
+    if case_id == "PQ-S01":
+        operation = {
+            "local_ref": "add_gr",
+            "scope_ref": "main_log",
+            "verb": "CREATE",
+            "object_kind": "binding",
+            "semantic_ref": "new_gr_binding",
+            "target_clue": "Main",
+            "field_values": [],
+        }
+        goal = "Add the requested GR binding to the existing Main track."
+    elif case_id == "PQ-S02":
+        operation = {
+            "local_ref": "expand_gr_scale",
+            "scope_ref": "main_log",
+            "verb": "SET",
+            "object_kind": "binding",
+            "target_clue": "GR",
+            "field_values": [{"field": "scale_kind", "state": "SET", "value": "linear"}],
+        }
+        goal = "Expand the existing GR scale around its current midpoint."
+    else:
+        raise AssertionError(f"unexpected PQ case: {case_id}")
+
+    return {
+        "version": "wellplot.semantic-plan.v2",
+        "summary": goal,
+        "section_tasks": [
+            {
+                "goal": goal,
+                "capability_ids": ["section.log_plot", "track.normal", "binding.curve"],
+                "existing_section_hint": "Main Log",
+                "requirements": [],
+                "constraints": [],
+                "scope_ref": "main_log",
+                "operations": [operation],
+            }
+        ],
+    }
+
+
+def _authorization(tmp_path: Path) -> d5.D5Authorization:
+    """Bind a synthetic test authority to current source/profile fingerprints."""
+    campaign_id = (
+        "wellplot-s06-pq-test-" + hashlib.sha256(str(tmp_path).encode("utf-8")).hexdigest()[:10]
+    )
+    test_root = (
+        REPO_ROOT / "workspace/evaluations/.archive-staging" / f"s06-pq-provider-free-{campaign_id}"
+    )
+    return d5.D5Authorization(
+        implementation_checkpoint=d5._git(REPO_ROOT, "rev-parse", "HEAD"),
+        authorization_id="HA-S06-PQ-PROVIDER-FREE-TEST",
+        campaign_id=campaign_id,
+        project_config_fingerprint_sha256=PROJECT_CONFIG.fingerprint_sha256,
+        provider=d5.EXPECTED_PROVIDER,
+        model=d5.CBL_SCIENTIFIC_MODEL,
+        endpoint_identity=dict(d5.CBL_SCIENTIFIC_ENDPOINT_IDENTITY),
+        minimum_context_size=d5.S06_PQ_CONTEXT_TOKENS,
+        runtime_defaults_sha256=d5.CBL_SCIENTIFIC_RUNTIME_DEFAULTS_SHA256,
+        thinking_off=True,
+        thinking_control_options=dict(d5.CBL_NOTEBOOK_SMOKE_THINKING_CONTROLS),
+        thinking_control_options_sha256=d5._sha256_json(d5.CBL_NOTEBOOK_SMOKE_THINKING_CONTROLS),
+        structured_output_contract="json_schema",
+        sdk_max_retries=0,
+        artifact_root=str((test_root / campaign_id).resolve()),
+        notebook_smoke_mode=d5.S06_PQ_NOTEBOOK_SMOKE_MODE,
+        notebook_smoke_proposal_sha256=d5.S06_PQ_PROFILE_SHA256,
+        notebook_smoke_harness_sha256=d5._s06_pq_notebook_smoke_harness_sha256(REPO_ROOT),
+        notebook_smoke_worktree_porcelain_sha256=hashlib.sha256(
+            d5._git_porcelain_raw(REPO_ROOT).encode("utf-8")
+        ).hexdigest(),
+        notebook_smoke_logical_call_ceiling=d5.S06_PQ_LOGICAL_CALL_CEILING,
+        notebook_smoke_physical_attempt_ceiling=d5.S06_PQ_PHYSICAL_ATTEMPT_CEILING,
+        notebook_smoke_role_call_limits=dict(d5.S06_PQ_ROLE_LIMITS),
+    )
+
+
+def _run_profile(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    request: pytest.FixtureRequest,
+    *,
+    mode: str = "pass",
+    preserve_artifacts: bool = False,
+) -> tuple[dict[str, Any], d5.EvidencePaths, list[dict[str, Any]], list[str]]:
+    """Run the actual notebook and provider adapter with HTTP-only generation mocks."""
+    profile = json.loads((REPO_ROOT / d5.S06_PQ_PROFILE_PATH).read_text(encoding="utf-8"))
+    authorization = _authorization(tmp_path)
+    paths = d5.EvidencePaths(Path(authorization.artifact_root), authorization.campaign_id)
+    if not preserve_artifacts:
+        request.addfinalizer(lambda: shutil.rmtree(paths.root.parent, ignore_errors=True))
+    requests: list[dict[str, Any]] = []
+    handler_errors: list[str] = []
+    readiness_urls: list[str] = []
+    adapter_instances: list[d5._ObservedLiveAdapter] = []
+    current_case_id = "PQ-S01"
+    next_planner_case = 0
+    worker_call_counts: dict[tuple[str, str], int] = {}
+    failed_planner_attempts = 0
+
+    def response_for(body: dict[str, Any]) -> dict[str, Any]:
+        nonlocal current_case_id, failed_planner_attempts, next_planner_case
+        schema_name = body["response_format"]["json_schema"]["name"]
+        user_content = str(body["messages"][1]["content"])
+
+        if schema_name == "PlannerWirePlan":
+            if next_planner_case >= len(profile["cases"]):
+                raise AssertionError("planner request exceeded frozen case inventory")
+            current_case_id = str(profile["cases"][next_planner_case]["case_id"])
+            next_planner_case += 1
+            if mode == "fail_first_case" and current_case_id == "PQ-S01":
+                failed_planner_attempts += 1
+                return {"not_a_plan": True}
+            return _planner_plan(current_case_id)
+
+        if schema_name != "SparseOperationBatchResponse":
+            raise AssertionError(f"unexpected response schema: {schema_name}")
+        try:
+            context = json.loads(user_content)
+        except json.JSONDecodeError as error:
+            raise AssertionError("sparse worker context was not serialized JSON") from error
+        descriptors = context["operation_descriptors"]
+        (descriptor,) = descriptors
+        family = str(descriptor["family"])
+        role = "report_worker" if family == "set_report_metadata" else "section_worker"
+        key = (current_case_id, role)
+        worker_call_counts[key] = worker_call_counts.get(key, 0) + 1
+        arguments: dict[str, Any]
+        if current_case_id == "PQ-S01":
+            arguments = (
+                {"minimum": 0.0}
+                if mode == "localized_correction" and worker_call_counts[key] == 1
+                else {}
+            )
+        elif current_case_id == "PQ-S02":
+            arguments = {"minimum": -25.0, "maximum": 125.0}
+        elif current_case_id == "PQ-S03":
+            arguments = {}
+        else:
+            raise AssertionError(f"unexpected worker case: {current_case_id}")
+        return {
+            "outcome": "invoke",
+            "invocations": [
+                {
+                    "operation_handle": descriptor["operation_handle"],
+                    "arguments": arguments,
+                }
+            ],
+        }
+
+    async def respond(request: httpx.Request) -> httpx.Response:
+        try:
+            body = json.loads(request.content)
+            requests.append(body)
+            payload = response_for(body)
+            return httpx.Response(
+                200,
+                json={
+                    "choices": [
+                        {
+                            "message": {
+                                "role": "assistant",
+                                "content": json.dumps(payload),
+                            },
+                            "finish_reason": "stop",
+                        }
+                    ],
+                    "usage": {
+                        "prompt_tokens": 100,
+                        "completion_tokens": 20,
+                        "total_tokens": 120,
+                    },
+                },
+            )
+        except Exception as error:
+            handler_errors.append(repr(error))
+            raise
+
+    def http_client_factory(observer: object) -> httpx.AsyncClient:
+        client = httpx.AsyncClient(
+            transport=httpx.MockTransport(respond),
+            event_hooks={"request": [observer.on_request], "response": [observer.on_response]},
+        )
+        client._platform = "Linux"
+        return client
+
+    runtime = profile["runtime"]
+
+    def provider_factory(repo_root: Path, artifact_root: Path, token: str) -> object:
+        assert token == "synthetic-provider-free-token"
+        adapter = d5.create_live_adapter(
+            repo_root=repo_root,
+            artifact_root=artifact_root,
+            api_key=token,
+            project_config=PROJECT_CONFIG,
+            base_url="http://mock.invalid/v1",
+            model=str(runtime["model"]),
+            provider_name=str(runtime["provider"]),
+            request_options=dict(runtime["thinking_controls"]),
+            require_thinking_control=True,
+            notebook_smoke_mode=d5.S06_PQ_NOTEBOOK_SMOKE_MODE,
+            max_retries_override=0,
+            logical_call_ceiling=d5.S06_PQ_LOGICAL_CALL_CEILING,
+            mixed_role_observation=True,
+            mixed_role_max_output_tokens=d5.S06_PQ_OUTPUT_TOKENS,
+            session_config=AgentSessionConfig(
+                timeout_seconds=float(runtime["timeout_seconds"]),
+                planner_temperature=float(runtime["temperature"]),
+                temperature=float(runtime["temperature"]),
+                max_output_tokens=int(runtime["max_output_tokens"]),
+            ),
+            http_client_factory=http_client_factory,
+        )
+        adapter_instances.append(adapter)
+        return adapter
+
+    def endpoint_get(url: str, token: str) -> object:
+        assert token == "synthetic-provider-free-token"
+        readiness_urls.append(url)
+        if url.endswith("/v1/models"):
+            return {"data": [{"id": runtime["model"]}]}
+        if url.endswith("/props"):
+            return {
+                "synthetic_sanitized_props_projection": True,
+                "force_runtime_mismatch": mode == "readiness_failure",
+            }
+        raise AssertionError(f"unexpected readiness URL: {url}")
+
+    def sanitized_props_projection(payload: object, _contract: str) -> dict[str, Any]:
+        # The accepted evidence intentionally omits the private model-path preimage.
+        projection = {
+            key: value
+            for key, value in d5.CBL_SCIENTIFIC_ENDPOINT_IDENTITY.items()
+            if key != "model_catalog"
+        }
+        if isinstance(payload, dict) and payload.get("force_runtime_mismatch"):
+            projection["build_info"] = "synthetic runtime mismatch"
+        return projection
+
+    monkeypatch.setattr(d5, "_project_props", sanitized_props_projection)
+    prepare_readiness = d5.prepare_readiness
+
+    def prepare_then_drift(
+        *,
+        authorization: d5.D5Authorization,
+        project_config: ProjectConfig,
+        api_key_loader: Callable[[], str],
+        endpoint_get: Callable[[str, str], object],
+        static_preflight: Mapping[str, object],
+        provider_factory: Callable[[str], object] | None = None,
+        model_catalog_url: str | None = None,
+        props_url: str | None = None,
+    ) -> d5.D5OperationalReadiness:
+        readiness = prepare_readiness(
+            authorization=authorization,
+            project_config=project_config,
+            api_key_loader=api_key_loader,
+            endpoint_get=endpoint_get,
+            static_preflight=static_preflight,
+            provider_factory=provider_factory,
+            model_catalog_url=model_catalog_url,
+            props_url=props_url,
+        )
+        if mode == "provider_topology_failure":
+            adapter = readiness.adapter
+            assert isinstance(adapter, d5._ObservedLiveAdapter)
+            backend = adapter.inner.call_source.backends[0]
+            adapter.inner.call_source = replace(
+                adapter.inner.call_source,
+                backends=(backend, backend),
+            )
+        elif mode == "provider_controls_failure":
+            adapter = readiness.adapter
+            assert isinstance(adapter, d5._ObservedLiveAdapter)
+            backend = adapter.inner.call_source.backends[0]
+            backend.delegate = replace(
+                backend.delegate,
+                request_options={"enable_thinking": True},
+            )
+        return readiness
+
+    monkeypatch.setattr(d5, "prepare_readiness", prepare_then_drift)
+    old_umask = os.umask(0o077)
+    try:
+        result = d5.execute_live_notebook_smoke(
+            repo_root=REPO_ROOT,
+            authorization=authorization,
+            artifact_root=paths.root,
+            endpoint_get=endpoint_get,
+            api_key_loader=lambda: "synthetic-provider-free-token",
+            static_checker=lambda *_: {"status": "PASS", "provider_free_test": True},
+            provider_factory=provider_factory,
+        )
+    finally:
+        os.umask(old_umask)
+    result["_test_readiness_urls"] = readiness_urls
+    result["_test_handler_errors"] = handler_errors
+    result["_test_adapters"] = adapter_instances
+    result["_test_failed_planner_attempts"] = failed_planner_attempts
+    return result, paths, requests, readiness_urls
+
+
+def test_s06_pq_runs_three_independent_cases_through_canonical_notebook(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    request: pytest.FixtureRequest,
+) -> None:
+    """All three profiles publish, reload, and render through the shared D5 path."""
+    result, paths, requests, readiness_urls = _run_profile(tmp_path, monkeypatch, request)
+
+    assert result["status"] == "SMOKE_PASS", json.dumps(result, indent=2, default=str)
+    assert [row["outcome"] for row in result["case_results"]] == ["PASS"] * 3
+    assert result["case_dispositions"] == [
+        {"case_id": case_id, "outcome": "PASS"} for case_id in d5.S06_PQ_CASE_IDS
+    ]
+    assert result["logical_generation_calls"] == 6
+    assert result["physical_generation_attempts"] == 6
+    assert result["publication_attempts"] == result["publication_count"] == 3
+    assert result["notebook_run_invocations"] == 3
+    assert result["logical_calls_by_role"] == {
+        "planner": 3,
+        "report_worker": 1,
+        "section_worker": 2,
+        "response_agent": 0,
+    }
+    assert readiness_urls == [
+        "http://192.168.2.140:8080/v1/models",
+        "http://192.168.2.140:8080/props",
+    ]
+    assert result["_test_handler_errors"] == []
+    assert len(requests) == 6
+    assert len(result["_test_adapters"]) == 1
+    adapter = result["_test_adapters"][0]
+    assert adapter.inner.call_source.backends[0].delegate.client.max_retries == 0
+    for request in requests:
+        assert request["model"] == d5.CBL_SCIENTIFIC_MODEL
+        assert request["temperature"] == 0
+        assert request["max_completion_tokens"] == d5.S06_PQ_OUTPUT_TOKENS
+        assert request["chat_template_kwargs"] == {"enable_thinking": False}
+        assert request["reasoning_effort"] == "off"
+        assert request["response_format"]["json_schema"]["name"] in {
+            "PlannerWirePlan",
+            "SparseOperationBatchResponse",
+        }
+    saved_hashes = set()
+    for case_id in d5.S06_PQ_CASE_IDS:
+        case_dir = paths.notebook_case_dir(case_id)
+        assert (case_dir / "fixture.las").is_file()
+        assert (case_dir / "starting-scaffold.log.yaml").is_file()
+        assert (case_dir / "saved.log.yaml").is_file()
+        assert (case_dir / "report-preview.png").read_bytes().startswith(b"\x89PNG\r\n\x1a\n")
+        assert (case_dir / "section-preview.png").read_bytes().startswith(b"\x89PNG\r\n\x1a\n")
+        assert json.loads((case_dir / "case-terminal.json").read_text())["outcome"] == "PASS"
+        saved_hashes.add(d5._sha256_file(case_dir / "saved.log.yaml"))
+    assert len(saved_hashes) == 3
+
+    rows = [json.loads(line) for line in paths.model_io.read_text().splitlines() if line]
+    physical_requests = [row for row in rows if row["event"] == "physical_request"]
+    assert len(physical_requests) == 6
+    assert all(row["physical_attempt"] == 1 for row in physical_requests)
+    assert len([row for row in rows if row["event"] == "physical_response"]) == 6
+    assert all("headers" not in row and "authorization" not in row for row in rows)
+    assert d5.verify_custody_artifacts(paths)
+    terminal = json.loads(paths.terminal.read_text(encoding="utf-8"))
+    assert terminal["decision"] == "PASS"
+    assert terminal["completed_turns"] == 3
+    assert terminal["logical_generation_calls"] == terminal["physical_generation_attempts"] == 6
+
+
+def test_s06_pq_localized_worker_correction_stays_within_case_budget(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    request: pytest.FixtureRequest,
+) -> None:
+    """A localized sparse-action correction does not exceed the frozen per-case cap."""
+    result, paths, requests, _ = _run_profile(
+        tmp_path,
+        monkeypatch,
+        request,
+        mode="localized_correction",
+    )
+
+    assert result["status"] == "SMOKE_PASS", json.dumps(result, indent=2, default=str)
+    assert result["logical_generation_calls"] == result["physical_generation_attempts"] == 7
+    assert result["publication_count"] == result["publication_attempts"] == 3
+    assert result["case_results"][0]["logical_generation_calls"] == 3
+    assert result["case_results"][0]["logical_calls_by_role"] == {
+        "planner": 1,
+        "report_worker": 0,
+        "section_worker": 2,
+        "response_agent": 0,
+    }
+    assert all(request["max_completion_tokens"] == d5.S06_PQ_OUTPUT_TOKENS for request in requests)
+    assert result["case_results"][0]["transaction_postconditions"]["status"] == "PASS"
+    assert (paths.notebook_case_dir("PQ-S01") / "case-terminal.json").is_file()
+
+
+def test_s06_pq_stops_after_first_terminal_failure_and_seals_not_run_cases(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    request: pytest.FixtureRequest,
+) -> None:
+    """A planner failure stops later cases and records them as NOT_RUN."""
+    result, paths, requests, _ = _run_profile(
+        tmp_path,
+        monkeypatch,
+        request,
+        mode="fail_first_case",
+    )
+
+    assert result["status"] != "SMOKE_PASS"
+    assert result["case_dispositions"][0]["case_id"] == "PQ-S01"
+    assert result["case_dispositions"][0]["outcome"] != "NOT_RUN"
+    assert [row["outcome"] for row in result["case_results"][1:]] == ["NOT_RUN", "NOT_RUN"]
+    assert result["notebook_run_invocations"] == 1
+    assert result["publication_count"] == result["publication_attempts"] == 0
+    assert len(requests) == result["logical_generation_calls"]
+    assert result["logical_generation_calls"] <= d5.S06_PQ_CASE_LOGICAL_CALL_CEILING
+    physical_requests = [
+        row
+        for row in (json.loads(line) for line in paths.model_io.read_text().splitlines())
+        if row["event"] == "physical_request"
+    ]
+    assert len(physical_requests) == result["physical_generation_attempts"]
+    assert all(row["physical_attempt"] == 1 for row in physical_requests)
+    assert d5.verify_custody_artifacts(paths)
+    terminal = json.loads(paths.terminal.read_text(encoding="utf-8"))
+    assert terminal["completed_turns"] == 1
+
+
+def test_s06_pq_readiness_failure_seals_all_cases_as_not_run(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    request: pytest.FixtureRequest,
+) -> None:
+    """A runtime identity mismatch precedes adapter construction and every case."""
+    result, paths, requests, readiness_urls = _run_profile(
+        tmp_path,
+        monkeypatch,
+        request,
+        mode="readiness_failure",
+    )
+
+    assert result["status"] == "SMOKE_NOT_READY"
+    assert result["logical_generation_calls"] == 0
+    assert result["physical_generation_attempts"] == 0
+    assert result["notebook_run_invocations"] == 0
+    assert result["campaign_consumed"] is False
+    assert requests == []
+    assert readiness_urls == [
+        "http://192.168.2.140:8080/v1/models",
+        "http://192.168.2.140:8080/props",
+    ]
+    assert result["_test_adapters"] == []
+    assert [row["status"] for row in result["case_dispositions"]] == [
+        "NOT_RUN",
+        "NOT_RUN",
+        "NOT_RUN",
+    ]
+    state = json.loads(paths.state.read_text(encoding="utf-8"))
+    terminal = json.loads(paths.terminal.read_text(encoding="utf-8"))
+    summary = json.loads(paths.summary.read_text(encoding="utf-8"))
+    assert state["status"] == "SMOKE_TERMINAL"
+    assert state["outcome"] == "SMOKE_NOT_READY"
+    assert terminal["outcome"] == "SMOKE_NOT_READY"
+    assert terminal["campaign_consumed"] is False
+    assert terminal["state_sha256"] == d5._sha256_file(paths.state)
+    assert terminal["journal_sha256"] == d5._sha256_file(paths.journal)
+    assert terminal["model_io_sha256"] == d5._sha256_file(paths.model_io)
+    assert summary["terminal_sha256"] == d5._sha256_file(paths.terminal)
+
+
+@pytest.mark.parametrize(
+    ("mode", "expected_boundary"),
+    [
+        ("provider_topology_failure", "POST_READINESS_PROVIDER_TOPOLOGY"),
+        ("provider_controls_failure", "POST_READINESS_EFFECTIVE_PROVIDER_CONTROLS"),
+    ],
+)
+def test_s06_pq_post_readiness_rejection_seals_pre_smoke_custody(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    request: pytest.FixtureRequest,
+    mode: str,
+    expected_boundary: str,
+) -> None:
+    """Provider topology/control rejection is terminal before generation or use."""
+    result, paths, requests, readiness_urls = _run_profile(
+        tmp_path,
+        monkeypatch,
+        request,
+        mode=mode,
+        preserve_artifacts=True,
+    )
+
+    assert result["status"] == "SMOKE_HARNESS_FAIL"
+    assert result["failure_boundary"] == expected_boundary
+    assert result["logical_generation_calls"] == 0
+    assert result["physical_generation_attempts"] == 0
+    assert result["notebook_run_invocations"] == 0
+    assert result["publication_attempts"] == result["publication_count"] == 0
+    assert result["campaign_consumed"] is False
+    assert requests == []
+    assert readiness_urls == [
+        "http://192.168.2.140:8080/v1/models",
+        "http://192.168.2.140:8080/props",
+    ]
+    assert len(result["_test_adapters"]) == 1
+    assert [row["status"] for row in result["case_dispositions"]] == [
+        "NOT_RUN",
+        "NOT_RUN",
+        "NOT_RUN",
+    ]
+    assert all(
+        row["logical_generation_calls"]
+        == row["physical_generation_attempts"]
+        == row["publication_attempts"]
+        == row["publication_count"]
+        == 0
+        for row in result["case_dispositions"]
+    )
+
+    state = json.loads(paths.state.read_text(encoding="utf-8"))
+    terminal = json.loads(paths.terminal.read_text(encoding="utf-8"))
+    summary = json.loads(paths.summary.read_text(encoding="utf-8"))
+    journal = [
+        json.loads(line) for line in paths.journal.read_text(encoding="utf-8").splitlines() if line
+    ]
+    evidence = [
+        json.loads(line) for line in paths.evidence.read_text(encoding="utf-8").splitlines() if line
+    ]
+    assert state["status"] == "SMOKE_TERMINAL"
+    assert state["outcome"] == "SMOKE_HARNESS_FAIL"
+    assert state["failure_boundary"] == expected_boundary
+    assert state["readiness"]["context_size"] == d5.S06_PQ_CONTEXT_TOKENS
+    assert state["logical_generation_calls"] == 0
+    assert state["physical_generation_attempts"] == 0
+    assert state["campaign_consumed"] is False
+    assert state["case_dispositions"] == result["case_dispositions"]
+    assert state["notebook_run_invocations"] == 0
+    assert state["publication_attempts"] == state["publication_count"] == 0
+    assert terminal["failure_boundary"] == expected_boundary
+    assert terminal["case_dispositions"] == result["case_dispositions"]
+    assert terminal["identity_endpoint_calls"] == 2
+    assert terminal["notebook_run_invocations"] == 0
+    assert terminal["publication_attempts"] == terminal["publication_count"] == 0
+    assert terminal["logical_generation_calls"] == 0
+    assert terminal["physical_generation_attempts"] == 0
+    assert terminal["campaign_consumed"] is False
+    assert summary["failure_boundary"] == expected_boundary
+    terminal_event = journal[-1]
+    assert terminal_event["event"] == "smoke_terminal"
+    assert terminal_event["failure_boundary"] == expected_boundary
+    assert terminal_event["logical_generation_calls"] == 0
+    assert terminal_event["physical_generation_attempts"] == 0
+    assert evidence == result["case_dispositions"]
+    assert terminal["state_sha256"] == d5._sha256_file(paths.state)
+    assert terminal["journal_sha256"] == d5._sha256_file(paths.journal)
+    assert terminal["model_io_sha256"] == d5._sha256_file(paths.model_io)
+    assert summary["terminal_sha256"] == d5._sha256_file(paths.terminal)
+
+
+def test_s06_pq_rejects_profile_drift_before_readiness_or_namespace_creation(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A mismatched frozen profile fingerprint is rejected before any runtime call."""
+    authorization = replace(_authorization(tmp_path), notebook_smoke_proposal_sha256="0" * 64)
+    paths = d5.EvidencePaths(Path(authorization.artifact_root), authorization.campaign_id)
+    endpoints: list[str] = []
+    provider_builds: list[bool] = []
+
+    with pytest.raises(d5.D5StaticPreflightError, match="S06 PQ authorization profile"):
+        d5.execute_live_notebook_smoke(
+            repo_root=REPO_ROOT,
+            authorization=authorization,
+            artifact_root=paths.root,
+            endpoint_get=lambda url, _token: endpoints.append(url),
+            api_key_loader=lambda: "synthetic-provider-free-token",
+            static_checker=lambda *_: {"status": "PASS"},
+            provider_factory=lambda *_: provider_builds.append(True),
+        )
+    assert endpoints == []
+    assert provider_builds == []
+    assert not paths.root.exists()
+
+
+def test_s06_pq_provider_free_preflight_is_non_generative_and_unverified() -> None:
+    """The canonical static route checks the profile without credentials or endpoint calls."""
+    campaign_id = "wellplot-s06-pq-preflight-test"
+    artifact_root = REPO_ROOT / "workspace/evaluations" / campaign_id
+    paths = d5.EvidencePaths(artifact_root, campaign_id)
+    assert not artifact_root.exists()
+
+    authorization = replace(
+        _authorization(Path("s06-pq-preflight")),
+        campaign_id=campaign_id,
+        artifact_root=str(artifact_root),
+    )
+    result = d5.provider_free_preflight(REPO_ROOT, authorization, paths)
+
+    assert result["status"] == "PASS"
+    assert result["credential_access"] is False
+    assert result["endpoint_access"] is False
+    assert result["provider_structured_output_acceptance"] == "UNVERIFIED"
+    assert result["context_fit"] == "UNVERIFIED"
+    assert result["scientific_population_loaded"] is False
+    assert result["scientific_campaign_started"] is False
+    assert result["production_manifest_sha256"] == (
+        "e60a6b55205cb49c445610b1e5bf5cc0536f87160ae16ba38387412a6d9add27"
+    )
+    assert not artifact_root.exists()
+
+
+def test_s06_pq_canonical_launcher_dispatches_before_credential_or_endpoint_use(
+    tmp_path: Path,
+) -> None:
+    """The supported s06-pq launcher route reaches frozen-profile validation first."""
+    authorization = _authorization(tmp_path)
+    artifact_root = REPO_ROOT / "workspace/evaluations" / authorization.campaign_id
+    authorization = replace(
+        authorization,
+        artifact_root=str(artifact_root),
+        notebook_smoke_proposal_sha256="0" * 64,
+    )
+    paths = d5.EvidencePaths(artifact_root, authorization.campaign_id)
+    descriptor = tmp_path / "invalid-pq-authority.json"
+    descriptor.write_text(json.dumps(asdict(authorization)), encoding="utf-8")
+
+    completed = subprocess.run(
+        [
+            "bash",
+            str(REPO_ROOT / "scripts/run_d5_live_campaign.sh"),
+            "notebook-smoke",
+            "s06-pq",
+            str(descriptor),
+        ],
+        cwd=REPO_ROOT,
+        text=True,
+        capture_output=True,
+        check=False,
+    )
+
+    assert completed.returncode == 2
+    assert "SMOKE_PREFLIGHT_REJECTED" in completed.stdout
+    assert "S06 PQ authorization profile custody drifted" in completed.stdout
+    assert "--population" not in completed.stdout
+    assert not paths.root.exists()
+
+
+def test_s06_pq_generation_and_publication_caps_reject_before_side_effects() -> None:
+    """Per-case and aggregate logical/physical limits are enforced at reservation."""
+    ledger = d5.D5LogicalCallLedger(
+        max_logical_calls=d5.S06_PQ_LOGICAL_CALL_CEILING,
+        max_physical_attempts=d5.S06_PQ_PHYSICAL_ATTEMPT_CEILING,
+        role_call_limits=d5.S06_PQ_ROLE_LIMITS,
+        turn_logical_call_ceiling=d5.S06_PQ_CASE_LOGICAL_CALL_CEILING,
+    )
+    for case_id in d5.S06_PQ_CASE_IDS:
+        ledger.begin_turn(case_id)
+        for role in ("planner", "planner", "section_worker", "section_worker"):
+            index = ledger.reserve(role)
+            ledger.physical_attempt(index)
+            ledger.complete(index, "completed")
+        with pytest.raises(d5.D5CallCapExceeded, match="logical call limit 2"):
+            ledger.reserve("section_worker")
+
+    assert ledger.logical_calls == ledger.physical_attempts == 12
+    ledger.begin_turn("aggregate-limit")
+    with pytest.raises(d5.D5CallCapExceeded, match="logical call 13 rejected"):
+        ledger.reserve("planner")
+    with pytest.raises(d5.D5CallCapExceeded, match="publication attempt limit 1"):
+        d5._enforce_s06_pq_publication_cap("PQ-S01", 1)
+    d5._enforce_s06_pq_publication_cap("PQ-S01", 0)

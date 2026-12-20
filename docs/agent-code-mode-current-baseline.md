@@ -2690,3 +2690,132 @@ manifest above. Campaign 006 remains terminal `INCONCLUSIVE / HARNESS`. Close
 the IR01 implementation milestone; keep the broader `well_log_os-bdn.7`
 workstream IN_PROGRESS, preserve unrelated worktree changes, and keep C2
 inactive. DRIFT_CHECK: PASS — bounded provider-free IR01 closeout.
+
+### S06-PQ-H01 Provider-Free Runner Qualification (2026-12-19)
+
+Starting checkpoint: `fe6c755d858eaf401fde7bba29681d8143efd9a8`. The H01
+candidate extends the existing D5 notebook-smoke launcher/runner/custody path
+for frozen PQ-S01 through PQ-S03 only. It reuses the canonical notebook
+transaction and provider adapter; no production semantic, prompt, schema,
+runtime, or scientific-campaign change is included. The current D5 production
+manifest is unchanged at SHA-256
+`e60a6b55205cb49c445610b1e5bf5cc0536f87160ae16ba38387412a6d9add27`.
+
+Provider-free profile qualification passed: **8 tests**. A retained mocked
+DirectNotebookSession/adapter trace passed all three independent cases with 6
+logical generations, 6 physical attempts, 3 publications, 3 planner calls, 2
+section-worker calls, 1 report-worker call, 0 response-agent calls, and valid
+terminal custody. These are synthetic mock counts and token fields, not live
+provider evidence. A second retained trace qualified localized correction (7
+calls, 3 publications); a terminal model-output failure was sealed after 2
+calls with zero publications and later cases `NOT_RUN`; readiness rejection
+recorded zero calls, no campaign consumption, and linked terminal hashes. A
+separate targeted legacy CBL test selection emitted two passing dots but
+remained CPU-bound before pytest produced a terminal summary; it was
+interrupted/reaped and is classified **INDETERMINATE**, not PASS. No full CBL
+render suite was run.
+
+The candidate remains uncommitted and pending independent review. Provider-side
+structured-output acceptance, fresh runtime identity, effective live execution
+permissions, and actual context fit remain unverified. No credential, endpoint,
+or live inference was used. Preserve all unrelated working-tree modifications,
+historical Smoke 005/Campaign 006 evidence, and keep `well_log_os-bdn.7`
+IN_PROGRESS and C2 inactive. Qualification details and raw trace hashes are in
+`docs/research/WELLPLOT_S06_PQ_H01_PROVIDER_FREE_QUALIFICATION.md`.
+DRIFT_CHECK: PASS — bounded provider-free notebook-smoke qualification only.
+
+### S06-PQ-H01 Review Closure (2026-12-20)
+
+H01-F02: The historical Smoke 004 canonical replay test used the now-superseded
+`AddBindingAction` section wire contract. Historical assistant strings remain
+SHA-pinned by the fixture regression; the current sparse-operation handle test
+qualifies the successor contract. Historical-fixture plus current sparse-handle
+selection: **3 passed in 156.41s**. The directly affected Smoke 005 canonical
+notebook compatibility node completed **1 passed** in 127.09s. Full terminal
+pytest output for both selections is retained in the closure review staging
+directory. A 60-second stack sample located active work in DLIS parsing during
+canonical preview rendering; another located physical digest verification. The
+compatibility test then passed. This establishes no production performance
+defect and does not change source-freshness or rendering checks. The earlier
+interrupted combined selection remains an incomplete historical run; no full
+CBL suite was rerun.
+
+H01-F03: Provider topology and effective-control rejections after successful
+readiness now seal through the existing pre-smoke custody path before notebook
+execution. Focused provider-free regression: **2 passed**. Each terminal
+identifies its rejection boundary, records all PQ cases `NOT_RUN`, zero logical
+generations, zero physical attempts, zero publications, and no campaign
+consumption; custody digest links are checked. Readiness identity observations
+remain separate from generation-attempt accounting. The existing pre-readiness
+mismatch custody regression still passes **1/1**.
+
+H01-F01: exact live context fit remains unverified and is a mandatory
+pre-execution prerequisite. Using the tokenizer matching the frozen Qwen4
+model/runtime, verify every complete serialized provider-boundary request,
+including each possible localized correction request and diagnostic context,
+after serving chat-template/schema processing. Each prompt plus the full
+16,384-token output allowance must fit the verified 65,536-token context with
+no silent truncation. Proxy-token estimates, bytes, or first-pass-only
+measurements do not satisfy this gate. If exact tokenizer evidence is
+unavailable, live execution remains blocked; no new tokenization service or
+context-management infrastructure is authorized.
+
+The production manifest remains unchanged at SHA-256
+`e60a6b55205cb49c445610b1e5bf5cc0536f87160ae16ba38387412a6d9add27`. This
+provider-free H01 closure does not allocate/consume live authority, contact an
+endpoint, load credentials, modify Campaign 006, or change the disposition of
+Smoke 005's original campaign evidence. Keep `well_log_os-bdn.7` IN_PROGRESS
+and C2 inactive. DRIFT_CHECK: PASS — bounded H01 review closure only.
+
+### S06-PQ-H01 Provider-Free Acceptance and Readiness Boundary (2026-12-20)
+
+SOL disposition: `S06_PQ_H01_ACCEPTED_PROVIDER_FREE`. Accepted review bindings
+are the original H01 ZIP SHA-256
+`ad3dad9c5dc2c72ae1a0937696f204e0f7167e8dbfb9059c47d116d43273cec3`, closure
+ZIP SHA-256
+`46e76d0987636f9bc07ddabd373e8a142575dac605e9c37499fec084fa245342`, and
+unchanged production manifest SHA-256
+`e60a6b55205cb49c445610b1e5bf5cc0536f87160ae16ba38387412a6d9add27`. Both
+packages and their internal checksums were verified. The closure patch applies
+to the exact original candidate; the reconstructed successor files match the
+closure package byte-for-byte. The accepted H01 infrastructure, test fixtures,
+compatibility regressions, and governance records are committed in the scoped
+H01 closeout; the exact commit and staged-file verification are recorded in
+Beads.
+
+H01-F02 and H01-F03 are closed. The retained exact Smoke 004 fixture and
+current sparse-handle regression passed 3/3; the directly affected Smoke 005
+canonical notebook compatibility node passed 1/1. Post-readiness topology and
+effective-control rejection custody passed 2/2, and the existing pre-readiness
+mismatch case passed 1/1. The post-readiness failures are sealed before any
+notebook run with zero generations, zero publications, all three cases
+`NOT_RUN`, explicit failure boundaries, and no campaign consumption. A
+faulthandler sample during the completed Smoke 005 test observed canonical
+DLIS preview/render and source-digest work; no production performance defect
+was established and no timeout or verification was weakened.
+
+H01-F01 remains open and blocks live execution. Repository inspection found
+that S06-PQ provider-free preflight explicitly returns `context_fit:
+UNVERIFIED`; current facilities validate configured context and output
+controls but do not count every serialized provider request with the matching
+Qwen4 tokenizer or enforce prompt-plus-reserved-output fit before submission.
+Exact counts must cover each first-pass and dynamically localized correction
+request, after serving chat-template/schema processing, plus the full 16,384
+output allowance within the verified 65,536 context. No silent truncation is
+allowed. Character/byte counts and unrelated-tokenizer estimates do not
+satisfy this gate. No tokenizer/context infrastructure is added here; the
+smallest required follow-up is to establish matching tokenizer/template
+identity and use an existing compatible tokenization facility to measure and
+gate the complete frozen request set before any generation. If that cannot be
+done with existing facilities, a narrowly scoped corrective must be reviewed
+before live readiness.
+
+No fresh LAN or credential qualification was performed: this request made
+Part B conditional on separate Human Authority authorization, which was not
+provided. The accepted historical runtime observations are not fresh
+readiness. Provider-side structured-output acceptance, current loaded-model
+identity, actual effective context/slots, matching tokenizer/template, and
+live execution-context network/credential access therefore remain unverified.
+Campaign 006 remains terminal `INCONCLUSIVE / HARNESS`; keep
+`well_log_os-bdn.7` IN_PROGRESS and C2 inactive. DRIFT_CHECK: PASS — H01
+provider-free closeout only; no endpoint or credential access.

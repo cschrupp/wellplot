@@ -108,6 +108,32 @@ CBL_SCIENTIFIC_PROPS_URL = "http://192.168.2.140:8080/props"
 SMOKE_SCHEMA_PROBE_KIND = "schema_behavior_probe"
 SMOKE_SCHEMA_PROBE_TURN_ID = "A10-SEM-ADAPT-01-SCHEMA-PROBE"
 CBL_NOTEBOOK_SMOKE_MODE = "cbl_construct_engineering"
+S06_PQ_NOTEBOOK_SMOKE_MODE = "s06_pq_provider_compatibility"
+S06_PQ_NOTEBOOK_SMOKE_ROUTE = "s06-pq"
+S06_PQ_PROFILE_PATH = Path("tests/fixtures/s06_pq/profile.json")
+S06_PQ_PROFILE_SHA256 = "7ea8142631731ebe521ed91d73d23a0e2962dca6e071d69aaf23180dbba4892b"
+S06_PQ_FIXTURE_ROOT = Path("tests/fixtures/s06_pq")
+S06_PQ_HARNESS_EXTRA_PATHS = (
+    Path("tests/test_s06_pq_notebook_smoke.py"),
+    S06_PQ_PROFILE_PATH,
+    S06_PQ_FIXTURE_ROOT / "fixture.las",
+    S06_PQ_FIXTURE_ROOT / "starting_template.log.yaml",
+)
+S06_PQ_CASE_IDS = ("PQ-S01", "PQ-S02", "PQ-S03")
+S06_PQ_CASE_LOGICAL_CALL_CEILING = 4
+S06_PQ_LOGICAL_CALL_CEILING = 12
+S06_PQ_PHYSICAL_ATTEMPT_CEILING = 12
+S06_PQ_ROLE_LIMITS = {
+    "planner": 2,
+    "report_worker": 2,
+    "section_worker": 2,
+    "response_agent": 0,
+}
+S06_PQ_OUTPUT_TOKENS = 16384
+S06_PQ_CONTEXT_TOKENS = 65536
+S06_PQ_TIMEOUT_SECONDS = 900.0
+S06_PQ_SOURCE_SHA256 = "564f89caa6a35742cfb91feba6511ab8eb0b7036a98af1541e2b6786bc7eca25"
+S06_PQ_SEED_SHA256 = "e47692c85b23d8c1923447a4398b07425b6fb11614819fc8ca5135f81e0e2447"
 CBL_NOTEBOOK_SMOKE_AUTHORIZATION_ID = "HA-CBL-CONSTRUCT-QWEN4-ENGINEERING-SMOKE-005"
 CBL_NOTEBOOK_SMOKE_CAMPAIGN_ID = "wellplot-cbl-construct-qwen4-engineering-smoke-20261213-005"
 CBL_NOTEBOOK_SMOKE_PROPOSAL_PATH = Path(
@@ -1069,25 +1095,49 @@ class D5Authorization:
             self.notebook_smoke_worktree_porcelain_sha256,
         )
         if self.notebook_smoke_mode:
-            if self.notebook_smoke_mode != CBL_NOTEBOOK_SMOKE_MODE:
+            if self.notebook_smoke_mode not in {
+                CBL_NOTEBOOK_SMOKE_MODE,
+                S06_PQ_NOTEBOOK_SMOKE_MODE,
+            }:
                 raise D5StaticPreflightError("unknown notebook-smoke authorization mode")
+            selected_limits = (
+                CBL_NOTEBOOK_SMOKE_ROLE_LIMITS
+                if self.notebook_smoke_mode == CBL_NOTEBOOK_SMOKE_MODE
+                else S06_PQ_ROLE_LIMITS
+            )
+            selected_logical_ceiling = (
+                CBL_NOTEBOOK_SMOKE_LOGICAL_CALL_CEILING
+                if self.notebook_smoke_mode == CBL_NOTEBOOK_SMOKE_MODE
+                else S06_PQ_LOGICAL_CALL_CEILING
+            )
+            selected_physical_ceiling = (
+                CBL_NOTEBOOK_SMOKE_PHYSICAL_ATTEMPT_CEILING
+                if self.notebook_smoke_mode == CBL_NOTEBOOK_SMOKE_MODE
+                else S06_PQ_PHYSICAL_ATTEMPT_CEILING
+            )
             if (
-                self.authorization_id != CBL_NOTEBOOK_SMOKE_AUTHORIZATION_ID
-                or self.campaign_id != CBL_NOTEBOOK_SMOKE_CAMPAIGN_ID
-                or self.sdk_max_retries != 0
-                or self.notebook_smoke_logical_call_ceiling
-                != CBL_NOTEBOOK_SMOKE_LOGICAL_CALL_CEILING
-                or self.notebook_smoke_physical_attempt_ceiling
-                != CBL_NOTEBOOK_SMOKE_PHYSICAL_ATTEMPT_CEILING
-                or set(self.notebook_smoke_role_call_limits) != set(CBL_NOTEBOOK_SMOKE_ROLE_LIMITS)
+                self.sdk_max_retries != 0
+                or self.notebook_smoke_logical_call_ceiling != selected_logical_ceiling
+                or self.notebook_smoke_physical_attempt_ceiling != selected_physical_ceiling
+                or set(self.notebook_smoke_role_call_limits) != set(selected_limits)
                 or any(
                     type(value) is not int
                     for value in self.notebook_smoke_role_call_limits.values()
                 )
-                or dict(self.notebook_smoke_role_call_limits) != CBL_NOTEBOOK_SMOKE_ROLE_LIMITS
+                or dict(self.notebook_smoke_role_call_limits) != selected_limits
                 or any(not re.fullmatch(r"[0-9a-f]{64}", value) for value in notebook_smoke_fields)
             ):
+                raise D5StaticPreflightError("incomplete notebook-smoke authority")
+            if self.notebook_smoke_mode == CBL_NOTEBOOK_SMOKE_MODE and (
+                self.authorization_id != CBL_NOTEBOOK_SMOKE_AUTHORIZATION_ID
+                or self.campaign_id != CBL_NOTEBOOK_SMOKE_CAMPAIGN_ID
+            ):
                 raise D5StaticPreflightError("incomplete CBL notebook-smoke authority")
+            if self.notebook_smoke_mode == S06_PQ_NOTEBOOK_SMOKE_MODE and (
+                not re.fullmatch(r"HA-S06-PQ-[A-Z0-9-]+", self.authorization_id)
+                or not re.fullmatch(r"wellplot-s06-pq-[a-z0-9-]+", self.campaign_id)
+            ):
+                raise D5StaticPreflightError("invalid S06 PQ notebook-smoke identity")
             if (
                 dict(self.thinking_control_options) != CBL_NOTEBOOK_SMOKE_THINKING_CONTROLS
                 or self.thinking_control_options_sha256
@@ -1264,7 +1314,7 @@ class D5Authorization:
         planner_smoke_profile = str(value.get("planner_smoke_profile", ""))
         cbl_scientific_mode = str(value.get("cbl_scientific_mode", ""))
         uses_cbl_thinking_controls = (
-            notebook_smoke_mode == CBL_NOTEBOOK_SMOKE_MODE
+            notebook_smoke_mode in (CBL_NOTEBOOK_SMOKE_MODE, S06_PQ_NOTEBOOK_SMOKE_MODE)
             or cbl_scientific_mode == CBL_SCIENTIFIC_MODE
             or planner_smoke_profile == QWEN4_PLANNER_SCHEMA_PROFILE
         )
@@ -1605,6 +1655,7 @@ def _authorized_thinking_controls(authorization: D5Authorization) -> dict[str, o
     """Validate and return the bounded control profile selected by authority."""
     if (
         authorization.notebook_smoke_mode == CBL_NOTEBOOK_SMOKE_MODE
+        or authorization.notebook_smoke_mode == S06_PQ_NOTEBOOK_SMOKE_MODE
         or authorization.cbl_scientific_mode == CBL_SCIENTIFIC_MODE
         or authorization.planner_smoke_profile == QWEN4_PLANNER_SCHEMA_PROFILE
     ):
@@ -1862,7 +1913,11 @@ def _default_smoke_static_checks(
     expected_sdk_max_retries: int = EXPECTED_SDK_MAX_RETRIES,
 ) -> dict[str, Any]:
     """Validate smoke custody without loading scientific cases or sources."""
-    if mode in {CBL_NOTEBOOK_SMOKE_MODE, QWEN4_PLANNER_SCHEMA_MODE}:
+    if mode in {
+        CBL_NOTEBOOK_SMOKE_MODE,
+        S06_PQ_NOTEBOOK_SMOKE_MODE,
+        QWEN4_PLANNER_SCHEMA_MODE,
+    }:
         _validate_runtime_defaults_pins(
             authorization.runtime_defaults_sha256,
             authorization.endpoint_identity,
@@ -1871,7 +1926,7 @@ def _default_smoke_static_checks(
     current = _git(repo_root, "rev-parse", "HEAD")
     if current != authorization.implementation_checkpoint:
         raise D5StaticPreflightError("implementation checkpoint mismatch")
-    if mode == CBL_NOTEBOOK_SMOKE_MODE:
+    if mode in {CBL_NOTEBOOK_SMOKE_MODE, S06_PQ_NOTEBOOK_SMOKE_MODE}:
         current_worktree = _git_porcelain_raw(repo_root)
         if hashlib.sha256(current_worktree.encode("utf-8")).hexdigest() != (
             authorization.notebook_smoke_worktree_porcelain_sha256
@@ -1916,7 +1971,12 @@ def _default_smoke_static_checks(
         raise D5StaticPreflightError("project configuration fingerprint mismatch")
     expected_mode_model = (
         CBL_SCIENTIFIC_MODEL
-        if mode in {CBL_NOTEBOOK_SMOKE_MODE, QWEN4_PLANNER_SCHEMA_MODE}
+        if mode
+        in {
+            CBL_NOTEBOOK_SMOKE_MODE,
+            S06_PQ_NOTEBOOK_SMOKE_MODE,
+            QWEN4_PLANNER_SCHEMA_MODE,
+        }
         else EXPECTED_MODEL
     )
     if authorization.provider != EXPECTED_PROVIDER or authorization.model != expected_mode_model:
@@ -1957,6 +2017,7 @@ def _default_smoke_static_checks(
         RESPONSE_AGENT_SMOKE_MODE: _sha256_json(d4.ResponseAgentObservation.model_json_schema()),
         "canonical_schema_behavior_probe": _schema_probe_bundle_sha256(),
         CBL_NOTEBOOK_SMOKE_MODE: _cbl_notebook_smoke_schema_bundle_sha256(),
+        S06_PQ_NOTEBOOK_SMOKE_MODE: _cbl_notebook_smoke_schema_bundle_sha256(),
         QWEN4_PLANNER_SCHEMA_MODE: _planner_wire_schema_sha256(),
         **{
             name: _sha256_json(_specialist_smoke_model(role).model_json_schema())
@@ -1970,6 +2031,8 @@ def _default_smoke_static_checks(
             raise D5StaticPreflightError(f"fresh smoke artifact path already exists: {path.name}")
     if mode == CBL_NOTEBOOK_SMOKE_MODE and artifact_paths.root.exists():
         raise D5StaticPreflightError("notebook-smoke namespace already exists")
+    if mode == S06_PQ_NOTEBOOK_SMOKE_MODE and artifact_paths.root.exists():
+        raise D5StaticPreflightError("S06 PQ notebook-smoke namespace already exists")
     if mode == QWEN4_PLANNER_SCHEMA_MODE and artifact_paths.root.exists():
         raise D5StaticPreflightError("Qwen4 planner-schema namespace already exists")
     attestation = _run_static_attestation(repo_root)
@@ -1987,7 +2050,12 @@ def _default_smoke_static_checks(
         "thinking_control_mechanism": THINKING_CONTROL_MECHANISM,
         "thinking_control_options_sha256": (
             authorization.thinking_control_options_sha256
-            if mode in {CBL_NOTEBOOK_SMOKE_MODE, QWEN4_PLANNER_SCHEMA_MODE}
+            if mode
+            in {
+                CBL_NOTEBOOK_SMOKE_MODE,
+                S06_PQ_NOTEBOOK_SMOKE_MODE,
+                QWEN4_PLANNER_SCHEMA_MODE,
+            }
             else THINKING_CONTROL_OPTIONS_SHA256
         ),
         "smoke_schema_sha256": expected_schema_sha256,
@@ -2048,6 +2116,241 @@ def _notebook_smoke_harness_sha256(repo_root: Path) -> str:
     if len(identities) != len(paths):
         raise D5StaticPreflightError("notebook-smoke harness component is missing")
     return _sha256_json(identities)
+
+
+def _s06_pq_notebook_smoke_harness_sha256(repo_root: Path) -> str:
+    """Bind the shared notebook path plus the S06 PQ profile and fixtures."""
+    extra = {
+        path.as_posix(): _sha256_file(repo_root / path)
+        for path in S06_PQ_HARNESS_EXTRA_PATHS
+        if (repo_root / path).is_file()
+    }
+    if len(extra) != len(S06_PQ_HARNESS_EXTRA_PATHS):
+        raise D5StaticPreflightError("S06 PQ notebook-smoke component is missing")
+    return _sha256_json(
+        {
+            "shared_notebook_smoke_harness_sha256": _notebook_smoke_harness_sha256(repo_root),
+            "s06_pq_components": extra,
+        }
+    )
+
+
+def _load_s06_pq_notebook_smoke_profile(
+    repo_root: Path,
+    authorization: D5Authorization,
+    artifact_paths: EvidencePaths,
+) -> dict[str, Any]:
+    """Validate the frozen three-case profile and all source/seed fingerprints."""
+    if authorization.notebook_smoke_mode != S06_PQ_NOTEBOOK_SMOKE_MODE:
+        raise D5StaticPreflightError("authorization is not for the S06 PQ profile")
+    if artifact_paths.campaign_id != authorization.campaign_id:
+        raise D5StaticPreflightError("S06 PQ namespace does not match authorization")
+    profile_path = repo_root / S06_PQ_PROFILE_PATH
+    _assert_hash(profile_path, S06_PQ_PROFILE_SHA256, "S06 PQ profile")
+    _assert_hash(
+        profile_path,
+        authorization.notebook_smoke_proposal_sha256,
+        "S06 PQ authorization profile",
+    )
+    if authorization.notebook_smoke_harness_sha256 != (
+        _s06_pq_notebook_smoke_harness_sha256(repo_root)
+    ):
+        raise D5StaticPreflightError("S06 PQ notebook-smoke harness digest mismatch")
+    profile = json.loads(profile_path.read_text(encoding="utf-8"))
+    if (
+        not isinstance(profile, dict)
+        or profile.get("profile_id") != "S06-PQ-H01"
+        or profile.get("status") != "FROZEN_PROFILE_NOT_AUTHORIZED"
+        or profile.get("accepted_checkpoint") != "fe6c755d858eaf401fde7bba29681d8143efd9a8"
+    ):
+        raise D5StaticPreflightError("S06 PQ frozen profile identity drifted")
+    runtime = profile.get("runtime")
+    limits = profile.get("limits")
+    source = profile.get("source")
+    starting_template = profile.get("starting_document_template")
+    cases = profile.get("cases")
+    if not all(isinstance(item, Mapping) for item in (runtime, limits, source, starting_template)):
+        raise D5StaticPreflightError("S06 PQ frozen profile is malformed")
+    if (
+        not isinstance(cases, list)
+        or tuple(item.get("case_id") for item in cases if isinstance(item, Mapping))
+        != S06_PQ_CASE_IDS
+    ):
+        raise D5StaticPreflightError("S06 PQ case inventory drifted")
+
+    expected_runtime = {
+        "provider": EXPECTED_PROVIDER,
+        "model": CBL_SCIENTIFIC_MODEL,
+        "base_url": CBL_SCIENTIFIC_BASE_URL,
+        "project_config_fingerprint_sha256": CBL_SCIENTIFIC_PROJECT_CONFIG_SHA256,
+        "runtime_defaults_sha256": CBL_SCIENTIFIC_RUNTIME_DEFAULTS_SHA256,
+        "endpoint_identity": CBL_SCIENTIFIC_ENDPOINT_IDENTITY,
+        "context_tokens": S06_PQ_CONTEXT_TOKENS,
+        "max_output_tokens": S06_PQ_OUTPUT_TOKENS,
+        "temperature": 0.0,
+        "thinking_controls": CBL_NOTEBOOK_SMOKE_THINKING_CONTROLS,
+        "sdk_retries": 0,
+        "transport_retries": 0,
+        "timeout_seconds": S06_PQ_TIMEOUT_SECONDS,
+        "structured_output_contract": EXPECTED_STRUCTURED_OUTPUT,
+    }
+    if dict(runtime) != expected_runtime:
+        raise D5StaticPreflightError("S06 PQ runtime profile drifted")
+    if (
+        authorization.provider != EXPECTED_PROVIDER
+        or authorization.model != CBL_SCIENTIFIC_MODEL
+        or authorization.project_config_fingerprint_sha256 != CBL_SCIENTIFIC_PROJECT_CONFIG_SHA256
+        or authorization.runtime_defaults_sha256 != CBL_SCIENTIFIC_RUNTIME_DEFAULTS_SHA256
+        or authorization.minimum_context_size != S06_PQ_CONTEXT_TOKENS
+        or dict(authorization.endpoint_identity) != CBL_SCIENTIFIC_ENDPOINT_IDENTITY
+        or authorization.sdk_max_retries != 0
+        or authorization.structured_output_contract != EXPECTED_STRUCTURED_OUTPUT
+        or dict(authorization.thinking_control_options) != CBL_NOTEBOOK_SMOKE_THINKING_CONTROLS
+    ):
+        raise D5StaticPreflightError("S06 PQ runtime authorization drifted")
+    expected_limits = {
+        "case_count": 3,
+        "first_pass_generations_per_case": 2,
+        "logical_generations_per_case": S06_PQ_CASE_LOGICAL_CALL_CEILING,
+        "logical_generations_total": S06_PQ_LOGICAL_CALL_CEILING,
+        "physical_attempts_total": S06_PQ_PHYSICAL_ATTEMPT_CEILING,
+        "role_generations_per_case": S06_PQ_ROLE_LIMITS,
+        "publications_per_case": 1,
+        "response_agent_generations": 0,
+    }
+    if dict(limits) != expected_limits:
+        raise D5StaticPreflightError("S06 PQ generation or publication limits drifted")
+    if (
+        authorization.notebook_smoke_logical_call_ceiling != S06_PQ_LOGICAL_CALL_CEILING
+        or authorization.notebook_smoke_physical_attempt_ceiling != S06_PQ_PHYSICAL_ATTEMPT_CEILING
+        or dict(authorization.notebook_smoke_role_call_limits) != S06_PQ_ROLE_LIMITS
+    ):
+        raise D5StaticPreflightError("S06 PQ call limits differ from authorization")
+    if profile.get("production_manifest_sha256") != _sha256_file(
+        repo_root / d4.D5_PRODUCTION_MANIFEST_PATH
+    ):
+        raise D5StaticPreflightError("S06 PQ production manifest identity drifted")
+    for description, item, expected_digest in (
+        ("S06 PQ source fixture", source, S06_PQ_SOURCE_SHA256),
+        ("S06 PQ starting-document template", starting_template, S06_PQ_SEED_SHA256),
+    ):
+        relative = item.get("relative_path")
+        if not isinstance(relative, str) or Path(relative).is_absolute():
+            raise D5StaticPreflightError(f"{description} path is invalid")
+        path = (repo_root / relative).resolve()
+        try:
+            path.relative_to(repo_root.resolve())
+        except ValueError as error:
+            raise D5StaticPreflightError(f"{description} escapes checkout") from error
+        if item.get("sha256") != expected_digest:
+            raise D5StaticPreflightError(f"{description} fingerprint drifted")
+        _assert_hash(path, expected_digest, description)
+    expected_case_shapes = {
+        "PQ-S01": ("no_gr_binding", "Add GR to Main."),
+        "PQ-S02": (
+            "existing_gr_scale_0_100",
+            "In Main Log, set the GR curve to a linear scale expanded by approximately "
+            "25% on either side of its current midpoint.",
+        ),
+        "PQ-S03": (
+            "company_original",
+            "Set the report metadata to:\nCompany: Compiler Lab.",
+        ),
+    }
+    for case in cases:
+        if not isinstance(case, Mapping):
+            raise D5StaticPreflightError("S06 PQ case definition is malformed")
+        case_id = str(case.get("case_id", ""))
+        expected_shape = expected_case_shapes.get(case_id)
+        if (
+            expected_shape is None
+            or (
+                case.get("starting_variant"),
+                case.get("request"),
+            )
+            != expected_shape
+        ):
+            raise D5StaticPreflightError("S06 PQ request or starting variant drifted")
+        if not isinstance(case.get("expected"), Mapping):
+            raise D5StaticPreflightError("S06 PQ expected outcome is malformed")
+    return profile
+
+
+def _materialize_s06_pq_starting_document(
+    *,
+    repo_root: Path,
+    profile: Mapping[str, Any],
+    case: Mapping[str, Any],
+    case_dir: Path,
+    source_path: Path,
+) -> Path:
+    """Prepare a pinned case seed with only its declared physical source path bound."""
+    from copy import deepcopy
+
+    import yaml
+
+    template_path = repo_root / str(profile["starting_document_template"]["relative_path"])
+    mapping = yaml.safe_load(template_path.read_text(encoding="utf-8"))
+    if not isinstance(mapping, dict):
+        raise D5StaticPreflightError("S06 PQ starting-document template is invalid")
+    variant = str(case["starting_variant"])
+    channels = mapping["document"]["bindings"]["channels"]
+    if variant == "existing_gr_scale_0_100":
+        source_digest = str(profile["source"]["sha256"])
+        for binding in channels:
+            curve_index = {"CBL": 1, "VDL": 2, "CALI": 4, "RT": 5}.get(str(binding["channel"]))
+            if curve_index is None:
+                raise D5StaticPreflightError("S06 PQ base binding inventory drifted")
+            binding["physical_ref"] = {
+                "source_id": "$SOURCE_PATH",
+                "address": {"curve_index": curve_index},
+                "source_sha256": source_digest,
+            }
+        mapping["version"] = 2
+        channels.append(
+            {
+                "id": "pq-gr-existing",
+                "channel": "GR",
+                "track_id": "gr",
+                "section": "main",
+                "kind": "curve",
+                "label": "Gamma Ray",
+                "style": {"color": "#008000"},
+                "scale": {"kind": "linear", "min": 0.0, "max": 100.0},
+                "physical_ref": {
+                    "source_id": "$SOURCE_PATH",
+                    "address": {"curve_index": 3},
+                    "source_sha256": source_digest,
+                },
+            }
+        )
+    elif variant == "company_original":
+        mapping["document"]["layout"]["heading"] = {
+            "enabled": True,
+            "general_fields": [{"key": "company", "label": "Company", "value": "Original Company"}],
+            "service_titles": [],
+            "tail_enabled": False,
+        }
+    elif variant != "no_gr_binding":
+        raise D5StaticPreflightError("unknown S06 PQ starting-document variant")
+
+    mapping = deepcopy(mapping)
+    if mapping.get("template", {}).get("path") != (
+        "$REPO_ROOT/templates/wireline_base.template.yaml"
+    ):
+        raise D5StaticPreflightError("S06 PQ template locator drifted")
+    mapping["template"]["path"] = str(
+        (repo_root / "templates/wireline_base.template.yaml").resolve()
+    )
+    for binding in mapping["document"]["bindings"]["channels"]:
+        physical_ref = binding.get("physical_ref")
+        if physical_ref is not None:
+            if physical_ref.get("source_id") != "$SOURCE_PATH":
+                raise D5StaticPreflightError("S06 PQ seed has an unapproved physical source")
+            physical_ref["source_id"] = str(source_path.resolve())
+    destination = case_dir / "starting-scaffold.log.yaml"
+    destination.write_text(yaml.safe_dump(mapping, sort_keys=False), encoding="utf-8")
+    return destination
 
 
 def _cbl_scientific_harness_components(repo_root: Path) -> dict[str, str]:
@@ -2230,6 +2533,50 @@ def _default_cbl_notebook_smoke_static_checks(
                 proposal["starting_document"]["source_scaffold_sha256"]
             ),
             "notebook_smoke_source_sha256": str(proposal["source"]["sha256"]),
+        }
+    )
+    return static
+
+
+def _default_s06_pq_notebook_smoke_static_checks(
+    repo_root: Path,
+    authorization: D5Authorization,
+    artifact_paths: EvidencePaths,
+) -> dict[str, Any]:
+    """Apply the canonical notebook-smoke preflight to the frozen PQ profile."""
+    canonical_root = Path("/home/user/projects/well_log_os").resolve()
+    if repo_root.resolve() != canonical_root:
+        raise D5StaticPreflightError("S06 PQ smoke is not running in the canonical checkout")
+    if Path(_git(repo_root, "rev-parse", "--show-toplevel")).resolve() != canonical_root:
+        raise D5StaticPreflightError("S06 PQ Git top-level is not canonical")
+    expected_artifact_root = (
+        repo_root / "workspace/evaluations" / authorization.campaign_id
+    ).resolve()
+    if artifact_paths.root.resolve() != expected_artifact_root:
+        raise D5StaticPreflightError("S06 PQ namespace path is not canonical")
+    profile = _load_s06_pq_notebook_smoke_profile(repo_root, authorization, artifact_paths)
+    static = _default_smoke_static_checks(
+        repo_root,
+        authorization,
+        artifact_paths,
+        expected_schema_sha256=_cbl_notebook_smoke_schema_bundle_sha256(),
+        mode=S06_PQ_NOTEBOOK_SMOKE_MODE,
+        expected_sdk_max_retries=0,
+    )
+    static.update(
+        {
+            "notebook_smoke_profile_id": profile["profile_id"],
+            "notebook_smoke_profile_sha256": S06_PQ_PROFILE_SHA256,
+            "notebook_smoke_harness_sha256": authorization.notebook_smoke_harness_sha256,
+            "notebook_smoke_worktree_porcelain_sha256": (
+                authorization.notebook_smoke_worktree_porcelain_sha256
+            ),
+            "production_manifest_sha256": _sha256_file(repo_root / d4.D5_PRODUCTION_MANIFEST_PATH),
+            "case_ids": list(S06_PQ_CASE_IDS),
+            "source_sha256": S06_PQ_SOURCE_SHA256,
+            "starting_document_template_sha256": S06_PQ_SEED_SHA256,
+            "scientific_population_loaded": False,
+            "scientific_campaign_started": False,
         }
     )
     return static
@@ -3064,6 +3411,17 @@ class EvidencePaths:
         """Return the section preview emitted by the canonical notebook transaction."""
         return self.root / f"{self.campaign_id}.section-preview.png"
 
+    @property
+    def notebook_cases_root(self) -> Path:
+        """Return the isolated case-artifact root for a multi-case notebook smoke."""
+        return self.root / "cases"
+
+    def notebook_case_dir(self, case_id: str) -> Path:
+        """Return the case directory for one fixed S06 PQ profile case."""
+        if case_id not in S06_PQ_CASE_IDS:
+            raise D5HarnessError("unknown S06 PQ case identity")
+        return self.notebook_cases_root / case_id.lower().replace("-", "_")
+
     def all_paths(self) -> tuple[Path, ...]:
         """Return all collision-sensitive paths in deterministic order."""
         return (
@@ -3088,6 +3446,7 @@ class EvidencePaths:
             self.notebook_saved_document,
             self.notebook_report_preview,
             self.notebook_section_preview,
+            self.notebook_cases_root,
         )
 
 
@@ -4015,7 +4374,13 @@ class D5SmokeCustody:
         )
         set_active_turn(turn_id)
 
-    def finish(self, outcome: str, *, reason: str | None = None) -> dict[str, Any]:
+    def finish(
+        self,
+        outcome: str,
+        *,
+        reason: str | None = None,
+        failure_boundary: str | None = None,
+    ) -> dict[str, Any]:
         """Seal one bounded smoke terminal and its digest summary."""
         allowed = {
             "SMOKE_PASS",
@@ -4070,6 +4435,8 @@ class D5SmokeCustody:
                 raise D5HarnessError("validated DTO custody digest mismatch")
         state = json.loads(self.paths.state.read_text(encoding="utf-8"))
         endpoint_calls = int(state.get("endpoint_calls", 0))
+        if failure_boundary is not None:
+            state["failure_boundary"] = failure_boundary
         state.update(
             {
                 "status": "SMOKE_TERMINAL",
@@ -4122,6 +4489,8 @@ class D5SmokeCustody:
             "logical_generation_calls": self.ledger.logical_calls,
             "physical_generation_attempts": self.ledger.physical_attempts,
         }
+        if failure_boundary is not None:
+            journal_terminal["failure_boundary"] = failure_boundary
         if self.ledger.mode in {
             SMOKE_BINDING_KIND,
             SMOKE_PLANNER_KIND,
@@ -4167,6 +4536,19 @@ class D5SmokeCustody:
                 if path.is_file()
             },
         }
+        if failure_boundary is not None:
+            terminal["failure_boundary"] = failure_boundary
+        for field_name in (
+            "case_dispositions",
+            "logical_call_ceiling",
+            "physical_attempt_upper_bound",
+            "role_logical_call_limits",
+            "notebook_run_invocations",
+            "publication_attempts",
+            "publication_count",
+        ):
+            if field_name in state:
+                terminal[field_name] = state[field_name]
         if self.ledger.mode in {
             SMOKE_BINDING_KIND,
             SMOKE_PLANNER_KIND,
@@ -4655,6 +5037,8 @@ class D5LogicalCallLedger:
     calls: list[dict[str, Any]] = field(default_factory=list)
     active_turn_id: str | None = None
     turn_role_counts: dict[str, int] = field(default_factory=dict)
+    turn_logical_call_ceiling: int | None = None
+    turn_logical_calls: int = 0
     planner_first_pass: bool = False
     specialist_first_pass: bool = False
     response_agent_first_pass: bool = False
@@ -4677,6 +5061,7 @@ class D5LogicalCallLedger:
         """Reset per-turn role accounting at the frozen turn boundary."""
         self.active_turn_id = str(turn_id)
         self.turn_role_counts = {}
+        self.turn_logical_calls = 0
         self.active_compilation_phase = None
         if self.compilation_role_call_limits:
             self.compilation_role_counts = {
@@ -4740,6 +5125,14 @@ class D5LogicalCallLedger:
                 raise D5CallCapExceeded(
                     f"{role} logical call limit {limit} exceeded for turn {self.active_turn_id}"
                 )
+            if (
+                self.turn_logical_call_ceiling is not None
+                and self.turn_logical_calls >= self.turn_logical_call_ceiling
+            ):
+                raise D5CallCapExceeded(
+                    f"logical call limit {self.turn_logical_call_ceiling} exceeded "
+                    f"for turn {self.active_turn_id}"
+                )
         next_index = self.logical_calls + 1
         if next_index > self.max_logical_calls:
             raise D5CallCapExceeded(
@@ -4759,6 +5152,7 @@ class D5LogicalCallLedger:
             phase_counts[role] = phase_counts.get(role, 0) + 1
         if self.active_turn_id is not None:
             self.turn_role_counts[role] = self.turn_role_counts.get(role, 0) + 1
+            self.turn_logical_calls += 1
         return next_index
 
     def physical_attempt(self, logical_index: int) -> None:
@@ -4873,6 +5267,7 @@ class D5CampaignCustody:
         physical_attempt_ceiling: int | None = None,
         role_call_limits: Mapping[str, int] | None = None,
         compilation_role_call_limits: Mapping[str, int] | None = None,
+        turn_logical_call_ceiling: int | None = None,
     ) -> D5CampaignCustody:
         """Prepare custody without consuming it before the first generation."""
         ensure_fresh_namespace(paths)
@@ -4884,6 +5279,8 @@ class D5CampaignCustody:
         physical_limit = physical_attempt_ceiling or MAX_PHYSICAL_ATTEMPTS
         if logical_limit < 1 or physical_limit < 1:
             raise D5HarnessError("campaign call ceilings must be positive")
+        if turn_logical_call_ceiling is not None and turn_logical_call_ceiling < 1:
+            raise D5HarnessError("per-turn logical call ceiling must be positive")
         selected_role_limits = dict(role_call_limits or {})
         allowed_roles = {"planner", "report_worker", "section_worker", "response_agent"}
         if any(
@@ -4928,6 +5325,8 @@ class D5CampaignCustody:
             state["role_logical_call_limits"] = selected_role_limits
         if selected_compilation_limits:
             state["compilation_role_logical_call_limits"] = selected_compilation_limits
+        if turn_logical_call_ceiling is not None:
+            state["turn_logical_call_ceiling"] = turn_logical_call_ceiling
         first_pass = authorization.planner_first_pass_max_output_tokens is not None
         if first_pass:
             state["planner_first_pass_max_output_tokens"] = (
@@ -4952,6 +5351,7 @@ class D5CampaignCustody:
                 ),
                 role_call_limits=selected_role_limits,
                 compilation_role_call_limits=selected_compilation_limits,
+                turn_logical_call_ceiling=turn_logical_call_ceiling,
             ),
             authorization_id=authorization.authorization_id,
             mode=mode,
@@ -6539,13 +6939,15 @@ def create_live_adapter(
     if section_action_capture_mode != "off" and section_action_callback is None:
         raise D5StaticPreflightError("section action observer is required")
     if require_thinking_control:
-        if notebook_smoke_mode not in {"", CBL_NOTEBOOK_SMOKE_MODE} or (
-            notebook_smoke_mode and planner_smoke_profile
-        ):
+        if notebook_smoke_mode not in {
+            "",
+            CBL_NOTEBOOK_SMOKE_MODE,
+            S06_PQ_NOTEBOOK_SMOKE_MODE,
+        } or (notebook_smoke_mode and planner_smoke_profile):
             raise D5StaticPreflightError("unsupported adapter thinking-control profile")
         expected_options = (
             CBL_NOTEBOOK_SMOKE_THINKING_CONTROLS
-            if notebook_smoke_mode == CBL_NOTEBOOK_SMOKE_MODE
+            if notebook_smoke_mode in {CBL_NOTEBOOK_SMOKE_MODE, S06_PQ_NOTEBOOK_SMOKE_MODE}
             or planner_smoke_profile == QWEN4_PLANNER_SCHEMA_PROFILE
             or request_options == CBL_NOTEBOOK_SMOKE_THINKING_CONTROLS
             else _thinking_control_options()
@@ -7268,6 +7670,446 @@ def _verify_cbl_notebook_smoke_result(
     }
 
 
+def _verify_s06_pq_notebook_smoke_result(
+    *,
+    case: Mapping[str, Any],
+    result: object,
+    scaffold_path: Path,
+    saved_path: Path,
+    source_path: Path,
+    publication_candidates: Sequence[object],
+    publication_count: int,
+    model_io_rows: Sequence[Mapping[str, Any]],
+    runtime: Mapping[str, Any],
+) -> dict[str, Any]:
+    """Verify one frozen PQ case through persisted canonical notebook output."""
+    import copy
+    import math
+
+    import yaml
+
+    from wellplot.agent.direct_notebook import _canonical_document_sha256
+    from wellplot.authoring import (
+        authoring_document_to_logfile_mapping,
+        load_authoring_document,
+    )
+
+    case_id = str(case["case_id"])
+    expected = case["expected"]
+    failures: list[str] = []
+    facts = getattr(result, "report_facts", {})
+    diagnostics = _notebook_result_diagnostics(result)
+    host_stages = facts.get("host_stage_evidence", {}) if isinstance(facts, Mapping) else {}
+    if not isinstance(facts, Mapping) or facts.get("success") is not True:
+        failures.append("canonical_notebook_transaction_not_successful")
+    if not isinstance(facts, Mapping) or facts.get("changed") is not True:
+        failures.append("expected_mutating_objective_did_not_change_document")
+    if publication_count != 1 or len(publication_candidates) != 1:
+        failures.append("publication_count_mismatch")
+    for stage in ("persistence", "reload", "render"):
+        if not isinstance(host_stages, Mapping) or host_stages.get(stage) != "PASS":
+            failures.append(f"host_{stage}_not_passed")
+    report_preview = getattr(result, "report_preview_png", None)
+    section_preview = getattr(result, "section_preview_png", None)
+    if not isinstance(report_preview, bytes) or not report_preview.startswith(b"\x89PNG\r\n\x1a\n"):
+        failures.append("report_preview_missing_or_invalid")
+    if not isinstance(section_preview, bytes) or not section_preview.startswith(
+        b"\x89PNG\r\n\x1a\n"
+    ):
+        failures.append("section_preview_missing_or_invalid")
+    if not scaffold_path.is_file() or not saved_path.is_file() or not source_path.is_file():
+        failures.append("case_input_or_saved_output_missing")
+        return {
+            "case_id": case_id,
+            "status": "FAIL",
+            "failures": failures,
+            "diagnostics": diagnostics,
+        }
+
+    seed_doc = load_authoring_document(scaffold_path)
+    saved_text = saved_path.read_text(encoding="utf-8")
+    saved_mapping = yaml.safe_load(saved_text)
+    seed_mapping = authoring_document_to_logfile_mapping(seed_doc)
+    saved_doc = load_authoring_document(saved_path)
+    canonical_mapping = authoring_document_to_logfile_mapping(saved_doc)
+    if getattr(result, "draft_text", None) != saved_text:
+        failures.append("saved_yaml_differs_from_notebook_result")
+    if not isinstance(saved_mapping, Mapping) or saved_mapping != canonical_mapping:
+        failures.append("saved_document_did_not_reload_to_canonical_mapping")
+
+    candidate_sha = facts.get("private_candidate_sha256") if isinstance(facts, Mapping) else None
+    if len(publication_candidates) == 1:
+        candidate = publication_candidates[0]
+        if _canonical_document_sha256(candidate) != candidate_sha:
+            failures.append("private_candidate_identity_mismatch")
+        if saved_mapping != authoring_document_to_logfile_mapping(candidate):
+            failures.append("persisted_mapping_differs_from_private_candidate")
+
+    bindings = {
+        binding.binding_id: binding
+        for section in saved_doc.sections
+        for track in section.tracks
+        for binding in track.bindings
+    }
+    seed_bindings = {
+        binding.binding_id: binding
+        for section in seed_doc.sections
+        for track in section.tracks
+        for binding in track.bindings
+    }
+    binding_owners = {
+        binding.binding_id: (section.id, track.id)
+        for section in saved_doc.sections
+        for track in section.tracks
+        for binding in track.bindings
+    }
+    seed_binding_owners = {
+        binding.binding_id: (section.id, track.id)
+        for section in seed_doc.sections
+        for track in section.tracks
+        for binding in track.bindings
+    }
+    source_digest = S06_PQ_SOURCE_SHA256
+    selected_binding = None
+    if case_id == "PQ-S01":
+        matching = [
+            binding
+            for section in saved_doc.sections
+            for track in section.tracks
+            for binding in track.bindings
+            if binding.channel == "GR"
+        ]
+        if len(matching) != 1:
+            failures.append("scalar_addition_binding_cardinality_mismatch")
+        else:
+            selected_binding = matching[0]
+            track = next(
+                track
+                for section in saved_doc.sections
+                for track in section.tracks
+                if any(item.binding_id == selected_binding.binding_id for item in track.bindings)
+            )
+            if track.title != str(expected["target_track_title"]):
+                failures.append("scalar_addition_destination_mismatch")
+            scale = selected_binding.scale
+            if (
+                selected_binding.style.color.casefold() != str(expected["color"]).casefold()
+                or scale is None
+                or scale.kind.value != expected["scale"]["kind"]
+                or scale.minimum != expected["scale"]["minimum"]
+                or scale.maximum != expected["scale"]["maximum"]
+            ):
+                failures.append("scalar_addition_presentation_mismatch")
+        if not set(seed_bindings).issubset(bindings):
+            failures.append("scalar_addition_changed_existing_binding_identity")
+    elif case_id == "PQ-S02":
+        binding_id = str(expected["binding_id"])
+        selected_binding = bindings.get(binding_id)
+        if selected_binding is None or binding_id not in seed_bindings:
+            failures.append("scale_update_binding_identity_mismatch")
+        else:
+            before = seed_bindings[binding_id]
+            after = selected_binding
+            expected_scale = expected["scale"]
+            scale = after.scale
+            if (
+                scale is None
+                or scale.kind.value != expected_scale["kind"]
+                or not math.isclose(
+                    scale.minimum,
+                    float(expected_scale["minimum"]),
+                    rel_tol=float(expected["relative_tolerance"]),
+                    abs_tol=float(expected["absolute_tolerance"]),
+                )
+                or not math.isclose(
+                    scale.maximum,
+                    float(expected_scale["maximum"]),
+                    rel_tol=float(expected["relative_tolerance"]),
+                    abs_tol=float(expected["absolute_tolerance"]),
+                )
+            ):
+                failures.append("scale_update_value_mismatch")
+            if (
+                after.physical_ref != before.physical_ref
+                or after.binding_id != before.binding_id
+                or after.channel != before.channel
+                or after.style != before.style
+                or binding_owners.get(binding_id) != seed_binding_owners.get(binding_id)
+                or after.label != before.label
+            ):
+                failures.append("scale_update_changed_identity_or_presentation")
+        if set(bindings) != set(seed_bindings):
+            failures.append("scale_update_changed_binding_inventory")
+    elif case_id == "PQ-S03":
+        company_values = [
+            item.value.value
+            for item in saved_doc.header.general_fields
+            if item.key.casefold() == str(expected["report_field"])
+        ]
+        if company_values != [str(expected["final_value"])]:
+            failures.append("report_metadata_value_mismatch")
+        if set(bindings) != set(seed_bindings):
+            failures.append("report_metadata_changed_binding_inventory")
+    else:
+        failures.append("unknown_s06_pq_case")
+
+    if selected_binding is not None:
+        physical_ref = selected_binding.physical_ref
+        if (
+            physical_ref is None
+            or Path(physical_ref.source_id).resolve() != source_path.resolve()
+            or physical_ref.source_sha256 != source_digest
+            or physical_ref.address.curve_index != int(expected["curve_index"])
+        ):
+            failures.append("exact_physical_gr_identity_mismatch")
+
+    normalized_seed = copy.deepcopy(seed_mapping)
+    normalized_saved = copy.deepcopy(canonical_mapping)
+    seed_document_version = normalized_seed.get("version")
+    normalized_seed["version"] = normalized_saved.get("version")
+    # Normalize only equivalent relative paths and omitted optional None fields.
+    seed_render_path = normalized_seed.get("render", {}).get("output_path")
+    saved_render_path = normalized_saved.get("render", {}).get("output_path")
+    if (
+        isinstance(seed_render_path, str)
+        and isinstance(saved_render_path, str)
+        and (scaffold_path.parent / seed_render_path).resolve()
+        == (saved_path.parent / saved_render_path).resolve()
+    ):
+        normalized_saved["render"]["output_path"] = seed_render_path
+    seed_sections = normalized_seed["document"]["layout"]["log_sections"]
+    saved_sections = normalized_saved["document"]["layout"]["log_sections"]
+    if len(seed_sections) != len(saved_sections):
+        failures.append("section_inventory_changed")
+    else:
+        for seed_section, saved_section in zip(seed_sections, saved_sections, strict=True):
+            seed_data = seed_section.get("data", {})
+            saved_data = saved_section.get("data", {})
+            seed_source = seed_data.get("source_path")
+            saved_source = saved_data.get("source_path")
+            if not isinstance(seed_source, str) or not isinstance(saved_source, str):
+                failures.append("source_path_missing_from_document")
+                continue
+            if (scaffold_path.parent / seed_source).resolve() != (
+                saved_path.parent / saved_source
+            ).resolve():
+                failures.append("source_path_changed")
+                continue
+            saved_data["source_path"] = seed_source
+    if case_id == "PQ-S01" and selected_binding is not None:
+        saved_channels = normalized_saved["document"]["bindings"]["channels"]
+        normalized_saved["document"]["bindings"]["channels"] = [
+            binding
+            for binding in saved_channels
+            if binding.get("channel") != "GR" or binding.get("id") in seed_bindings
+        ]
+    elif case_id == "PQ-S02":
+        before_channel = next(
+            item
+            for item in normalized_seed["document"]["bindings"]["channels"]
+            if item.get("id") == str(expected["binding_id"])
+        )
+        after_channel = next(
+            item
+            for item in normalized_saved["document"]["bindings"]["channels"]
+            if item.get("id") == str(expected["binding_id"])
+        )
+        after_channel["scale"] = copy.deepcopy(before_channel.get("scale"))
+    elif case_id == "PQ-S03":
+        before_fields = normalized_seed["document"]["layout"]["heading"]["general_fields"]
+        after_fields = normalized_saved["document"]["layout"]["heading"]["general_fields"]
+        before_company = next(
+            item for item in before_fields if item.get("key", "").casefold() == "company"
+        )
+        after_company = next(
+            item for item in after_fields if item.get("key", "").casefold() == "company"
+        )
+        after_company["value"] = before_company["value"]
+    seed_channels = normalized_seed["document"]["bindings"]["channels"]
+    saved_channels = normalized_saved["document"]["bindings"]["channels"]
+    if seed_document_version == 1 and normalized_saved.get("version") == 2:
+        saved_by_id = {item.get("id"): item for item in saved_channels}
+        for seed_binding in seed_channels:
+            saved_binding = saved_by_id.get(seed_binding.get("id"))
+            if saved_binding is None or seed_binding.get("physical_ref") is not None:
+                continue
+            if (
+                saved_binding.get("physical_ref") is not None
+                or saved_binding.get("legacy_mnemonic") is not True
+            ):
+                failures.append("legacy_address_mode_migration_mismatch")
+                continue
+            saved_binding.pop("legacy_mnemonic", None)
+    elif len(seed_channels) == len(saved_channels):
+        for seed_binding, saved_binding in zip(seed_channels, saved_channels, strict=True):
+            if seed_binding.get("legacy_mnemonic") is None:
+                seed_binding.pop("legacy_mnemonic", None)
+            if saved_binding.get("legacy_mnemonic") is None:
+                saved_binding.pop("legacy_mnemonic", None)
+    if normalized_saved != normalized_seed:
+        failures.append("unrelated_document_state_changed")
+
+    case_requests = [
+        row
+        for row in model_io_rows
+        if row.get("event") == "physical_request" and row.get("turn_id") == case_id
+    ]
+    case_responses = [
+        row
+        for row in model_io_rows
+        if row.get("event") == "physical_response" and row.get("turn_id") == case_id
+    ]
+    if len(case_requests) != len(case_responses):
+        failures.append("physical_request_response_accounting_mismatch")
+    expected_worker = "report_worker" if case_id == "PQ-S03" else "section_worker"
+    request_roles = [str(row.get("role")) for row in case_requests]
+    if (
+        not request_roles
+        or request_roles[0] != "planner"
+        or any(role != expected_worker for role in request_roles[1:])
+        or len(request_roles) > S06_PQ_CASE_LOGICAL_CALL_CEILING
+    ):
+        failures.append("role_progression_or_case_call_ceiling_mismatch")
+    for row in case_requests:
+        body = row.get("request_json")
+        if not isinstance(body, Mapping) or (
+            body.get("model") != runtime["model"]
+            or body.get("temperature") != 0
+            or body.get("max_completion_tokens") != S06_PQ_OUTPUT_TOKENS
+            or body.get("chat_template_kwargs") != {"enable_thinking": False}
+            or body.get("reasoning_effort") != "off"
+            or row.get("physical_attempt") != 1
+        ):
+            failures.append("serialized_request_controls_or_retry_count_mismatch")
+
+    if case_id == "PQ-S03":
+        planner_response = next(
+            (row for row in case_responses if row.get("role") == "planner"),
+            None,
+        )
+        report_request = next(
+            (row for row in case_requests if row.get("role") == "report_worker"),
+            None,
+        )
+        report_response = next(
+            (row for row in case_responses if row.get("role") == "report_worker"),
+            None,
+        )
+        try:
+            planner_content = planner_response["response_json"]["choices"][0]["message"]["content"]
+            planner_payload = json.loads(planner_content)
+            report_payload = json.loads(report_request["request_json"]["messages"][1]["content"])
+            (descriptor,) = report_payload["operation_descriptors"]
+            sparse_response = json.loads(
+                report_response["response_json"]["choices"][0]["message"]["content"]
+            )
+            delegated = (
+                planner_payload.get("report_task", {}).get("delegation") == "compiled_obligations"
+                and descriptor.get("family") == "set_report_metadata"
+                and any(
+                    item.get("name") == "metadata"
+                    and item.get("value") == expected["final_value"]
+                    and item.get("owner") == "COMPILER_ESTABLISHED_FACT"
+                    for item in descriptor["parameters"]
+                )
+                and sparse_response["invocations"][0]["arguments"] == {}
+            )
+        except (KeyError, TypeError, ValueError, StopIteration):
+            delegated = False
+        if not delegated:
+            failures.append("compiler_owned_report_delegation_not_qualified")
+
+    if case_id == "PQ-S02":
+        section_request = next(
+            (row for row in case_requests if row.get("role") == "section_worker"),
+            None,
+        )
+        section_response = next(
+            (row for row in case_responses if row.get("role") == "section_worker"),
+            None,
+        )
+        try:
+            section_payload = json.loads(section_request["request_json"]["messages"][1]["content"])
+            descriptors = section_payload["operation_descriptors"]
+            (descriptor,) = descriptors
+            params = {item["name"]: item for item in descriptor["parameters"]}
+            worker_response = json.loads(
+                section_response["response_json"]["choices"][0]["message"]["content"]
+            )
+            invocation_args = worker_response["invocations"][0]["arguments"]
+            interpreted = (
+                descriptor["family"] == "update_curve_scale"
+                and all(
+                    params[f"scale.{field}"]["owner"] == "MODEL_SCIENTIFIC_ARGUMENT"
+                    and params[f"scale.{field}"]["provenance"] == "MODEL_SCIENTIFIC_INTERPRETATION"
+                    for field in ("minimum", "maximum")
+                )
+                and invocation_args
+                == {
+                    "minimum": expected["scale"]["minimum"],
+                    "maximum": expected["scale"]["maximum"],
+                }
+            )
+        except (KeyError, TypeError, ValueError, StopIteration):
+            interpreted = False
+        if not interpreted:
+            failures.append("model_owned_scale_interpretation_not_qualified")
+
+    if case_id == "PQ-S01":
+        section_responses = [row for row in case_responses if row.get("role") == "section_worker"]
+        try:
+            sparse_response = json.loads(
+                section_responses[-1]["response_json"]["choices"][0]["message"]["content"]
+            )
+            invocation = sparse_response["invocations"][0]
+            descriptor_request = next(
+                row for row in case_requests if row.get("role") == "section_worker"
+            )
+            worker_payload = json.loads(
+                descriptor_request["request_json"]["messages"][1]["content"]
+            )
+            (descriptor,) = worker_payload["operation_descriptors"]
+            parameters = {item["name"]: item for item in descriptor["parameters"]}
+            compiler_owned = (
+                descriptor["family"] == "add_scalar_curve"
+                and invocation["operation_handle"] == descriptor["operation_handle"]
+                and invocation["arguments"] == {}
+                and parameters["style.color"]["owner"] == "APPROVED_HOST_POLICY"
+                and parameters["style.color"]["value"] == expected["color"]
+                and parameters["scale"]["value"]
+                == {
+                    "kind": expected["scale"]["kind"],
+                    "minimum": expected["scale"]["minimum"],
+                    "maximum": expected["scale"]["maximum"],
+                }
+            )
+        except (KeyError, TypeError, ValueError, StopIteration, IndexError):
+            compiler_owned = False
+        if not compiler_owned:
+            failures.append("compiler_owned_scalar_defaults_not_qualified")
+
+    return {
+        "case_id": case_id,
+        "status": "PASS" if not failures else "FAIL",
+        "failures": failures,
+        "diagnostics": diagnostics,
+        "private_candidate_sha256": candidate_sha,
+        "saved_document_sha256": _sha256_file(saved_path),
+        "source_sha256": _sha256_file(source_path),
+        "report_preview_sha256": hashlib.sha256(report_preview).hexdigest()
+        if isinstance(report_preview, bytes)
+        else None,
+        "section_preview_sha256": hashlib.sha256(section_preview).hexdigest()
+        if isinstance(section_preview, bytes)
+        else None,
+        "host_stage_evidence": {
+            str(key): str(value) for key, value in host_stages.items() if isinstance(value, str)
+        }
+        if isinstance(host_stages, Mapping)
+        else {},
+    }
+
+
 def execute_live_notebook_smoke(
     *,
     repo_root: Path,
@@ -7278,9 +8120,11 @@ def execute_live_notebook_smoke(
     static_checker: Callable[[Path, D5Authorization, EvidencePaths], dict[str, Any]] | None = None,
     provider_factory: Callable[[Path, Path, str], object] | None = None,
 ) -> dict[str, Any]:
-    """Run one authorized CBL request through the canonical notebook workflow."""
-    if authorization.notebook_smoke_mode != CBL_NOTEBOOK_SMOKE_MODE:
+    """Run the authorized notebook-smoke profile through the canonical workflow."""
+    smoke_mode = authorization.notebook_smoke_mode
+    if smoke_mode not in {CBL_NOTEBOOK_SMOKE_MODE, S06_PQ_NOTEBOOK_SMOKE_MODE}:
         raise D5StaticPreflightError("authorization is not for notebook-smoke execution")
+    is_s06_pq = smoke_mode == S06_PQ_NOTEBOOK_SMOKE_MODE
     if artifact_root.resolve() != _authorized_artifact_root(repo_root, authorization):
         raise D5StaticPreflightError("notebook-smoke artifact root is not authorized")
     project_config = load_project_config(repo_root)
@@ -7288,14 +8132,46 @@ def execute_live_notebook_smoke(
     if authorization.project_config_fingerprint_sha256 != project_config.fingerprint_sha256:
         raise D5StaticPreflightError("project configuration fingerprint mismatch")
     paths = EvidencePaths(artifact_root, authorization.campaign_id)
-    checker = static_checker or _default_cbl_notebook_smoke_static_checks
+    checker = static_checker or (
+        _default_s06_pq_notebook_smoke_static_checks
+        if is_s06_pq
+        else _default_cbl_notebook_smoke_static_checks
+    )
     static = checker(repo_root, authorization, paths)
     if static.get("status") != "PASS":
         raise D5StaticPreflightError("notebook-smoke static preflight failed")
     if paths.root.exists() or any(path.exists() for path in paths.all_paths()):
         raise D5StaticPreflightError("notebook-smoke namespace is not fresh")
-    proposal = _load_cbl_notebook_smoke_proposal(repo_root, authorization, paths)
+    proposal = (
+        _load_s06_pq_notebook_smoke_profile(repo_root, authorization, paths)
+        if is_s06_pq
+        else _load_cbl_notebook_smoke_proposal(repo_root, authorization, paths)
+    )
     runtime = proposal["runtime"]
+    output_tokens = int(runtime["max_output_tokens"] if is_s06_pq else runtime["max_output_tokens"])
+    timeout_seconds = float(runtime["timeout_seconds"] if is_s06_pq else runtime["timeout_seconds"])
+    temperature = float(runtime["temperature"])
+    logical_call_ceiling = (
+        S06_PQ_LOGICAL_CALL_CEILING if is_s06_pq else CBL_NOTEBOOK_SMOKE_LOGICAL_CALL_CEILING
+    )
+    physical_attempt_ceiling = (
+        S06_PQ_PHYSICAL_ATTEMPT_CEILING
+        if is_s06_pq
+        else CBL_NOTEBOOK_SMOKE_PHYSICAL_ATTEMPT_CEILING
+    )
+    role_call_limits = S06_PQ_ROLE_LIMITS if is_s06_pq else CBL_NOTEBOOK_SMOKE_ROLE_LIMITS
+    turn_logical_call_ceiling = S06_PQ_CASE_LOGICAL_CALL_CEILING if is_s06_pq else None
+    cases: list[dict[str, Any]] = (
+        [dict(item) for item in proposal["cases"]]
+        if is_s06_pq
+        else [
+            {
+                "case_id": "cbl-engineering-smoke",
+                "request": proposal["stimulus"],
+                "stimulus_sha256": proposal["stimulus_sha256"],
+            }
+        ]
+    )
     base_url = str(runtime["base_url"])
     endpoint_origin = base_url.removesuffix("/v1")
     load_key = api_key_loader or (lambda: d4.load_d4_api_key(repo_root))
@@ -7315,15 +8191,16 @@ def execute_live_notebook_smoke(
             provider_name=authorization.provider,
             request_options=authorization.thinking_control_options,
             require_thinking_control=True,
-            notebook_smoke_mode=CBL_NOTEBOOK_SMOKE_MODE,
+            notebook_smoke_mode=smoke_mode,
             max_retries_override=0,
-            logical_call_ceiling=CBL_NOTEBOOK_SMOKE_LOGICAL_CALL_CEILING,
+            logical_call_ceiling=logical_call_ceiling,
             mixed_role_observation=True,
+            mixed_role_max_output_tokens=output_tokens,
             session_config=AgentSessionConfig(
-                timeout_seconds=project_config.provider.timeout_seconds,
-                planner_temperature=0.0,
-                temperature=0.0,
-                max_output_tokens=4096,
+                timeout_seconds=timeout_seconds,
+                planner_temperature=temperature,
+                temperature=temperature,
+                max_output_tokens=output_tokens,
             ),
         )
 
@@ -7346,8 +8223,28 @@ def execute_live_notebook_smoke(
             endpoint_calls=error.endpoint_calls,
             reason=error.reason,
         )
-        custody.ledger.max_logical_calls = CBL_NOTEBOOK_SMOKE_LOGICAL_CALL_CEILING
-        custody.ledger.max_physical_attempts = CBL_NOTEBOOK_SMOKE_PHYSICAL_ATTEMPT_CEILING
+        custody.ledger.max_logical_calls = logical_call_ceiling
+        custody.ledger.max_physical_attempts = physical_attempt_ceiling
+        if is_s06_pq:
+            not_run = [
+                {
+                    "case_id": str(case["case_id"]),
+                    "status": "NOT_RUN",
+                    "reason": "runtime_readiness_failed_before_notebook_execution",
+                    "logical_generation_calls": 0,
+                    "physical_generation_attempts": 0,
+                    "publication_attempts": 0,
+                    "publication_count": 0,
+                }
+                for case in cases
+            ]
+            for row in not_run:
+                _append_jsonl(paths.evidence, row)
+            custody.state["case_dispositions"] = not_run
+            custody.state["role_logical_call_limits"] = dict(role_call_limits)
+            custody.state["logical_call_ceiling"] = logical_call_ceiling
+            custody.state["physical_attempt_upper_bound"] = physical_attempt_ceiling
+            _atomic_json(paths.state, custody.state)
         terminal = custody.finish("SMOKE_NOT_READY", reason=error.reason)
         return {
             "status": "SMOKE_NOT_READY",
@@ -7357,27 +8254,93 @@ def execute_live_notebook_smoke(
             "physical_generation_attempts": 0,
             "notebook_run_invocations": 0,
             "campaign_consumed": False,
+            "case_dispositions": custody.state.get("case_dispositions", []),
         }
     adapter = readiness.adapter
-    if not isinstance(adapter, _ObservedLiveAdapter):
+
+    def reject_after_readiness(reason: str, boundary: str) -> dict[str, Any]:
+        """Seal provider/topology rejection before any notebook generation."""
         custody = D5SmokeCustody.pre_smoke_failure(
             paths,
             authorization=authorization,
             static_preflight=static,
             endpoint_calls=len(readiness.endpoint_calls),
-            reason="canonical_adapter_unavailable",
+            reason=reason,
         )
-        terminal = custody.finish("SMOKE_HARNESS_FAIL", reason="canonical adapter unavailable")
-        return {"status": "SMOKE_HARNESS_FAIL", "terminal": terminal}
+        custody.ledger.max_logical_calls = logical_call_ceiling
+        custody.ledger.max_physical_attempts = physical_attempt_ceiling
+        custody.state["readiness"] = readiness.projection.as_dict()
+        custody.state["failure_boundary"] = boundary
+        case_dispositions: list[dict[str, Any]] = []
+        if is_s06_pq:
+            case_dispositions = [
+                {
+                    "case_id": str(case["case_id"]),
+                    "status": "NOT_RUN",
+                    "reason": reason,
+                    "logical_generation_calls": 0,
+                    "physical_generation_attempts": 0,
+                    "publication_attempts": 0,
+                    "publication_count": 0,
+                }
+                for case in cases
+            ]
+            custody.state.update(
+                {
+                    "case_dispositions": case_dispositions,
+                    "role_logical_call_limits": dict(role_call_limits),
+                    "logical_call_ceiling": logical_call_ceiling,
+                    "physical_attempt_upper_bound": physical_attempt_ceiling,
+                    "notebook_run_invocations": 0,
+                    "publication_attempts": 0,
+                    "publication_count": 0,
+                }
+            )
+            for row in case_dispositions:
+                _append_jsonl(paths.evidence, row)
+        _atomic_json(paths.state, custody.state)
+        terminal = custody.finish(
+            "SMOKE_HARNESS_FAIL",
+            reason=reason,
+            failure_boundary=boundary,
+        )
+        return {
+            "status": "SMOKE_HARNESS_FAIL",
+            "terminal": terminal,
+            "readiness": readiness.projection.as_dict(),
+            "failure_boundary": boundary,
+            "logical_generation_calls": 0,
+            "physical_generation_attempts": 0,
+            "publication_attempts": 0,
+            "publication_count": 0,
+            "notebook_run_invocations": 0,
+            "campaign_consumed": False,
+            "case_dispositions": case_dispositions,
+        }
+
+    if not isinstance(adapter, _ObservedLiveAdapter):
+        return reject_after_readiness(
+            "canonical_adapter_unavailable",
+            "POST_READINESS_ADAPTER_CONSTRUCTION",
+        )
     if not readiness.live or len(adapter.inner.call_source.backends) != 1:
-        raise D5StaticPreflightError("notebook-smoke provider topology is invalid")
+        return reject_after_readiness(
+            "notebook_smoke_provider_topology_invalid",
+            "POST_READINESS_PROVIDER_TOPOLOGY",
+        )
     if not adapter.observes_physical_attempts:
-        raise D5StaticPreflightError("notebook-smoke requires physical HTTP observation")
+        return reject_after_readiness(
+            "physical_http_observer_unavailable",
+            "POST_READINESS_PHYSICAL_OBSERVER",
+        )
     from wellplot.agent.direct_notebook import DirectNotebookSession
 
     notebook_session = adapter.inner.session
     if not isinstance(notebook_session, DirectNotebookSession):
-        raise D5StaticPreflightError("canonical adapter is not a DirectNotebookSession")
+        return reject_after_readiness(
+            "canonical_notebook_session_unavailable",
+            "POST_READINESS_NOTEBOOK_SESSION",
+        )
     counted = adapter.inner.call_source.backends[0]
     delegate = counted.delegate
     session_config = notebook_session.session.config
@@ -7385,13 +8348,17 @@ def execute_live_notebook_smoke(
         delegate.model != authorization.model
         or delegate.request_options != dict(authorization.thinking_control_options)
         or delegate.client.max_retries != 0
-        or counted.max_calls != CBL_NOTEBOOK_SMOKE_LOGICAL_CALL_CEILING
+        or counted.max_calls != logical_call_ceiling
         or not counted.mixed_role_observation
-        or session_config.planner_temperature != 0.0
-        or session_config.temperature != 0.0
-        or session_config.max_output_tokens != 4096
+        or session_config.planner_temperature != temperature
+        or session_config.temperature != temperature
+        or session_config.max_output_tokens != output_tokens
+        or project_config.provider.timeout_seconds != timeout_seconds
     ):
-        raise D5StaticPreflightError("effective notebook-smoke provider controls drifted")
+        return reject_after_readiness(
+            "effective_notebook_smoke_provider_controls_drifted",
+            "POST_READINESS_EFFECTIVE_PROVIDER_CONTROLS",
+        )
     effective_provider_controls = {
         "model": delegate.model,
         "request_options": dict(delegate.request_options),
@@ -7402,16 +8369,38 @@ def execute_live_notebook_smoke(
         "worker_temperature": session_config.temperature,
         "max_output_tokens": session_config.max_output_tokens,
     }
+    if is_s06_pq:
+        effective_provider_controls.update(
+            {"timeout_seconds": timeout_seconds, "transport_retries": 0}
+        )
 
     import shutil
+    import tempfile
     from unittest.mock import patch
 
     publication_candidates: list[object] = []
     publication_count = 0
+    publication_attempt_count = 0
+    publication_cap_rejections = 0
     decision = "FAIL"
     attribution = "NOTEBOOK_TRANSACTION_FAILURE"
     status = "SMOKE_FAIL"
-    turn_id = "cbl-engineering-smoke"
+    active_case_id: str | None = None
+    active_case: Mapping[str, Any] | None = None
+    active_scaffold_path: Path | None = None
+    active_saved_path: Path | None = None
+    active_source_path: Path | None = None
+    active_call_start = 0
+    active_publication_start = 0
+    active_publication_attempt_start = 0
+    active_publication_cap_rejection_start = 0
+    active_candidate_start = 0
+    active_notebook_invocation_start = 0
+    current_case_publication_attempts = 0
+    recorded_case_ids: set[str] = set()
+    case_records: list[dict[str, Any]] = []
+    executed_case_records: list[dict[str, Any]] = []
+    postconditions: dict[str, Any] = {"status": "NOT_REACHED"}
     custody = D5CampaignCustody.prepare(
         paths,
         authorization=authorization,
@@ -7420,20 +8409,32 @@ def execute_live_notebook_smoke(
             "implementation_checkpoint": authorization.implementation_checkpoint,
             "proposal_sha256": authorization.notebook_smoke_proposal_sha256,
             "harness_sha256": authorization.notebook_smoke_harness_sha256,
-            "production_manifest_sha256": str(proposal["production_manifest_sha256"]),
+            "production_manifest_sha256": str(
+                proposal.get(
+                    "production_manifest_sha256",
+                    _sha256_file(repo_root / d4.D5_PRODUCTION_MANIFEST_PATH),
+                )
+            ),
             "static_preflight_status": static["status"],
+            **(
+                {
+                    "profile_id": proposal["profile_id"],
+                    "profile_sha256": S06_PQ_PROFILE_SHA256,
+                }
+                if is_s06_pq
+                else {}
+            ),
         },
         readiness=readiness.projection,
         live=True,
         endpoint_call_count=len(readiness.endpoint_calls),
         mode="smoke",
-        logical_call_ceiling=CBL_NOTEBOOK_SMOKE_LOGICAL_CALL_CEILING,
-        physical_attempt_ceiling=CBL_NOTEBOOK_SMOKE_PHYSICAL_ATTEMPT_CEILING,
-        role_call_limits=CBL_NOTEBOOK_SMOKE_ROLE_LIMITS,
+        logical_call_ceiling=logical_call_ceiling,
+        physical_attempt_ceiling=physical_attempt_ceiling,
+        role_call_limits=role_call_limits,
+        turn_logical_call_ceiling=turn_logical_call_ceiling,
     )
     custody.require_physical_observer = True
-    custody.begin_turn(turn_id)
-    adapter.set_active_turn(turn_id)
     adapter.bind_call_started(custody.record_call_started)
     adapter.bind_call_completed(custody.record_call_completed)
     adapter.bind_call_aborted(custody.record_call_aborted)
@@ -7441,109 +8442,349 @@ def execute_live_notebook_smoke(
     adapter.bind_physical_attempt(custody.record_physical_attempt)
     adapter.bind_model_io(custody.record_model_io)
 
-    import tempfile as tempfile_module
-
-    result: object | None = None
-    postconditions: dict[str, Any] = {"status": "NOT_REACHED"}
     notebook_run_invocations = 0
     cleanup_error: Exception | None = None
     client_closed = False
+
+    def call_slice(start: int) -> tuple[list[dict[str, Any]], dict[str, int], int]:
+        rows = custody.ledger.calls[start:]
+        role_counts = dict.fromkeys(role_call_limits, 0)
+        for call in rows:
+            role = str(call["role"])
+            role_counts[role] = role_counts.get(role, 0) + 1
+        return rows, role_counts, sum(int(call["physical_attempt_count"]) for call in rows)
+
+    def make_case_record(
+        *,
+        case_id: str,
+        case_status: str,
+        reason: str | None,
+        case_postconditions: Mapping[str, Any],
+        call_start: int,
+        publication_start: int,
+        publication_attempt_start: int,
+        invocation_start: int,
+        stimulus_sha256: str,
+        scaffold_path: Path | None,
+        saved_path: Path | None,
+    ) -> dict[str, Any]:
+        calls, role_counts, physical_attempts = call_slice(call_start)
+        first_pass_roles = {"planner": 0, "report_worker": 0, "section_worker": 0}
+        expected_worker = "report_worker" if case_id == "PQ-S03" else "section_worker"
+        first_pass_roles["planner"] = min(1, role_counts.get("planner", 0))
+        first_pass_roles[expected_worker] = min(1, role_counts.get(expected_worker, 0))
+        return {
+            "case_id": case_id,
+            "turn_id": case_id,
+            "outcome": case_status,
+            "reason": reason,
+            "stimulus_sha256": stimulus_sha256,
+            "logical_calls_by_role": role_counts,
+            "first_pass_generations_by_role": first_pass_roles,
+            "logical_generation_calls": len(calls),
+            "physical_generation_attempts": physical_attempts,
+            "publication_attempts": publication_attempt_count - publication_attempt_start,
+            "publication_cap_rejections": (
+                publication_cap_rejections - active_publication_cap_rejection_start
+            ),
+            "publication_count": publication_count - publication_start,
+            "notebook_run_invocations": notebook_run_invocations - invocation_start,
+            "effective_provider_controls": effective_provider_controls,
+            "transaction_postconditions": dict(case_postconditions),
+            "saved_document_sha256": _sha256_file(saved_path)
+            if saved_path is not None and saved_path.is_file()
+            else None,
+            "starting_scaffold_sha256": _sha256_file(scaffold_path)
+            if scaffold_path is not None and scaffold_path.is_file()
+            else None,
+            "source_sha256": _sha256_file(active_source_path)
+            if active_source_path is not None and active_source_path.is_file()
+            else None,
+        }
+
     try:
-        with tempfile_module.TemporaryDirectory(
-            prefix="cbl-engineering-smoke-", dir=repo_root
-        ) as temp_directory:
-            temp_root = Path(temp_directory)
-            scaffold_path = temp_root / "starting-scaffold.log.yaml"
-            saved_path = temp_root / "saved.log.yaml"
-            shutil.copyfile(repo_root / CBL_NOTEBOOK_SMOKE_SEED_PATH, scaffold_path)
-            _assert_hash(
-                scaffold_path,
-                str(proposal["starting_document"]["source_scaffold_sha256"]),
-                "CBL notebook-smoke scaffold",
-            )
+        from wellplot.mcp import service as mcp_service
+
+        original_publish = mcp_service.persist_authoring_document
+
+        def counted_publish(document: object, *args: object, **kwargs: object) -> object:
+            nonlocal publication_count, publication_attempt_count
+            nonlocal current_case_publication_attempts, publication_cap_rejections
+            if is_s06_pq:
+                try:
+                    _enforce_s06_pq_publication_cap(
+                        str(active_case_id), current_case_publication_attempts
+                    )
+                except D5CallCapExceeded:
+                    publication_cap_rejections += 1
+                    raise
+            current_case_publication_attempts += 1
+            publication_attempt_count += 1
+            published = original_publish(document, *args, **kwargs)
+            publication_count += 1
+            publication_candidates.append(document)
+            return published
+
+        if is_s06_pq:
+            _prepare_private_campaign_root(paths.root)
+        else:
             paths.root.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(scaffold_path, paths.notebook_starting_scaffold)
-            from wellplot.mcp import service as mcp_service
 
-            original_publish = mcp_service.persist_authoring_document
+        with tempfile.TemporaryDirectory(prefix="notebook-smoke-", dir=repo_root) as temp_directory:
+            temp_root = Path(temp_directory)
 
-            def counted_publish(document: object, *args: object, **kwargs: object) -> object:
-                nonlocal publication_count
-                published = original_publish(document, *args, **kwargs)
-                publication_count += 1
-                publication_candidates.append(document)
-                return published
+            async def invoke_cases() -> None:
+                nonlocal active_case_id, active_case, active_scaffold_path
+                nonlocal active_saved_path, active_source_path, active_call_start
+                nonlocal active_publication_start, active_publication_attempt_start
+                nonlocal active_publication_cap_rejection_start
+                nonlocal active_candidate_start, active_notebook_invocation_start
+                nonlocal current_case_publication_attempts, notebook_run_invocations
+                nonlocal cleanup_error, client_closed, decision, status, attribution
+                nonlocal postconditions
+                try:
+                    for case in cases:
+                        case_id = str(case["case_id"])
+                        active_case_id = case_id
+                        active_case = case
+                        active_scaffold_path = None
+                        active_saved_path = None
+                        active_source_path = None
+                        active_call_start = len(custody.ledger.calls)
+                        active_publication_start = publication_count
+                        active_publication_attempt_start = publication_attempt_count
+                        active_publication_cap_rejection_start = publication_cap_rejections
+                        active_candidate_start = len(publication_candidates)
+                        active_notebook_invocation_start = notebook_run_invocations
+                        current_case_publication_attempts = 0
+                        postconditions = {"status": "NOT_REACHED"}
+                        custody.begin_turn(case_id)
+                        adapter.set_active_turn(case_id)
+
+                        if is_s06_pq:
+                            case_dir = paths.notebook_case_dir(case_id)
+                            case_dir.mkdir(mode=0o700, parents=True, exist_ok=False)
+                            source_path = case_dir / "fixture.las"
+                            source_path.write_bytes(
+                                (repo_root / S06_PQ_FIXTURE_ROOT / "fixture.las").read_bytes()
+                            )
+                            _assert_hash(source_path, S06_PQ_SOURCE_SHA256, "S06 PQ case source")
+                            scaffold_path = _materialize_s06_pq_starting_document(
+                                repo_root=repo_root,
+                                profile=proposal,
+                                case=case,
+                                case_dir=case_dir,
+                                source_path=source_path,
+                            )
+                            saved_path = case_dir / "saved.log.yaml"
+                            active_source_path = source_path
+                        else:
+                            case_dir = temp_root
+                            scaffold_path = case_dir / "starting-scaffold.log.yaml"
+                            saved_path = case_dir / "saved.log.yaml"
+                            shutil.copyfile(repo_root / CBL_NOTEBOOK_SMOKE_SEED_PATH, scaffold_path)
+                            _assert_hash(
+                                scaffold_path,
+                                str(proposal["starting_document"]["source_scaffold_sha256"]),
+                                "CBL notebook-smoke scaffold",
+                            )
+                            shutil.copyfile(scaffold_path, paths.notebook_starting_scaffold)
+                            active_source_path = None
+                        active_scaffold_path = scaffold_path
+                        active_saved_path = saved_path
+                        notebook_run_invocations += 1
+                        result = await notebook_session.run(
+                            goal=str(case["request"] if is_s06_pq else proposal["stimulus"]),
+                            output_logfile=saved_path,
+                            source_logfile_path=scaffold_path,
+                        )
+
+                        case_candidates = publication_candidates[active_candidate_start:]
+                        case_publication_count = publication_count - active_publication_start
+                        if is_s06_pq:
+                            model_io_rows = [
+                                json.loads(line)
+                                for line in paths.model_io.read_text(encoding="utf-8").splitlines()
+                                if line.strip()
+                            ]
+                            postconditions = _verify_s06_pq_notebook_smoke_result(
+                                case=case,
+                                result=result,
+                                scaffold_path=scaffold_path,
+                                saved_path=saved_path,
+                                source_path=active_source_path,
+                                publication_candidates=case_candidates,
+                                publication_count=case_publication_count,
+                                model_io_rows=model_io_rows,
+                                runtime=runtime,
+                            )
+                            case_dir = paths.notebook_case_dir(case_id)
+                            report_preview = getattr(result, "report_preview_png", None)
+                            section_preview = getattr(result, "section_preview_png", None)
+                            if isinstance(report_preview, bytes):
+                                (case_dir / "report-preview.png").write_bytes(report_preview)
+                            if isinstance(section_preview, bytes):
+                                (case_dir / "section-preview.png").write_bytes(section_preview)
+                        else:
+                            postconditions = _verify_cbl_notebook_smoke_result(
+                                proposal=proposal,
+                                result=result,
+                                scaffold_path=scaffold_path,
+                                saved_path=saved_path,
+                                publication_candidates=case_candidates,
+                                publication_count=case_publication_count,
+                            )
+                            if saved_path.is_file():
+                                shutil.copyfile(saved_path, paths.notebook_saved_document)
+                            report_preview = getattr(result, "report_preview_png", None)
+                            section_preview = getattr(result, "section_preview_png", None)
+                            if isinstance(report_preview, bytes):
+                                paths.notebook_report_preview.write_bytes(report_preview)
+                            if isinstance(section_preview, bytes):
+                                paths.notebook_section_preview.write_bytes(section_preview)
+
+                        decision = "PASS" if postconditions["status"] == "PASS" else "FAIL"
+                        status = "SMOKE_PASS" if decision == "PASS" else "SMOKE_FAIL"
+                        attribution = (
+                            "CANONICAL_NOTEBOOK_POSTCONDITIONS_PASS"
+                            if decision == "PASS"
+                            else "CANONICAL_NOTEBOOK_POSTCONDITIONS_FAIL"
+                        )
+                        stimulus_sha = (
+                            hashlib.sha256(str(case["request"]).encode("utf-8")).hexdigest()
+                            if is_s06_pq
+                            else str(proposal["stimulus_sha256"])
+                        )
+                        record = make_case_record(
+                            case_id=case_id,
+                            case_status=decision,
+                            reason=None if decision == "PASS" else attribution,
+                            case_postconditions=postconditions,
+                            call_start=active_call_start,
+                            publication_start=active_publication_start,
+                            publication_attempt_start=active_publication_attempt_start,
+                            invocation_start=active_notebook_invocation_start,
+                            stimulus_sha256=stimulus_sha,
+                            scaffold_path=scaffold_path,
+                            saved_path=saved_path,
+                        )
+                        case_records.append(record)
+                        executed_case_records.append(record)
+                        recorded_case_ids.add(case_id)
+                        if decision != "PASS":
+                            return
+                finally:
+                    try:
+                        close = getattr(delegate.client, "close", None)
+                        if callable(close):
+                            closed = close()
+                            if inspect.isawaitable(closed):
+                                await closed
+                            client_closed = True
+                    except Exception as error:
+                        cleanup_error = error
 
             with patch.object(
                 mcp_service,
                 "persist_authoring_document",
                 side_effect=counted_publish,
             ):
-
-                async def invoke_once() -> object:
-                    nonlocal notebook_run_invocations, cleanup_error, client_closed
-                    notebook_run_invocations += 1
-                    try:
-                        return await notebook_session.run(
-                            goal=str(proposal["stimulus"]),
-                            output_logfile=saved_path,
-                            source_logfile_path=scaffold_path,
-                        )
-                    finally:
-                        try:
-                            close = getattr(delegate.client, "close", None)
-                            if callable(close):
-                                closed = close()
-                                if inspect.isawaitable(closed):
-                                    await closed
-                                client_closed = True
-                        except Exception as error:
-                            cleanup_error = error
-
-                result = asyncio.run(invoke_once())
-
-            postconditions = _verify_cbl_notebook_smoke_result(
-                proposal=proposal,
-                result=result,
-                scaffold_path=scaffold_path,
-                saved_path=saved_path,
-                publication_candidates=publication_candidates,
-                publication_count=publication_count,
-            )
-            if saved_path.is_file():
-                shutil.copyfile(saved_path, paths.notebook_saved_document)
-            report_preview = getattr(result, "report_preview_png", None)
-            section_preview = getattr(result, "section_preview_png", None)
-            if isinstance(report_preview, bytes):
-                paths.notebook_report_preview.write_bytes(report_preview)
-            if isinstance(section_preview, bytes):
-                paths.notebook_section_preview.write_bytes(section_preview)
-            decision = "PASS" if postconditions["status"] == "PASS" else "FAIL"
-            status = "SMOKE_PASS" if decision == "PASS" else "SMOKE_FAIL"
-            attribution = (
-                "CANONICAL_NOTEBOOK_POSTCONDITIONS_PASS"
-                if decision == "PASS"
-                else "CANONICAL_NOTEBOOK_POSTCONDITIONS_FAIL"
-            )
+                asyncio.run(invoke_cases())
+            if decision == "FAIL" and len(recorded_case_ids) == len(cases):
+                status = "SMOKE_FAIL"
+            elif len(recorded_case_ids) == len(cases) and all(
+                row["outcome"] == "PASS" for row in case_records
+            ):
+                decision = "PASS"
+                status = "SMOKE_PASS"
+                attribution = (
+                    "ALL_NOTEBOOK_CASE_POSTCONDITIONS_PASS"
+                    if is_s06_pq
+                    else "CANONICAL_NOTEBOOK_POSTCONDITIONS_PASS"
+                )
     except ProviderRequestError as error:
         decision = "INCONCLUSIVE"
         status = "SMOKE_PROVIDER_INCONCLUSIVE"
         attribution = error.category.value
         custody.record_campaign_exception(
             error,
-            active_turn=turn_id,
+            active_turn=active_case_id,
             completed_worker_outcomes=(),
         )
     except D5CallCapExceeded as error:
         decision = "FAIL"
         status = "SMOKE_CONTRACT_FAIL"
-        attribution = "CALL_BUDGET_EXCEEDED"
-        custody.record_campaign_exception(error, active_turn=turn_id, completed_worker_outcomes=())
+        attribution = (
+            "PUBLICATION_BUDGET_EXCEEDED"
+            if "publication attempt limit" in str(error)
+            else "CALL_BUDGET_EXCEEDED"
+        )
+        custody.record_campaign_exception(
+            error, active_turn=active_case_id, completed_worker_outcomes=()
+        )
     except Exception as error:
         decision = "FAIL"
         status = "SMOKE_HARNESS_FAIL"
         attribution = "CANONICAL_NOTEBOOK_EXECUTION_EXCEPTION"
-        custody.record_campaign_exception(error, active_turn=turn_id, completed_worker_outcomes=())
+        custody.record_campaign_exception(
+            error, active_turn=active_case_id, completed_worker_outcomes=()
+        )
+
+    if active_case_id is not None and active_case_id not in recorded_case_ids:
+        case = active_case or {}
+        stimulus_sha = (
+            hashlib.sha256(str(case.get("request", "")).encode("utf-8")).hexdigest()
+            if is_s06_pq
+            else str(proposal["stimulus_sha256"])
+        )
+        failed_record = make_case_record(
+            case_id=active_case_id,
+            case_status=decision,
+            reason=attribution,
+            case_postconditions=postconditions,
+            call_start=active_call_start,
+            publication_start=active_publication_start,
+            publication_attempt_start=active_publication_attempt_start,
+            invocation_start=active_notebook_invocation_start,
+            stimulus_sha256=stimulus_sha,
+            scaffold_path=active_scaffold_path,
+            saved_path=active_saved_path,
+        )
+        case_records.append(failed_record)
+        executed_case_records.append(failed_record)
+        recorded_case_ids.add(active_case_id)
+
+    for case in cases:
+        case_id = str(case["case_id"])
+        if case_id in recorded_case_ids:
+            continue
+        stimulus_sha = (
+            hashlib.sha256(str(case["request"]).encode("utf-8")).hexdigest()
+            if is_s06_pq
+            else str(proposal["stimulus_sha256"])
+        )
+        not_run = {
+            "case_id": case_id,
+            "turn_id": case_id,
+            "outcome": "NOT_RUN",
+            "reason": f"stopped_after_{active_case_id or 'pre_execution_failure'}",
+            "stimulus_sha256": stimulus_sha,
+            "logical_calls_by_role": dict.fromkeys(role_call_limits, 0),
+            "first_pass_generations_by_role": {
+                "planner": 0,
+                "report_worker": 0,
+                "section_worker": 0,
+            },
+            "logical_generation_calls": 0,
+            "physical_generation_attempts": 0,
+            "publication_attempts": 0,
+            "publication_count": 0,
+            "notebook_run_invocations": 0,
+            "transaction_postconditions": {"status": "NOT_RUN"},
+            "source_sha256": S06_PQ_SOURCE_SHA256 if is_s06_pq else None,
+        }
+        case_records.append(not_run)
+        recorded_case_ids.add(case_id)
 
     cleanup_record: dict[str, str] = {"status": "CLOSED" if client_closed else "NOT_CLOSED"}
     custody.state["client_closed"] = client_closed
@@ -7569,6 +8810,23 @@ def execute_live_notebook_smoke(
         )
     custody.state["client_cleanup"] = cleanup_record
 
+    for record in case_records:
+        if record["outcome"] != "NOT_RUN":
+            record["client_cleanup"] = cleanup_record
+        custody.append_turn(record)
+        if is_s06_pq:
+            case_id = str(record["case_id"])
+            case_dir = paths.notebook_case_dir(case_id)
+            if case_dir.is_dir():
+                _atomic_json(case_dir / "case-terminal.json", record, exclusive=True)
+
+    custody.state["case_dispositions"] = [
+        {"case_id": row["case_id"], "outcome": row["outcome"]} for row in case_records
+    ]
+    custody.state["publication_attempts"] = publication_attempt_count
+    custody.state["publication_cap_rejections"] = publication_cap_rejections
+    custody.state["publication_count"] = publication_count
+
     for event in adapter._trace_events:
         row = {
             key: value
@@ -7588,36 +8846,16 @@ def execute_live_notebook_smoke(
         if row:
             _append_jsonl(paths.stage_trace, row)
 
-    roles = [str(call["role"]) for call in custody.ledger.calls]
-    by_role = {role: roles.count(role) for role in CBL_NOTEBOOK_SMOKE_ROLE_LIMITS}
-    turn_record = {
-        "turn_id": turn_id,
-        "outcome": decision,
-        "stimulus_sha256": str(proposal["stimulus_sha256"]),
-        "logical_calls_by_role": by_role,
-        "logical_generation_calls": custody.ledger.logical_calls,
-        "physical_generation_attempts": custody.ledger.physical_attempts,
-        "notebook_run_invocations": notebook_run_invocations,
-        "effective_provider_controls": effective_provider_controls,
-        "publication_count": publication_count,
-        "transaction_postconditions": postconditions,
-        "client_cleanup": cleanup_record,
-        "saved_document_sha256": (
-            _sha256_file(paths.notebook_saved_document)
-            if paths.notebook_saved_document.is_file()
-            else None
-        ),
-        "starting_scaffold_sha256": (
-            _sha256_file(paths.notebook_starting_scaffold)
-            if paths.notebook_starting_scaffold.is_file()
-            else None
-        ),
-    }
-    custody.append_turn(turn_record)
+    custody.state["client_closed"] = client_closed
+    if is_s06_pq:
+        custody.state["client_cleanup"] = cleanup_record
+        for record in case_records:
+            if record["outcome"] != "NOT_RUN":
+                record["client_cleanup"] = cleanup_record
     terminal = custody.finish(
         decision,
         attribution=attribution,
-        rows=[turn_record],
+        rows=executed_case_records,
         allow_unstarted=not custody.started,
     )
     custody_digests = verify_custody_artifacts(paths)
@@ -7626,16 +8864,26 @@ def execute_live_notebook_smoke(
         "terminal": terminal,
         "custody_digests": custody_digests,
         "readiness": readiness.projection.as_dict(),
-        "logical_calls_by_role": by_role,
+        "logical_calls_by_role": custody.ledger.calls_by_role,
         "logical_generation_calls": custody.ledger.logical_calls,
         "physical_generation_attempts": custody.ledger.physical_attempts,
         "publication_count": publication_count,
+        "publication_attempts": publication_attempt_count,
+        "publication_cap_rejections": publication_cap_rejections,
         "notebook_run_invocations": notebook_run_invocations,
         "effective_provider_controls": effective_provider_controls,
         "campaign_consumed": custody.started,
         "transaction_postconditions": postconditions,
         "client_cleanup": cleanup_record,
+        "case_results": case_records,
+        "case_dispositions": custody.state.get("case_dispositions", []),
     }
+
+
+def _enforce_s06_pq_publication_cap(case_id: str, completed_attempts: int) -> None:
+    """Reject a second case publication before entering canonical persistence."""
+    if completed_attempts >= 1:
+        raise D5CallCapExceeded(f"publication attempt limit 1 exceeded for case {case_id}")
 
 
 def _binding_smoke_contract_issue(
@@ -10296,6 +11544,19 @@ def provider_free_preflight(
         raise D5StaticPreflightError(
             "planner-smoke profiles require their selected static qualification route"
         )
+    if authorization.notebook_smoke_mode == S06_PQ_NOTEBOOK_SMOKE_MODE:
+        checker = static_checker or _default_s06_pq_notebook_smoke_static_checks
+        static = checker(repo_root, authorization, paths)
+        return {
+            **static,
+            "mode": S06_PQ_NOTEBOOK_SMOKE_MODE,
+            "credential_access": False,
+            "endpoint_access": False,
+            "provider_structured_output_acceptance": "UNVERIFIED",
+            "context_fit": "UNVERIFIED",
+            "scientific_population_loaded": False,
+            "scientific_campaign_started": False,
+        }
     campaign_mode = "scientific" if authorization.cbl_scientific_mode else "planner_only"
     first_pass_turns = _select_first_pass_turns(authorization, population, campaign_mode, turn_ids)
     calls_per_case = (
@@ -10552,12 +11813,15 @@ def main() -> int:
         args.provider_free_preflight or args.execute_live and args.population == "d4"
     ):
         parser.error("CBL scientific authority is limited to D4 preflight or execution")
-    if authorization.notebook_smoke_mode and not args.execute_notebook_smoke:
-        parser.error("CBL notebook-smoke authority requires --execute-notebook-smoke")
-    if args.execute_notebook_smoke and (
-        authorization.notebook_smoke_mode != CBL_NOTEBOOK_SMOKE_MODE
+    if authorization.notebook_smoke_mode and not (
+        args.provider_free_preflight or args.execute_notebook_smoke
     ):
-        parser.error("--execute-notebook-smoke requires a CBL notebook-smoke authority")
+        parser.error("notebook-smoke authority requires its existing preflight or execution route")
+    if args.execute_notebook_smoke and authorization.notebook_smoke_mode not in {
+        CBL_NOTEBOOK_SMOKE_MODE,
+        S06_PQ_NOTEBOOK_SMOKE_MODE,
+    }:
+        parser.error("--execute-notebook-smoke requires a supported notebook-smoke authority")
     if authorization.planner_smoke_mode in BOUNDED_SMOKE_MODES and not (
         args.provider_free_preflight or args.execute_planner_smoke
     ):
