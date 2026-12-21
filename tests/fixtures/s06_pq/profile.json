@@ -2,7 +2,7 @@
   "profile_id": "S06-PQ-H01",
   "status": "FROZEN_PROFILE_NOT_AUTHORIZED",
   "accepted_checkpoint": "fe6c755d858eaf401fde7bba29681d8143efd9a8",
-  "production_manifest_sha256": "e60a6b55205cb49c445610b1e5bf5cc0536f87160ae16ba38387412a6d9add27",
+  "production_manifest_sha256": "6c6b090a9c7728cd420e468fcfb90d70639da028a8fd325370c19a31d0d11546",
   "runtime": {
     "provider": "openai_compat",
     "model": "qwen4-35b-a3b-ud-q4_k_xl",

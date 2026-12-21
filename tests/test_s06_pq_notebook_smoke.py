@@ -20,6 +20,29 @@ from tests.test_nlp_d5_live_semantic_qualification import PROJECT_CONFIG, REPO_R
 from wellplot.agent.session import AgentSessionConfig
 from wellplot.project_config import ProjectConfig
 
+PQS01_CAPTURED_RESPONSE_PATH = (
+    REPO_ROOT / "tests/fixtures/s06_pq/pq_s01_captured_planner_http_response.json"
+)
+PQS01_CAPTURED_REQUEST_SHA256 = "777a880e8c0c634288060e95da352cf7f3cd7c8e6ade18e6e07f670f1d579ce6"
+PQS01_CAPTURED_RESPONSE_SHA256 = "1c602175ddf4017d81ced24feac1820f6c0b77a9df52debeb5e67bcedabedaa1"
+
+
+def _captured_pq_s01_planner_response() -> dict[str, Any]:
+    """Load the unmodified PQ-S01 HTTP response and verify its custody digest.
+
+    Provenance: HA-S06-PQ-CANONICAL-NOTEBOOK-SMOKE-001, namespace
+    wellplot-s06-pq-canonical-notebook-smoke-20261221-001; source model-I/O
+    JSONL SHA-256 b7cbfa9cfd275dd560513f2fe57176bae724a929d170e242289b6bc4269d134a.
+    """
+    raw_response = PQS01_CAPTURED_RESPONSE_PATH.read_bytes().removesuffix(b"\n")
+    assert hashlib.sha256(raw_response).hexdigest() == PQS01_CAPTURED_RESPONSE_SHA256
+    envelope = json.loads(raw_response)
+    assert envelope["model"] == d5.CBL_SCIENTIFIC_MODEL
+    assert envelope["choices"][0]["finish_reason"] == "stop"
+    assert envelope["usage"]["prompt_tokens"] == 6852
+    assert envelope["usage"]["completion_tokens"] == 96
+    return json.loads(envelope["choices"][0]["message"]["content"])
+
 
 def _planner_plan(case_id: str) -> dict[str, Any]:
     """Return the fixed provider-shaped planner response for one frozen request."""
@@ -152,6 +175,8 @@ def _run_profile(
             if mode == "fail_first_case" and current_case_id == "PQ-S01":
                 failed_planner_attempts += 1
                 return {"not_a_plan": True}
+            if mode == "captured_s01_reconstruct" and current_case_id == "PQ-S01":
+                return _captured_pq_s01_planner_response()
             return _planner_plan(current_case_id)
 
         if schema_name != "SparseOperationBatchResponse":
@@ -408,6 +433,83 @@ def test_s06_pq_runs_three_independent_cases_through_canonical_notebook(
     assert terminal["logical_generation_calls"] == terminal["physical_generation_attempts"] == 6
 
 
+def test_s06_pq_captured_ensure_response_completes_canonical_run(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    request: pytest.FixtureRequest,
+) -> None:
+    """The retained host-context ENSURE form reaches obligation-backed reconstruction."""
+    result, paths, requests, _ = _run_profile(
+        tmp_path,
+        monkeypatch,
+        request,
+        mode="captured_s01_reconstruct",
+    )
+
+    assert result["status"] == "SMOKE_PASS", json.dumps(result, indent=2, default=str)
+    assert [row["outcome"] for row in result["case_results"]] == ["PASS"] * 3
+    assert result["logical_generation_calls"] == result["physical_generation_attempts"] == 6
+    assert result["publication_count"] == result["publication_attempts"] == 3
+    assert result["logical_calls_by_role"] == {
+        "planner": 3,
+        "report_worker": 1,
+        "section_worker": 2,
+        "response_agent": 0,
+    }
+
+    first_case = result["case_results"][0]
+    assert first_case["case_id"] == "PQ-S01"
+    assert first_case["outcome"] == "PASS"
+    assert first_case["logical_calls_by_role"] == {
+        "planner": 1,
+        "report_worker": 0,
+        "section_worker": 1,
+        "response_agent": 0,
+    }
+    postconditions = first_case["transaction_postconditions"]
+    assert postconditions["status"] == "PASS"
+    assert postconditions["host_stage_evidence"]["canonical_validation"] == "PASS"
+    assert postconditions["host_stage_evidence"]["private_execution"] == "PASS"
+    assert postconditions["host_stage_evidence"]["persistence"] == "PASS"
+    assert postconditions["host_stage_evidence"]["reload"] == "PASS"
+    assert postconditions["host_stage_evidence"]["render"] == "PASS"
+
+    rows = [json.loads(line) for line in paths.model_io.read_text().splitlines() if line]
+    physical_requests = [row for row in rows if row["event"] == "physical_request"]
+    assert physical_requests[0]["request_sha256"] == PQS01_CAPTURED_REQUEST_SHA256
+    assert len(physical_requests) == 6
+
+    first_worker_context = json.loads(requests[1]["messages"][1]["content"])
+    assert "section_task" not in first_worker_context
+    assert first_worker_context["section_scope"]["section_title"] is None
+    (descriptor,) = first_worker_context["operation_descriptors"]
+    assert descriptor["family"] == "add_scalar_curve"
+    assert descriptor["target_handle"]
+    assert descriptor["source_handle"]
+    assert descriptor["parameters"][0]["name"] == "channel"
+    assert descriptor["parameters"][0]["value"] == "GR"
+
+    worker_response_row = next(
+        row
+        for row in rows
+        if row["event"] == "physical_response" and row["role"] == "section_worker"
+    )
+    worker_payload = json.loads(
+        worker_response_row["response_json"]["choices"][0]["message"]["content"]
+    )
+    assert worker_payload["outcome"] == "invoke"
+    assert worker_payload["invocations"] == [
+        {"operation_handle": descriptor["operation_handle"], "arguments": {}}
+    ]
+
+    first_case_dir = paths.notebook_case_dir("PQ-S01")
+    assert (first_case_dir / "saved.log.yaml").is_file()
+    assert (first_case_dir / "report-preview.png").read_bytes().startswith(b"\x89PNG\r\n\x1a\n")
+    assert (first_case_dir / "section-preview.png").read_bytes().startswith(b"\x89PNG\r\n\x1a\n")
+    assert d5.verify_custody_artifacts(paths)
+    assert json.loads(paths.terminal.read_text(encoding="utf-8"))["decision"] == "PASS"
+
+
 def test_s06_pq_localized_worker_correction_stays_within_case_budget(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -648,7 +750,7 @@ def test_s06_pq_provider_free_preflight_is_non_generative_and_unverified() -> No
     assert result["scientific_population_loaded"] is False
     assert result["scientific_campaign_started"] is False
     assert result["production_manifest_sha256"] == (
-        "e60a6b55205cb49c445610b1e5bf5cc0536f87160ae16ba38387412a6d9add27"
+        "6c6b090a9c7728cd420e468fcfb90d70639da028a8fd325370c19a31d0d11546"
     )
     assert not artifact_root.exists()
 

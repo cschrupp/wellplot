@@ -2819,3 +2819,57 @@ live execution-context network/credential access therefore remain unverified.
 Campaign 006 remains terminal `INCONCLUSIVE / HARNESS`; keep
 `well_log_os-bdn.7` IN_PROGRESS and C2 inactive. DRIFT_CHECK: PASS — H01
 provider-free closeout only; no endpoint or credential access.
+
+### S06-PQ-C01 Accepted Provider-Free Corrective (2026-12-21)
+
+SOL disposition: `S06_PQ_C01_ACCEPTED_PROVIDER_FREE`. The accepted review ZIP
+SHA-256 is
+`6a32a604e300c80dc291af0f4162f5bc1f9f2d902ba9fa22814129d6dc2373ec`; the
+accepted successor production-manifest SHA-256 is
+`6c6b090a9c7728cd420e468fcfb90d70639da028a8fd325370c19a31d0d11546`.
+Architecture decision: `ADAPT` the existing canonical delegation mechanism;
+no architecture reopening.
+
+The accepted root cause was a mismatch between host-authoritative existing
+section scope attachment and delegated-reconstruction dispatch: attachment
+intentionally removes the planner-owned existing-section hint, while dispatch
+incorrectly required that hint. The corrective uses the host-attached
+`existing:` scope and resolved section snapshot. The existing obligation-backed
+work-contract builder determines the binding requirement; the existing
+operation-contract builder constructs and checks the single sparse binding
+operation against exact host target, binding, channel, source and requirement
+identities. Ordinary generic ENSURE remains unsupported, and the established
+CREATE binding path is unchanged. No prompt, schema, operation family,
+resolver, worker, or alternate authoring path was introduced.
+
+Provider-free qualification used the exact captured PQ-S01 planner response in
+the canonical notebook composition with HTTP mocked. It passed all three
+profile cases: six logical generations, six mocked physical attempts, three
+test-only publications, zero response-agent calls, and complete PQ-S01
+canonical validation, execution, persistence, readback and rendering. The
+historical live PQ-S01 terminal remains FAIL with consumed authority;
+historical PQ-S02 and PQ-S03 remain NOT_RUN. The captured request hash matched
+the retained request; the original response-body digest and provider-reported
+usage are retained separately from synthetic mock usage. Focused selection:
+97 passed. Ruff check/format, compileall, manifest attestation, single-engine
+reachability and `git diff --check` passed. The exact per-file candidate,
+diff, captured response, retained mocked trace and qualification outputs are
+bound by the accepted review ZIP.
+
+The S06-PQ profile's `accepted_checkpoint` remains the frozen historical
+profile-foundation pin (`fe6c755d858eaf401fde7bba29681d8143efd9a8`), checked
+as a profile invariant by `_load_s06_pq_notebook_smoke_profile()`. It is not
+the live executable binding. Existing authorization validation separately
+requires `D5Authorization.implementation_checkpoint` to equal current HEAD;
+the profile also checks the production-manifest digest. The next authority
+must therefore bind the exact committed successor HEAD and the accepted
+manifest/profile/harness fingerprints without changing the historical profile
+field.
+
+H01-F01 remains open: exact context fit is `UNVERIFIED`. The prior one-run
+context-fit exception does not establish a general pass. No new live authority
+is issued here. Prepare any successor smoke with the existing launcher and
+profile only; require fresh authority, readiness and execution-context checks.
+Campaign 006 remains terminal `INCONCLUSIVE / HARNESS`; keep
+`well_log_os-bdn.7` IN_PROGRESS and C2 inactive. DRIFT_CHECK: PASS — accepted
+provider-free correction of the demonstrated S06-PQ-C01 dispatch defect.

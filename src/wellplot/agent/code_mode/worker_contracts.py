@@ -2662,8 +2662,60 @@ def build_section_work_contract(
 def build_section_operation_contract(
     task: SectionTask,
     section_context: ResolvedSectionContext,
+    *,
+    delegated_work_contract: SectionWorkContract | None = None,
 ) -> SectionOperationContract:
-    """Ground the planner inventory against request facts and one snapshot."""
+    """Ground planner or delegated operations against request facts and one snapshot."""
+    delegated_binding = delegated_work_contract is not None
+    if delegated_work_contract is not None:
+        if (
+            task.scope_id is None
+            or not task.scope_id.startswith("existing:")
+            or section_context.section_id is None
+            or not section_context.snapshot_id
+            or delegated_work_contract.snapshot_id != section_context.snapshot_id
+            or delegated_work_contract.target.kind != "existing_section"
+            or delegated_work_contract.target.handle != section_context.section_handle
+            or delegated_work_contract.required_action != "add_binding"
+            or len(delegated_work_contract.required_bindings) != 1
+            or not task.scope_ref
+            or len(task.operations) != 1
+            or task.presentation_constraints
+        ):
+            raise SectionWorkContractError(
+                "section_operation_delegation_ineligible",
+                "Delegated binding work is not bound to one current existing-section task.",
+            )
+        marker = task.operations[0]
+        if (
+            marker.verb != "ENSURE"
+            or marker.object_kind != "section"
+            or marker.scope_ref != task.scope_ref
+            or marker.parent_ref is not None
+            or marker.anchor_ref is not None
+            or marker.relation is not None
+            or marker.target_clue is not None
+            or marker.condition is not None
+            or marker.field_values
+        ):
+            raise SectionWorkContractError(
+                "section_operation_delegation_ineligible",
+                "Delegated binding work requires one unadorned section ENSURE marker.",
+            )
+        binding = delegated_work_contract.required_bindings[0]
+        if (
+            binding.kind != "curve"
+            or binding.track_handle != delegated_work_contract.target_handle
+            or binding.requirement_id is None
+            or binding.host_binding_id is None
+            or binding.channel is None
+            or delegated_work_contract.source_handle is None
+        ):
+            raise SectionWorkContractError(
+                "section_operation_delegation_ineligible",
+                "Delegated binding work lacks one complete host-resolved binding slot.",
+            )
+
     if not section_context.snapshot_id:
         raise SectionWorkContractError(
             "section_operation_snapshot_missing", "Operation contract requires a bound snapshot."
@@ -2811,7 +2863,7 @@ def build_section_operation_contract(
     assigned_scale_owners: set[str] = set()
     assigned_scale_targets: set[str] = set()
     assigned_binding_slots: set[str] = set()
-    has_add_binding_operations = any(
+    has_add_binding_operations = delegated_binding or any(
         operation.verb == "CREATE" and operation.object_kind == "binding"
         for operation in task.operations
     )
@@ -2825,7 +2877,7 @@ def build_section_operation_contract(
                 "Operation inventory crosses its declared section scope.",
             )
 
-        operation_type = _section_operation_type(operation)
+        operation_type = "ADD_BINDING" if delegated_binding else _section_operation_type(operation)
         scalar_track_creation = False
         owner: str | None = None
         target_identity: str | None = None
@@ -3159,6 +3211,28 @@ def build_section_operation_contract(
                 "Ordering constraint references an unknown operation.",
             )
         ordering.append((operation_ids[item.local_ref], item.relation or "", anchor_operation_id))
+    if delegated_work_contract is not None:
+        expected = delegated_work_contract.required_bindings[0]
+        if len(entries) != 1:
+            raise SectionWorkContractError(
+                "section_operation_delegation_ineligible",
+                "Delegated binding work did not resolve to exactly one operation.",
+            )
+        entry = entries[0]
+        if (
+            entry.operation_type != "ADD_BINDING"
+            or entry.target_handle != delegated_work_contract.target_handle
+            or entry.binding_handle != expected.handle
+            or entry.binding_id != expected.host_binding_id
+            or entry.requested_channel != expected.channel
+            or entry.source_handle != delegated_work_contract.source_handle
+            or not entry.requirement_ids
+            or entry.requirement_ids[0] != expected.requirement_id
+        ):
+            raise SectionWorkContractError(
+                "section_operation_delegation_ineligible",
+                "Delegated operation differs from the current obligation-backed binding slot.",
+            )
     schema_bytes = json.dumps(
         WorkerOperationContractEntry.model_json_schema(),
         sort_keys=True,

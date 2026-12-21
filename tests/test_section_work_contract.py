@@ -544,6 +544,128 @@ def test_add_binding_worker_uses_nondefault_host_assigned_identity() -> None:
     assert "/private/source/fixture.las" not in json.dumps(payload)
 
 
+def test_host_delegated_existing_section_builds_bound_scalar_operation_contract() -> None:
+    """A host-scoped section marker delegates one obligation-owned binding slot."""
+    obligations = compile_request_contract("Plot BI.").requirements.requirements
+    context = _context().model_copy(
+        update={
+            "section_handle": "host-section-handle",
+            "snapshot_id": "snapshot-host-delegation",
+            "existing_tracks": (
+                ExistingTrackContext(
+                    handle="host-track-handle",
+                    track_id="host-track-id",
+                    title="Gamma Ray",
+                    kind="normal",
+                ),
+            ),
+        }
+    )
+    task = SectionTask(
+        goal="Add the requested channel to the existing section.",
+        capability_ids=("section.log_plot", "track.normal", "binding.curve"),
+        existing_section_hint=None,
+        scope_ref="main-section",
+        scope_id="existing:main-section",
+        operations=(
+            {
+                "local_ref": "ensure-main-section",
+                "scope_ref": "main-section",
+                "verb": "ENSURE",
+                "object_kind": "section",
+                "semantic_ref": "main-section",
+            },
+        ),
+        obligations=obligations,
+    )
+    work_contract = build_section_work_contract(
+        task,
+        context,
+        reconstruct_existing=True,
+    )
+
+    operation_contract = build_section_operation_contract(
+        task,
+        context,
+        delegated_work_contract=work_contract,
+    )
+
+    assert work_contract.required_action == "add_binding"
+    assert operation_contract.snapshot_id == context.snapshot_id
+    assert len(operation_contract.operations) == 1
+    operation = operation_contract.operations[0]
+    binding = work_contract.required_bindings[0]
+    assert operation.operation_type == "ADD_BINDING"
+    assert operation.target_handle == "host-track-handle"
+    assert operation.binding_handle == binding.handle
+    assert operation.binding_id == binding.host_binding_id
+    assert operation.requested_channel == "BI"
+    assert operation.source_handle == work_contract.source_handle
+    assert operation.requirement_ids == (binding.requirement_id,)
+
+
+def test_host_delegation_does_not_authorize_generic_ensure_operation() -> None:
+    """Delegated contract projection remains scoped and ordinary ENSURE stays unsupported."""
+    obligations = compile_request_contract("Plot BI.").requirements.requirements
+    context = _context().model_copy(
+        update={
+            "snapshot_id": "snapshot-host-delegation",
+            "existing_tracks": (
+                ExistingTrackContext(
+                    handle="host-track-handle",
+                    track_id="host-track-id",
+                    title="Gamma Ray",
+                    kind="normal",
+                ),
+            ),
+        }
+    )
+    task = SectionTask(
+        goal="Add the requested channel to the existing section.",
+        capability_ids=("section.log_plot", "track.normal", "binding.curve"),
+        scope_ref="main-section",
+        scope_id="new:main-section",
+        operations=(
+            {
+                "local_ref": "ensure-main-section",
+                "scope_ref": "main-section",
+                "verb": "ENSURE",
+                "object_kind": "section",
+                "semantic_ref": "main-section",
+            },
+        ),
+        obligations=obligations,
+    )
+    host_scoped_task = task.model_copy(update={"scope_id": "existing:main-section"})
+    work_contract = build_section_work_contract(
+        host_scoped_task,
+        context,
+        reconstruct_existing=True,
+    )
+
+    with pytest.raises(SectionWorkContractError) as error:
+        build_section_operation_contract(
+            task,
+            context,
+            delegated_work_contract=work_contract,
+        )
+    assert error.value.code == "section_operation_delegation_ineligible"
+
+    with pytest.raises(SectionWorkContractError) as error:
+        build_section_operation_contract(
+            task.model_copy(update={"scope_id": "existing:main-section"}),
+            context,
+            delegated_work_contract=work_contract.model_copy(
+                update={"snapshot_id": "stale-snapshot"}
+            ),
+        )
+    assert error.value.code == "section_operation_delegation_ineligible"
+
+    with pytest.raises(SectionWorkContractError) as error:
+        build_section_operation_contract(task, context)
+    assert error.value.code == "section_operation_unsupported"
+
+
 def _scale_update_contract_inputs(
     request: str = "Change Gamma Ray scale to linear 5..125.",
     *,

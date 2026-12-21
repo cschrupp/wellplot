@@ -111,7 +111,7 @@ CBL_NOTEBOOK_SMOKE_MODE = "cbl_construct_engineering"
 S06_PQ_NOTEBOOK_SMOKE_MODE = "s06_pq_provider_compatibility"
 S06_PQ_NOTEBOOK_SMOKE_ROUTE = "s06-pq"
 S06_PQ_PROFILE_PATH = Path("tests/fixtures/s06_pq/profile.json")
-S06_PQ_PROFILE_SHA256 = "7ea8142631731ebe521ed91d73d23a0e2962dca6e071d69aaf23180dbba4892b"
+S06_PQ_PROFILE_SHA256 = "abdf3f0b9b8325a064e076ef24628a89e9a756c54540ab79c900c5af40acc69e"
 S06_PQ_FIXTURE_ROOT = Path("tests/fixtures/s06_pq")
 S06_PQ_HARNESS_EXTRA_PATHS = (
     Path("tests/test_s06_pq_notebook_smoke.py"),

@@ -344,7 +344,8 @@ def build_compile_graph(dependencies: CodeModeGraphDependencies) -> CompiledStat
                 # reconstruction action; it is not an executable sparse operation.
                 reconstruct_existing = (
                     state.get("mode") == "reconstruct"
-                    and task.existing_section_hint is not None
+                    and task.scope_id is not None
+                    and task.scope_id.startswith("existing:")
                     and task.scope_ref is not None
                     and section_context.section_id is not None
                     and section_context.snapshot_id is not None
@@ -409,6 +410,12 @@ def build_compile_graph(dependencies: CodeModeGraphDependencies) -> CompiledStat
                 work_contract = build_section_work_contract(
                     active_task, section_context, reconstruct_existing=reconstruct_existing
                 )
+                if reconstruct_existing and work_contract.required_action == "add_binding":
+                    operation_contract = build_section_operation_contract(
+                        active_task,
+                        section_context,
+                        delegated_work_contract=work_contract,
+                    )
             except SectionWorkContractError as error:
                 _trace(
                     dependencies,

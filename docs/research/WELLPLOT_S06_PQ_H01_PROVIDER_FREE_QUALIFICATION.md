@@ -300,3 +300,93 @@ in this qualification relabels or replays them. Keep
 `well_log_os-bdn.7` IN_PROGRESS and C2 inactive.
 
 DRIFT_CHECK: PASS — provider-free runner and custody qualification only.
+
+## S06-PQ-C01 Accepted Provider-Free Corrective (2026-12-21)
+
+SOL disposition: `S06_PQ_C01_ACCEPTED_PROVIDER_FREE`. Accepted review ZIP
+SHA-256: `6a32a604e300c80dc291af0f4162f5bc1f9f2d902ba9fa22814129d6dc2373ec`.
+Accepted successor production manifest SHA-256:
+`6c6b090a9c7728cd420e468fcfb90d70639da028a8fd325370c19a31d0d11546`.
+The locally scoped candidate files and tracked diff were compared with the
+accepted ZIP: 8/8 files and the complete scoped diff matched exactly.
+
+The earliest inconsistency was between host-authoritative existing-section
+scope attachment and delegated-reconstruction dispatch. Scope attachment
+intentionally removed the model-owned existing-section hint, but the dispatch
+predicate required it. The accepted correction keys eligible reconstruction
+on host-attached existing scope plus the resolved section and snapshot. The
+existing obligation-backed work contract owns the binding request; the
+existing operation-contract builder is reused only for one unadorned section
+ENSURE marker and only after exact target, binding, source, requirement and
+snapshot correspondence is established. No change restores planner-hint
+authority. Generic ENSURE remains unsupported and the existing CREATE path
+remains qualified.
+
+The positive regression uses the exact retained planner request/response
+provenance. Request body SHA-256:
+`777a880e8c0c634288060e95da352cf7f3cd7c8e6ade18e6e07f670f1d579ce6`;
+response body SHA-256 (without final newline):
+`1c602175ddf4017d81ced24feac1820f6c0b77a9df52debeb5e67bcedabedaa1`;
+source model-I/O SHA-256:
+`b7cbfa9cfd275dd560513f2fe57176bae724a929d170e242289b6bc4269d134a`.
+The exact request hash matched in the canonical mocked replay. The historical
+response reported 6,852 input and 96 output tokens; replay HTTP wrappers and
+all other responses are synthetic mock data.
+
+Focused qualification command (retained terminal output in the accepted
+review bundle) selected the S06-PQ notebook profile, section work-contract
+regressions, scalar physical-target/hint cases, host-context ambiguity cases,
+canonical lowering and delegated source-hint preservation. Result:
+**97 passed in 41.90s**. The exact captured planner response passed through
+DirectNotebookSession, sparse section-worker invocation, canonical
+materialization/admission/lowering/execution, persistence, readback and both
+render previews. PQ-S01: two logical generations/two mocked physical
+attempts, one publication. Full mock profile: three cases PASS, six logical
+generations/six mocked physical attempts, three isolated test publications,
+response agent zero. Custody verification passed. This does not alter the
+original live PQ-S01 FAIL or its consumed authority; PQ-S02/S03 remain NOT_RUN
+in that historical run.
+
+Ruff check and format, compileall, `git diff --check`, production-manifest
+attestation and single-engine reachability passed. Reachability found 98
+canonical components and no forbidden modules, retired compiler violations or
+source violations. The raw trace, saved test documents, preview renders,
+qualification logs and checksums are bound in the accepted review ZIP.
+
+### Qualification-binding reconciliation and next smoke
+
+The profile's `accepted_checkpoint` value
+`fe6c755d858eaf401fde7bba29681d8143efd9a8` is retained as a historical frozen
+profile-foundation assertion. `_load_s06_pq_notebook_smoke_profile()` checks it
+against that fixed profile identity; it does not use it as the executing
+checkout identity. Existing authorization validation separately requires
+`D5Authorization.implementation_checkpoint` to equal current Git HEAD. The
+profile's `production_manifest_sha256` is independently checked against the
+current D5 production manifest. No profile field or validation mechanism was
+added.
+
+The next S06-PQ execution must use the versioned canonical launcher route
+`scripts/run_d5_live_campaign.sh notebook-smoke s06-pq "$AUTH_JSON"`, from the
+canonical checkout. Proposed (not allocated or authorized) identities are
+`HA-S06-PQ-CANONICAL-NOTEBOOK-SMOKE-002` and
+`wellplot-s06-pq-canonical-notebook-smoke-20261221-002`. Its authority must
+bind the committed successor via `implementation_checkpoint`, the unchanged
+frozen profile via `notebook_smoke_proposal_sha256`, the exact candidate via
+`notebook_smoke_harness_sha256`, the profile's successor manifest digest, and
+the reviewed current worktree allowlist hash. Frozen source/template,
+runtime identity and controls remain unchanged. Existing budgets remain six
+first-pass generations, twelve absolute logical and physical attempts, four
+per case, zero SDK retries and response-agent calls, and at most one
+publication per case.
+
+This preparation is not live readiness. H01-F01 remains open and exact
+context fit remains `UNVERIFIED`; the prior context-fit exception applied to
+one bounded execution only. Fresh explicit Human Authority, current runtime
+readiness and an applicable context-fit disposition are required before any
+new generation. No descriptor/namespace was allocated and no endpoint or
+credential was accessed during this closeout.
+
+Campaign 006 remains terminal `INCONCLUSIVE / HARNESS`; R03 remains
+`NOT_EXECUTED / SCOPE_CONFLICT`; keep `well_log_os-bdn.7` IN_PROGRESS and C2
+inactive. DRIFT_CHECK: PASS — accepted C01 closeout and preparation of the
+existing canonical S06-PQ route only.
