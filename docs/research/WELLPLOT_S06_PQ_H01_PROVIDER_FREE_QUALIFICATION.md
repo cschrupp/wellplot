@@ -390,3 +390,223 @@ Campaign 006 remains terminal `INCONCLUSIVE / HARNESS`; R03 remains
 `NOT_EXECUTED / SCOPE_CONFLICT`; keep `well_log_os-bdn.7` IN_PROGRESS and C2
 inactive. DRIFT_CHECK: PASS — accepted C01 closeout and preparation of the
 existing canonical S06-PQ route only.
+
+## S06-PQ-002 Adjudication and Replication Preparation (2026-12-21)
+
+SOL disposition: `S06_PQ_002_COLLECTION_ACCEPTED`; overall terminal
+`SMOKE_FAIL`. Authority `HA-S06-PQ-CANONICAL-NOTEBOOK-SMOKE-002` is consumed
+and namespace `wellplot-s06-pq-canonical-notebook-smoke-20261221-002` is
+closed. Preserve terminal SHA-256
+`4ab2644c03eea83a6b32e4641582965f9ed3eef5f6080d11210d638ab3177a18`,
+model-I/O SHA-256
+`2ca6fb8ce6e4d70981ef58e0d42d22d0b42a7e27d392c89424a47497fbdc040e`,
+review ZIP SHA-256
+`33d18445c0cdec2e2954dde315a658e2db96ab7f4f35c4b2935c1baf2d75e205`,
+and evidence SHA-256
+`f4df95ae4cdb7a13ecf875e3b59b39bc22aa7a60d821bd752ddbfdb25559c386`.
+
+| Case | SOL disposition | Evidence |
+| --- | --- | --- |
+| PQ-S01 | PASS | C01 disposition: `S06_PQ_C01_LIVE_BOUNDARY_QUALIFIED`. Planner request SHA-256 `777a880e8c0c634288060e95da352cf7f3cd7c8e6ade18e6e07f670f1d579ce6` matches the historical failed request. The live planner returned the ENSURE-section delegation form; the C01 host-authoritative branch supplied the sparse `add_scalar_curve` descriptor, selected by the section worker with `{}` arguments. Canonical materialization, scientific verification, preservation, publication, readback and rendering passed. Saved YAML SHA-256 `fc205edd94a7b50ed5c63601a54f62a545ff9c1adc29ccaac269b0376ce4e791`. |
+| PQ-S02 | FAIL / PROVIDER | One planner request received HTTP 502 `structured_output_failed`; no usable planner response or downstream result. Request SHA-256 `839de2b6e8f1a2d3f213570dae2539ad9fc225954d166ce28e060f29cc8d01cc`; error envelope SHA-256 `dcc03a4acc9d4e9fb32c03c38cede564c3291aed1052cfd12f9f3cdb0727986f`. |
+| PQ-S03 | NOT_RUN | Stop-on-first-terminal-failure. |
+
+The PQ-S02 error text reports invalid JSON at line 1, column 659. The
+provider-reported underlying malformed content is not present in the retained
+response; usage and finish reason are null, and no ledger latency is
+available. A bounded read-only search of the canonical checkout found the
+sealed model-I/O record and its packaged copy only; no separate provider-side
+trace or partial output is available. The parse location alone does not
+establish truncation or a model/schema cause. No root cause is assigned.
+General provider structured-output reliability remains unqualified; general
+context admission remains open.
+
+Aggregate terminal accounting is three logical generations and three
+physical attempts, zero SDK/transport retries, one verified publication and
+successful client cleanup. The existing custody verification passed. These
+aggregate results do not change the per-case dispositions above. Smoke 002
+provides direct live support for the C01 branch through PQ-S01, distinct from
+the accepted provider-free qualification; it does not qualify general
+structured-output reliability or context admission.
+
+### Proposed Canonical Replication 003 (not allocated or authorized)
+
+Proposed authority: `HA-S06-PQ-CANONICAL-NOTEBOOK-SMOKE-003`. Proposed fresh
+namespace: `wellplot-s06-pq-canonical-notebook-smoke-20261221-003`. Local
+checks found no existing authority record and no namespace directory. No
+descriptor or namespace has been created.
+
+The frozen profile, cases, runtime contract, generation controls and
+acceptance criteria remain unchanged. Proposed exact bindings:
+
+| Binding | Value |
+| --- | --- |
+| `implementation_checkpoint` | `f4f3cebea0c6fa08d4f311379e752e48c424bdb3` |
+| `production_manifest_sha256` | `6c6b090a9c7728cd420e468fcfb90d70639da028a8fd325370c19a31d0d11546` |
+| `notebook_smoke_proposal_sha256` | `abdf3f0b9b8325a064e076ef24628a89e9a756c54540ab79c900c5af40acc69e` |
+| `notebook_smoke_harness_sha256` | `9da2da6dc0433932d6d5908b651809c30188e4aed65fd171acb37296eef3e5be` |
+| `notebook_smoke_worktree_porcelain_sha256` | `e09cfe2177f5d337bfa1c1267a71286b8ad540c03b635d769c4e1f3993f0a93a` |
+
+The worktree digest was recomputed from `git status --porcelain
+--untracked-files=all` after these two documentation records were updated. It
+is a current candidate binding, not a separately reviewed launch allowlist.
+The profile's
+historical `accepted_checkpoint` remains
+`fe6c755d858eaf401fde7bba29681d8143efd9a8`; the authority separately binds
+the executing checkpoint above. The frozen source fixture SHA-256 is
+`564f89caa6a35742cfb91feba6511ab8eb0b7036a98af1541e2b6786bc7eca25` and the
+starting-template SHA-256 is
+`e47692c85b23d8c1923447a4398b07425b6fb11614819fc8ca5135f81e0e2447`.
+
+Expected runtime identity remains the profile-pinned Qwen4 model
+`qwen4-35b-a3b-ud-q4_k_xl`, PolyStrata 0.1.66, context 65,536, one slot,
+chat-template SHA-256
+`50383841da44f207c2963a785171af043576cd160e905140878537cf72dd4e78`, and
+runtime-defaults SHA-256
+`2e086e33a95c7d0b2077a1ffc7185fc47e261cec3ec4b23e637722892bc68b4e`. These are
+expected pins, not fresh readiness for 003; readiness must be rechecked in
+its actual launch context. Preserve temperature 0, disabled thinking,
+16,384 output tokens, 900-second timeout, JSON Schema structured output and
+zero SDK/transport retries. Budgets remain six expected first-pass
+generations, twelve maximum logical generations and physical attempts, four
+per case, per-case role ceilings of planner 2/report worker 2/section worker
+2/response agent 0, and at most one publication per case. Stop at the first
+terminal case failure; later cases remain NOT_RUN.
+
+The supported command, only after fresh Human Authority and all existing
+integrated static/readiness checks pass, is:
+
+```bash
+scripts/run_d5_live_campaign.sh notebook-smoke s06-pq "$AUTH_JSON"
+```
+
+The prior context-fit exception applied only to Smoke 002 and is consumed.
+H01-F01 remains open; context fit is `UNVERIFIED`, not PASS. A new Human
+Authority must explicitly address this unresolved context-fit condition for
+the bounded run. This preparation did not access an endpoint or credential,
+create a descriptor, allocate a namespace, or issue a generation. Campaign
+006 remains terminal `INCONCLUSIVE / HARNESS`; R03 remains
+`NOT_EXECUTED / SCOPE_CONFLICT`; keep `well_log_os-bdn.7` IN_PROGRESS and C2
+inactive. DRIFT_CHECK: PASS — one unchanged canonical replication preparation;
+no parallel workflow or additional implementation.
+
+## S06-PQ-H02 Sparse Invocation Verifier Contract Parity (2026-12-21)
+
+SOL independently accepted the Smoke 003 collection as
+`S06_PQ_003_COLLECTION_ACCEPTED — HARNESS_FALSE_NEGATIVE_CONFIRMED`. Its
+original collector terminal remains `SMOKE_FAIL`; authority
+`HA-S06-PQ-CANONICAL-NOTEBOOK-SMOKE-003` is consumed, the namespace remains
+closed, and PQ-S02/PQ-S03 remain `NOT_RUN` in that live execution. Preserve
+archive SHA-256
+`f2efcbc4c2d1306536819e38339b49dbdeda30fcb786ab2fa1cc29b874df61ba` and
+terminal SHA-256
+`578ac4f36b8ffe7e58e5517ab1bce26e628ea7d099f8ba09c28aacf0cebdbcf6`.
+
+The exact captured PQ-S01 planner HTTP body SHA-256 is
+`61e775314e18f21b8e823790a8be06cd3babadea91acb2120917d0c7bd60145b`; the
+exact section-worker HTTP body SHA-256 is
+`1ba7fe02902dde4d7d8921008ea93cb2baeef9257d447c2934f1b1678dfdceb7`. Source
+model-I/O JSONL SHA-256 is
+`b3ea18418c163f83249627965318b65c0a0efafd2e748d90ad6f1fcf460cfc08`. The
+worker response omits `arguments` and carries its original host-issued
+snapshot-bound operation handle. The canonical typed contract defaults an
+omitted `arguments` object to the empty typed model, and the JSON Schema
+requires only `operation_handle`. The qualification verifier's direct
+`invocation["arguments"]` access did not honor this contract, and classified
+the KeyError as
+`compiler_owned_scalar_defaults_not_qualified`. SOL determined this to be a
+qualification false negative; canonical authoring and all recorded post-
+publication checks passed in the actual transaction.
+
+The bounded harness corrective changes only the existing PQ-S01/PQ-S03
+verifier lookup to treat an omitted argument container as `{}`. Explicit
+`null`, unknown argument names and invalid values remain rejected by the
+canonical strict typed model. Handle identity is unchanged. PQ-S02 still
+requires the model-owned `minimum` and `maximum` values and cannot qualify by
+omitting them. The exact Smoke 003 response replay in the provider-free
+notebook workflow retains both HTTP body hashes; its original worker handle is
+rejected against the fresh test snapshot, as required by snapshot identity.
+A fresh host-issued handle with omitted arguments passes the complete S01
+canonical transaction. Synthetic PQ-S03 omission also passes. Null and extra
+arguments, stale handles, missing PQ-S02 scale endpoints and an altered
+compiler-owned color are covered as negative cases.
+
+Qualification command:
+
+```bash
+.venv/bin/python -m pytest -q tests/test_s06_pq_notebook_smoke.py
+```
+
+Result: `20 passed in 148.27s`. Ruff passed for the D5 runner and focused test
+module. The retained raw pytest output is
+`workspace/evaluations/.archive-staging/s06-pq-h02-pytest.log`. The existing
+full three-case mock, prior captured ENSURE response-form regression, custody,
+publication/readback/render checks all remain in this selection. Smoke 003's
+immutable collector disposition remains FAIL; this provider-free result
+records the independently accepted explanation and correction of its false
+negative, not a replay or retrospective terminal PASS.
+
+No production semantic component, prompt, schema, runtime, scientific input
+or production manifest changed. Manifest SHA-256 remains
+`6c6b090a9c7728cd420e468fcfb90d70639da028a8fd325370c19a31d0d11546`. C01
+remains live-boundary qualified; PQ-S02 replication remains unobserved. H01-F01
+remains open and context fit remains `UNVERIFIED`. Campaign 006 remains
+`INCONCLUSIVE / HARNESS`; R03 remains `NOT_EXECUTED / SCOPE_CONFLICT`; keep
+`well_log_os-bdn.7` IN_PROGRESS and C2 inactive. DRIFT_CHECK: PASS — verifier
+contract-parity only.
+
+## S06-PQ-H02 Accepted Closeout and Smoke 004 Preparation (2026-12-21)
+
+SOL disposition: `S06_PQ_H02_ACCEPTED_PROVIDER_FREE`; architecture decision:
+`KEEP`. Accepted H02 review ZIP SHA-256:
+`325d8ca0cf8cb6460a22b089ce7bc0c8fe66e9088db0c7ddd014ce29bc08de0e`. Before
+this closeout addition, the local runner, test module, exact captured response
+fixtures, existing baseline/qualification records and production manifest
+matched the accepted package byte-for-byte. No further implementation or
+qualification repetition is required. The production manifest remains
+`6c6b090a9c7728cd420e468fcfb90d70639da028a8fd325370c19a31d0d11546`.
+
+Accepted knowledge is promoted in the active baseline: qualification verifiers
+must honor typed omission defaults; omitted and explicit empty argument
+containers are equivalent only when the operation requires no scientific
+arguments; explicit null, unexpected arguments, unauthorized handles and
+missing required scientific arguments remain rejected; and historical
+snapshot-bound handles cannot authorize a current transaction. C01 remains
+live-boundary qualified. Smoke 003's terminal collector record remains
+`SMOKE_FAIL`, separately adjudicated as a harness false negative; neither its
+sealed evidence nor consumed authority is changed.
+
+The next bounded execution is prepared but not authorized. Proposed authority:
+`HA-S06-PQ-CANONICAL-NOTEBOOK-SMOKE-004`. Proposed fresh namespace:
+`wellplot-s06-pq-canonical-notebook-smoke-20261221-004`. Both were checked
+absent from local records and the namespace path does not exist. The frozen
+profile SHA-256 remains
+`abdf3f0b9b8325a064e076ef24628a89e9a756c54540ab79c900c5af40acc69e`; the
+historical `accepted_checkpoint` remains
+`fe6c755d858eaf401fde7bba29681d8143efd9a8`. By existing semantics, this is
+profile foundation only; a new authority separately binds the actual successor
+commit and current notebook-smoke harness SHA-256
+`5d57d9c8c346643694bff696c6724f73066bdaed3050c06bd039bf62f2cdead2`. The
+manifest remains
+`6c6b090a9c7728cd420e468fcfb90d70639da028a8fd325370c19a31d0d11546`.
+
+Preserve all three cases, sources, scaffold, request text, runtime and
+acceptance criteria. Existing limits remain six expected first-pass
+generations, twelve maximum logical and physical attempts, four per case,
+existing per-role ceilings, zero SDK/transport retries, zero response-agent
+calls, at most one publication per case, and stop on the first terminal case
+failure. PQ-S01 accepts whichever valid empty-argument representation is
+actually returned; PQ-S02 checks actual model-owned scale endpoints; PQ-S03
+checks real report-worker delegation. Use only the existing canonical command
+after explicit authority and fresh readiness:
+
+```bash
+scripts/run_d5_live_campaign.sh notebook-smoke s06-pq "$AUTH_JSON"
+```
+
+No authority descriptor or namespace has been allocated. No endpoint,
+credential or generation was used. H01-F01 remains open and context fit is
+`UNVERIFIED`; prior exceptions are consumed. Preserve Smoke 001/002/003,
+Campaign 006, R03 and their authorities/dispositions. Keep
+`well_log_os-bdn.7` IN_PROGRESS and C2 inactive. DRIFT_CHECK: PASS — closeout
+and preparation only; no live execution authorization.

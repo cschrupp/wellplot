@@ -2,21 +2,24 @@
 
 from __future__ import annotations
 
+import copy
 import hashlib
 import json
 import os
 import shutil
 import subprocess
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import asdict, replace
 from pathlib import Path
 from typing import Any
 
 import httpx
 import pytest
+from pydantic import ValidationError
 from scripts import nlp_d5_live_semantic_qualification as d5
 from tests.test_nlp_d5_live_semantic_qualification import PROJECT_CONFIG, REPO_ROOT
 
+from wellplot.agent.code_mode.semantic_actions import SparseOperationBatchResponse
 from wellplot.agent.session import AgentSessionConfig
 from wellplot.project_config import ProjectConfig
 
@@ -25,6 +28,18 @@ PQS01_CAPTURED_RESPONSE_PATH = (
 )
 PQS01_CAPTURED_REQUEST_SHA256 = "777a880e8c0c634288060e95da352cf7f3cd7c8e6ade18e6e07f670f1d579ce6"
 PQS01_CAPTURED_RESPONSE_SHA256 = "1c602175ddf4017d81ced24feac1820f6c0b77a9df52debeb5e67bcedabedaa1"
+PQS01_SMOKE003_PLANNER_RESPONSE_PATH = (
+    REPO_ROOT / "tests/fixtures/s06_pq/pq_s01_smoke003_captured_planner_http_response.json"
+)
+PQS01_SMOKE003_PLANNER_RESPONSE_SHA256 = (
+    "61e775314e18f21b8e823790a8be06cd3babadea91acb2120917d0c7bd60145b"
+)
+PQS01_SMOKE003_SECTION_RESPONSE_PATH = (
+    REPO_ROOT / "tests/fixtures/s06_pq/pq_s01_smoke003_captured_section_http_response.json"
+)
+PQS01_SMOKE003_SECTION_RESPONSE_SHA256 = (
+    "1ba7fe02902dde4d7d8921008ea93cb2baeef9257d447c2934f1b1678dfdceb7"
+)
 
 
 def _captured_pq_s01_planner_response() -> dict[str, Any]:
@@ -42,6 +57,17 @@ def _captured_pq_s01_planner_response() -> dict[str, Any]:
     assert envelope["usage"]["prompt_tokens"] == 6852
     assert envelope["usage"]["completion_tokens"] == 96
     return json.loads(envelope["choices"][0]["message"]["content"])
+
+
+def _captured_smoke003_http_response(path: Path, expected_sha256: str) -> httpx.Response:
+    """Return an exact retained Smoke 003 HTTP body after verifying its digest."""
+    raw_response = path.read_bytes()
+    assert hashlib.sha256(raw_response).hexdigest() == expected_sha256
+    return httpx.Response(
+        200,
+        content=raw_response,
+        headers={"content-type": "application/json"},
+    )
 
 
 def _planner_plan(case_id: str) -> dict[str, Any]:
@@ -162,7 +188,7 @@ def _run_profile(
     worker_call_counts: dict[tuple[str, str], int] = {}
     failed_planner_attempts = 0
 
-    def response_for(body: dict[str, Any]) -> dict[str, Any]:
+    def response_for(body: dict[str, Any]) -> dict[str, Any] | httpx.Response:
         nonlocal current_case_id, failed_planner_attempts, next_planner_case
         schema_name = body["response_format"]["json_schema"]["name"]
         user_content = str(body["messages"][1]["content"])
@@ -177,6 +203,11 @@ def _run_profile(
                 return {"not_a_plan": True}
             if mode == "captured_s01_reconstruct" and current_case_id == "PQ-S01":
                 return _captured_pq_s01_planner_response()
+            if mode == "captured_s01_smoke003" and current_case_id == "PQ-S01":
+                return _captured_smoke003_http_response(
+                    PQS01_SMOKE003_PLANNER_RESPONSE_PATH,
+                    PQS01_SMOKE003_PLANNER_RESPONSE_SHA256,
+                )
             return _planner_plan(current_case_id)
 
         if schema_name != "SparseOperationBatchResponse":
@@ -191,6 +222,13 @@ def _run_profile(
         role = "report_worker" if family == "set_report_metadata" else "section_worker"
         key = (current_case_id, role)
         worker_call_counts[key] = worker_call_counts.get(key, 0) + 1
+        if mode == "captured_s01_smoke003" and current_case_id == "PQ-S01":
+            assert role == "section_worker"
+            return _captured_smoke003_http_response(
+                PQS01_SMOKE003_SECTION_RESPONSE_PATH,
+                PQS01_SMOKE003_SECTION_RESPONSE_SHA256,
+            )
+
         arguments: dict[str, Any]
         if current_case_id == "PQ-S01":
             arguments = (
@@ -204,14 +242,32 @@ def _run_profile(
             arguments = {}
         else:
             raise AssertionError(f"unexpected worker case: {current_case_id}")
+        if (
+            mode == "missing_s02_arguments"
+            and current_case_id == "PQ-S02"
+            or mode == "omit_s01_arguments"
+            and current_case_id == "PQ-S01"
+        ):
+            invocation = {"operation_handle": descriptor["operation_handle"]}
+        elif mode == "stale_s01_handle" and current_case_id == "PQ-S01":
+            invocation = {"operation_handle": "not-host-issued", "arguments": arguments}
+        elif mode == "null_s01_arguments" and current_case_id == "PQ-S01":
+            invocation = {"operation_handle": descriptor["operation_handle"], "arguments": None}
+        elif mode == "unexpected_s01_argument" and current_case_id == "PQ-S01":
+            invocation = {
+                "operation_handle": descriptor["operation_handle"],
+                "arguments": {"unexpected": 1},
+            }
+        elif mode == "omit_s03_arguments" and current_case_id == "PQ-S03":
+            invocation = {"operation_handle": descriptor["operation_handle"]}
+        else:
+            invocation = {
+                "operation_handle": descriptor["operation_handle"],
+                "arguments": arguments,
+            }
         return {
             "outcome": "invoke",
-            "invocations": [
-                {
-                    "operation_handle": descriptor["operation_handle"],
-                    "arguments": arguments,
-                }
-            ],
+            "invocations": [invocation],
         }
 
     async def respond(request: httpx.Request) -> httpx.Response:
@@ -219,6 +275,8 @@ def _run_profile(
             body = json.loads(request.content)
             requests.append(body)
             payload = response_for(body)
+            if isinstance(payload, httpx.Response):
+                return payload
             return httpx.Response(
                 200,
                 json={
@@ -346,6 +404,56 @@ def _run_profile(
         return readiness
 
     monkeypatch.setattr(d5, "prepare_readiness", prepare_then_drift)
+    if mode == "incorrect_scalar_default":
+        original_verifier = d5._verify_s06_pq_notebook_smoke_result
+
+        def verify_with_incorrect_default(
+            *,
+            case: Mapping[str, Any],
+            result: object,
+            scaffold_path: Path,
+            saved_path: Path,
+            source_path: Path,
+            publication_candidates: Sequence[object],
+            publication_count: int,
+            model_io_rows: Sequence[Mapping[str, Any]],
+            runtime: Mapping[str, Any],
+        ) -> dict[str, Any]:
+            rows = copy.deepcopy(list(model_io_rows))
+            for row in rows:
+                if (
+                    row.get("event") != "physical_request"
+                    or row.get("turn_id") != "PQ-S01"
+                    or row.get("role") != "section_worker"
+                ):
+                    continue
+                request_body = row["request_json"]
+                context = json.loads(request_body["messages"][1]["content"])
+                (descriptor,) = context["operation_descriptors"]
+                color_parameter = next(
+                    item for item in descriptor["parameters"] if item["name"] == "style.color"
+                )
+                color_parameter["value"] = "#FF0000"
+                request_body["messages"][1]["content"] = json.dumps(context)
+                break
+            return original_verifier(
+                case=case,
+                result=result,
+                scaffold_path=scaffold_path,
+                saved_path=saved_path,
+                source_path=source_path,
+                publication_candidates=publication_candidates,
+                publication_count=publication_count,
+                model_io_rows=rows,
+                runtime=runtime,
+            )
+
+        monkeypatch.setattr(
+            d5,
+            "_verify_s06_pq_notebook_smoke_result",
+            verify_with_incorrect_default,
+        )
+
     old_umask = os.umask(0o077)
     try:
         result = d5.execute_live_notebook_smoke(
@@ -508,6 +616,221 @@ def test_s06_pq_captured_ensure_response_completes_canonical_run(
     assert (first_case_dir / "section-preview.png").read_bytes().startswith(b"\x89PNG\r\n\x1a\n")
     assert d5.verify_custody_artifacts(paths)
     assert json.loads(paths.terminal.read_text(encoding="utf-8"))["decision"] == "PASS"
+
+
+def test_s06_pq_smoke003_captured_responses_preserve_stale_handle_rejection(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    request: pytest.FixtureRequest,
+) -> None:
+    """Exact captured bodies retain their original handle and are rejected as stale."""
+    result, paths, requests, _ = _run_profile(
+        tmp_path,
+        monkeypatch,
+        request,
+        mode="captured_s01_smoke003",
+    )
+
+    assert result["status"] == "SMOKE_FAIL", json.dumps(result, indent=2, default=str)
+    assert result["case_results"][0]["outcome"] == "FAIL"
+    assert result["case_results"][1]["outcome"] == "NOT_RUN"
+    assert result["case_results"][2]["outcome"] == "NOT_RUN"
+    assert result["publication_count"] == result["publication_attempts"] == 0
+    assert len(requests) >= 2
+
+    rows = [json.loads(line) for line in paths.model_io.read_text(encoding="utf-8").splitlines()]
+    first_planner_request = next(
+        row
+        for row in rows
+        if row["event"] == "physical_request"
+        and row["turn_id"] == "PQ-S01"
+        and row["role"] == "planner"
+    )
+    captured_responses = {
+        row["role"]: row
+        for row in rows
+        if row["event"] == "physical_response" and row["turn_id"] == "PQ-S01"
+    }
+    assert first_planner_request["request_sha256"] == PQS01_CAPTURED_REQUEST_SHA256
+    assert captured_responses["planner"]["response_sha256"] == (
+        PQS01_SMOKE003_PLANNER_RESPONSE_SHA256
+    )
+    captured_worker_rows = [
+        row
+        for row in rows
+        if row["event"] == "physical_response"
+        and row["turn_id"] == "PQ-S01"
+        and row["role"] == "section_worker"
+    ]
+    assert captured_worker_rows
+    assert all(
+        row["response_sha256"] == PQS01_SMOKE003_SECTION_RESPONSE_SHA256
+        for row in captured_worker_rows
+    )
+    worker_request = next(
+        row
+        for row in rows
+        if row["event"] == "physical_request"
+        and row["turn_id"] == "PQ-S01"
+        and row["role"] == "section_worker"
+    )
+    worker_context = json.loads(worker_request["request_json"]["messages"][1]["content"])
+    (descriptor,) = worker_context["operation_descriptors"]
+    assert descriptor["operation_handle"] != "553cbd3e9f64e8448d93b895"
+    captured_worker_response = captured_worker_rows[0]
+    worker_response = json.loads(
+        captured_worker_response["response_json"]["choices"][0]["message"]["content"]
+    )
+    assert worker_response["invocations"] == [{"operation_handle": "553cbd3e9f64e8448d93b895"}]
+    diagnostics = result["case_results"][0]["transaction_postconditions"]["diagnostics"]
+    assert any(item["code"] == "operation_handle_unauthorized" for item in diagnostics)
+    assert d5.verify_custody_artifacts(paths)
+
+
+def test_s06_pq_omitted_s01_arguments_complete_canonical_run(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    request: pytest.FixtureRequest,
+) -> None:
+    """Omission is accepted for a fresh handle when the operation has no arguments."""
+    result, paths, _, _ = _run_profile(
+        tmp_path,
+        monkeypatch,
+        request,
+        mode="omit_s01_arguments",
+    )
+
+    assert result["status"] == "SMOKE_PASS", json.dumps(result, indent=2, default=str)
+    assert [row["outcome"] for row in result["case_results"]] == ["PASS"] * 3
+    assert result["logical_generation_calls"] == result["physical_generation_attempts"] == 6
+    assert result["publication_count"] == result["publication_attempts"] == 3
+    assert result["case_results"][0]["transaction_postconditions"]["status"] == "PASS"
+    assert d5.verify_custody_artifacts(paths)
+
+
+def test_s06_pq_sparse_invocation_contract_distinguishes_omission_from_invalid_values() -> None:
+    """Only omission and explicit empty arguments normalize to the empty object."""
+    omitted = SparseOperationBatchResponse.model_validate(
+        {"outcome": "invoke", "invocations": [{"operation_handle": "host-issued"}]}
+    )
+    explicit_empty = SparseOperationBatchResponse.model_validate(
+        {
+            "outcome": "invoke",
+            "invocations": [{"operation_handle": "host-issued", "arguments": {}}],
+        }
+    )
+
+    assert omitted.invocations[0].arguments == explicit_empty.invocations[0].arguments
+    with pytest.raises(ValidationError):
+        SparseOperationBatchResponse.model_validate(
+            {
+                "outcome": "invoke",
+                "invocations": [{"operation_handle": "host-issued", "arguments": None}],
+            }
+        )
+    with pytest.raises(ValidationError):
+        SparseOperationBatchResponse.model_validate(
+            {
+                "outcome": "invoke",
+                "invocations": [
+                    {
+                        "operation_handle": "host-issued",
+                        "arguments": {"unexpected": 1},
+                    }
+                ],
+            }
+        )
+
+
+def test_s06_pq_report_delegation_accepts_omitted_arguments_container(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    request: pytest.FixtureRequest,
+) -> None:
+    """PQ-S03 verifier parity follows the same canonical omission rule."""
+    result, paths, _, _ = _run_profile(
+        tmp_path,
+        monkeypatch,
+        request,
+        mode="omit_s03_arguments",
+    )
+
+    assert result["status"] == "SMOKE_PASS", json.dumps(result, indent=2, default=str)
+    assert result["case_results"][2]["transaction_postconditions"]["status"] == "PASS"
+    rows = [json.loads(line) for line in paths.model_io.read_text(encoding="utf-8").splitlines()]
+    report_response = next(
+        row
+        for row in rows
+        if row["event"] == "physical_response"
+        and row["turn_id"] == "PQ-S03"
+        and row["role"] == "report_worker"
+    )
+    report_payload = json.loads(
+        report_response["response_json"]["choices"][0]["message"]["content"]
+    )
+    assert len(report_payload["invocations"]) == 1
+    assert "arguments" not in report_payload["invocations"][0]
+    assert d5.verify_custody_artifacts(paths)
+
+
+@pytest.mark.parametrize(
+    "mode",
+    ["null_s01_arguments", "unexpected_s01_argument", "stale_s01_handle"],
+)
+def test_s06_pq_rejects_invalid_or_stale_sparse_invocations(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    request: pytest.FixtureRequest,
+    mode: str,
+) -> None:
+    """Invalid arguments and non-issued handles cannot qualify as authoring."""
+    result, paths, _, _ = _run_profile(tmp_path, monkeypatch, request, mode=mode)
+
+    assert result["status"] != "SMOKE_PASS"
+    assert result["publication_count"] == result["publication_attempts"] == 0
+    assert result["case_dispositions"][0]["outcome"] != "PASS"
+    assert d5.verify_custody_artifacts(paths)
+
+
+def test_s06_pq_missing_model_owned_scale_arguments_cannot_qualify(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    request: pytest.FixtureRequest,
+) -> None:
+    """Omitted container defaults do not satisfy PQ-S02 scientific endpoints."""
+    result, paths, _, _ = _run_profile(
+        tmp_path,
+        monkeypatch,
+        request,
+        mode="missing_s02_arguments",
+    )
+
+    assert result["status"] != "SMOKE_PASS"
+    assert result["case_results"][0]["outcome"] == "PASS"
+    assert result["case_results"][1]["outcome"] != "PASS"
+    assert result["case_results"][1]["transaction_postconditions"]["status"] != "PASS"
+    assert result["publication_count"] == result["publication_attempts"] == 1
+    assert result["case_dispositions"][2]["outcome"] == "NOT_RUN"
+    assert d5.verify_custody_artifacts(paths)
+
+
+def test_s06_pq_default_verifier_rejects_changed_compiler_owned_color(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    request: pytest.FixtureRequest,
+) -> None:
+    """A wrong compiler-owned default remains a distinct qualification failure."""
+    result, paths, _, _ = _run_profile(
+        tmp_path,
+        monkeypatch,
+        request,
+        mode="incorrect_scalar_default",
+    )
+
+    assert result["status"] == "SMOKE_FAIL"
+    failures = result["case_results"][0]["transaction_postconditions"]["failures"]
+    assert "compiler_owned_scalar_defaults_not_qualified" in failures
+    assert d5.verify_custody_artifacts(paths)
 
 
 def test_s06_pq_localized_worker_correction_stays_within_case_budget(

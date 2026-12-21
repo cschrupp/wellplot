@@ -8012,7 +8012,7 @@ def _verify_s06_pq_notebook_smoke_result(
                     and item.get("owner") == "COMPILER_ESTABLISHED_FACT"
                     for item in descriptor["parameters"]
                 )
-                and sparse_response["invocations"][0]["arguments"] == {}
+                and sparse_response["invocations"][0].get("arguments", {}) == {}
             )
         except (KeyError, TypeError, ValueError, StopIteration):
             delegated = False
@@ -8073,7 +8073,7 @@ def _verify_s06_pq_notebook_smoke_result(
             compiler_owned = (
                 descriptor["family"] == "add_scalar_curve"
                 and invocation["operation_handle"] == descriptor["operation_handle"]
-                and invocation["arguments"] == {}
+                and invocation.get("arguments", {}) == {}
                 and parameters["style.color"]["owner"] == "APPROVED_HOST_POLICY"
                 and parameters["style.color"]["value"] == expected["color"]
                 and parameters["scale"]["value"]
