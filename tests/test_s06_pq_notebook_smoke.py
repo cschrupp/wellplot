@@ -19,6 +19,16 @@ from pydantic import ValidationError
 from scripts import nlp_d5_live_semantic_qualification as d5
 from tests.test_nlp_d5_live_semantic_qualification import PROJECT_CONFIG, REPO_ROOT
 
+from wellplot.agent.code_mode.obligations import (
+    OwnerKind,
+    RequestDependency,
+    RequestObligation,
+    ScopeDeclaration,
+    ScopeDeclarationSet,
+    SharedScopeRule,
+    compile_request_contract,
+)
+from wellplot.agent.code_mode.planner import _project_existing_scale_operation_contract
 from wellplot.agent.code_mode.semantic_actions import SparseOperationBatchResponse
 from wellplot.agent.session import AgentSessionConfig
 from wellplot.project_config import ProjectConfig
@@ -39,6 +49,15 @@ PQS01_SMOKE003_SECTION_RESPONSE_PATH = (
 )
 PQS01_SMOKE003_SECTION_RESPONSE_SHA256 = (
     "1ba7fe02902dde4d7d8921008ea93cb2baeef9257d447c2934f1b1678dfdceb7"
+)
+PQS02_SMOKE004_PLANNER_RESPONSE_PATH = (
+    REPO_ROOT / "tests/fixtures/s06_pq/pq_s02_smoke004_captured_planner_response.json"
+)
+PQS02_SMOKE004_PLANNER_RESPONSE_CONTENT_SHA256 = (
+    "ad01c526be90eb496421e9a12371a348f3080c076ebc694c18b8e39bab1d47c8"
+)
+PQS02_SMOKE004_HTTP_RESPONSE_SHA256 = (
+    "2125df1c187872d4d03dd85446be4c0793322acd70da902f75b538b73e0bb551"
 )
 
 
@@ -68,6 +87,22 @@ def _captured_smoke003_http_response(path: Path, expected_sha256: str) -> httpx.
         content=raw_response,
         headers={"content-type": "application/json"},
     )
+
+
+def _captured_pq_s02_smoke004_plan() -> dict[str, Any]:
+    """Load the exact Smoke 004 assistant content with its evidence provenance.
+
+    Source HTTP body SHA-256 is pinned separately because this fixture contains
+    only the exact assistant content, not provider metadata or timing fields.
+    """
+    raw_response = PQS02_SMOKE004_PLANNER_RESPONSE_PATH.read_bytes().removesuffix(b"\n")
+    assert (
+        hashlib.sha256(raw_response).hexdigest() == PQS02_SMOKE004_PLANNER_RESPONSE_CONTENT_SHA256
+    )
+    plan = json.loads(raw_response)
+    assert plan["section_tasks"][0]["operations"][0]["verb"] == "ENSURE"
+    assert plan["section_tasks"][0]["operations"][1]["verb"] == "UPDATE"
+    return plan
 
 
 def _planner_plan(case_id: str) -> dict[str, Any]:
@@ -187,9 +222,11 @@ def _run_profile(
     next_planner_case = 0
     worker_call_counts: dict[tuple[str, str], int] = {}
     failed_planner_attempts = 0
+    s02_seeded_document_sha256: str | None = None
 
     def response_for(body: dict[str, Any]) -> dict[str, Any] | httpx.Response:
         nonlocal current_case_id, failed_planner_attempts, next_planner_case
+        nonlocal s02_seeded_document_sha256
         schema_name = body["response_format"]["json_schema"]["name"]
         user_content = str(body["messages"][1]["content"])
 
@@ -208,6 +245,12 @@ def _run_profile(
                     PQS01_SMOKE003_PLANNER_RESPONSE_PATH,
                     PQS01_SMOKE003_PLANNER_RESPONSE_SHA256,
                 )
+            if mode == "captured_s02_smoke004" and current_case_id == "PQ-S02":
+                seeded_document = paths.notebook_case_dir(current_case_id) / "saved.log.yaml"
+                s02_seeded_document_sha256 = hashlib.sha256(
+                    seeded_document.read_bytes()
+                ).hexdigest()
+                return _captured_pq_s02_smoke004_plan()
             return _planner_plan(current_case_id)
 
         if schema_name != "SparseOperationBatchResponse":
@@ -275,6 +318,12 @@ def _run_profile(
             body = json.loads(request.content)
             requests.append(body)
             payload = response_for(body)
+            if (
+                mode == "captured_s02_smoke004"
+                and current_case_id == "PQ-S02"
+                and body["response_format"]["json_schema"]["name"] == "PlannerWirePlan"
+            ):
+                (tmp_path / "pq-s02-actual-planner-http-request.json").write_bytes(request.content)
             if isinstance(payload, httpx.Response):
                 return payload
             return httpx.Response(
@@ -471,6 +520,7 @@ def _run_profile(
     result["_test_handler_errors"] = handler_errors
     result["_test_adapters"] = adapter_instances
     result["_test_failed_planner_attempts"] = failed_planner_attempts
+    result["_test_s02_seeded_document_sha256"] = s02_seeded_document_sha256
     return result, paths, requests, readiness_urls
 
 
@@ -480,7 +530,12 @@ def test_s06_pq_runs_three_independent_cases_through_canonical_notebook(
     request: pytest.FixtureRequest,
 ) -> None:
     """All three profiles publish, reload, and render through the shared D5 path."""
-    result, paths, requests, readiness_urls = _run_profile(tmp_path, monkeypatch, request)
+    result, paths, requests, readiness_urls = _run_profile(
+        tmp_path,
+        monkeypatch,
+        request,
+        preserve_artifacts=True,
+    )
 
     assert result["status"] == "SMOKE_PASS", json.dumps(result, indent=2, default=str)
     assert [row["outcome"] for row in result["case_results"]] == ["PASS"] * 3
@@ -503,6 +558,23 @@ def test_s06_pq_runs_three_independent_cases_through_canonical_notebook(
     ]
     assert result["_test_handler_errors"] == []
     assert len(requests) == 6
+    scale_request = requests[2]
+    scale_user_prompt = scale_request["messages"][1]["content"]
+    assert "APPLICABLE COMPILED OPERATION CONTRACT (authoritative):" in scale_user_prompt
+    assert '"verb":"SET"' in scale_user_prompt
+    assert '"target_clue":"GR"' in scale_user_prompt
+    assert '"specialist_arguments":["maximum","minimum"]' in scale_user_prompt
+    assert '"delegated_reconstruction":false' in scale_user_prompt
+    assert "-25" not in scale_user_prompt
+    assert "125" not in scale_user_prompt
+    contract_start = scale_user_prompt.index(
+        "APPLICABLE COMPILED OPERATION CONTRACT (authoritative):\n"
+    ) + len("APPLICABLE COMPILED OPERATION CONTRACT (authoritative):\n")
+    projected_contract, _ = json.JSONDecoder().raw_decode(scale_user_prompt[contract_start:])
+    assert projected_contract["planner_representation"]["target_clue"] == "GR"
+    assert projected_contract["specialist_arguments"] == ["maximum", "minimum"]
+    assert "-25" not in json.dumps(projected_contract)
+    assert "125" not in json.dumps(projected_contract)
     assert len(result["_test_adapters"]) == 1
     adapter = result["_test_adapters"][0]
     assert adapter.inner.call_source.backends[0].delegate.client.max_retries == 0
@@ -539,6 +611,189 @@ def test_s06_pq_runs_three_independent_cases_through_canonical_notebook(
     assert terminal["decision"] == "PASS"
     assert terminal["completed_turns"] == 3
     assert terminal["logical_generation_calls"] == terminal["physical_generation_attempts"] == 6
+
+
+def test_s06_pq_captured_smoke004_plan_remains_rejected_without_mutation(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    request: pytest.FixtureRequest,
+) -> None:
+    """The exact historical hybrid is rejected before worker dispatch or publish."""
+    result, paths, requests, _ = _run_profile(
+        tmp_path,
+        monkeypatch,
+        request,
+        mode="captured_s02_smoke004",
+        preserve_artifacts=True,
+    )
+
+    assert result["status"] == "SMOKE_FAIL"
+    assert [item["outcome"] for item in result["case_results"]] == [
+        "PASS",
+        "FAIL",
+        "NOT_RUN",
+    ]
+    failed_case = result["case_results"][1]
+    assert failed_case["logical_generation_calls"] == 1
+    assert failed_case["physical_generation_attempts"] == 1
+    assert failed_case["publication_attempts"] == 0
+    assert failed_case["transaction_postconditions"]["diagnostics"] == [
+        {
+            "code": "section_operation_unsupported",
+            "failure_owner": "worker_semantics",
+            "plan_order": 1,
+            "severity": "error",
+            "stage": "worker_obligation",
+            "worker_kind": "section",
+        }
+    ]
+    assert len(requests) == 3
+    assert (
+        "APPLICABLE COMPILED OPERATION CONTRACT (authoritative):"
+        in requests[2]["messages"][1]["content"]
+    )
+    serialized_request = tmp_path / "pq-s02-actual-planner-http-request.json"
+    serialized_body = serialized_request.read_bytes()
+    assert json.loads(serialized_body) == requests[2]
+    saved_path = paths.notebook_case_dir("PQ-S02") / "saved.log.yaml"
+    assert (
+        result["_test_s02_seeded_document_sha256"]
+        == hashlib.sha256(saved_path.read_bytes()).hexdigest()
+    )
+    assert d5.verify_custody_artifacts(paths)
+
+
+@pytest.mark.parametrize(
+    ("request_text", "expected_specialists", "expected_compiler_fields"),
+    [
+        (
+            "In Main Log, set the GR curve to a linear scale expanded by approximately "
+            "25% on either side of its current midpoint.",
+            ["maximum", "minimum"],
+            [],
+        ),
+        (
+            "In Main Log, set the GR curve to a linear scale from -25 to 125.",
+            [],
+            ["maximum", "minimum"],
+        ),
+    ],
+)
+def test_compiled_scale_projection_preserves_argument_ownership(
+    request_text: str,
+    expected_specialists: list[str],
+    expected_compiler_fields: list[str],
+) -> None:
+    """Only exact existing-scale facts are projected, with their compiler owner."""
+    compilation = compile_request_contract(request_text)
+
+    projected = _project_existing_scale_operation_contract(compilation)
+
+    assert projected is not None
+    assert projected["planner_representation"]["target_clue"] == "GR"
+    assert projected["specialist_arguments"] == expected_specialists
+    assert projected["compiler_established_arguments"] == expected_compiler_fields
+    assert projected["delegated_reconstruction"] is False
+
+
+def test_compiled_scale_projection_fails_closed_on_extra_or_partial_facts() -> None:
+    """A partial or expanded obligation set is not promoted to this contract."""
+    compilation = compile_request_contract(
+        "In Main Log, set the GR curve to a linear scale expanded by approximately "
+        "25% on either side of its current midpoint."
+    )
+    endpoint = next(
+        item for item in compilation.requirements.requirements if item.field == "scale_minimum"
+    )
+    partial_facts = tuple(
+        item.model_copy(update={"state": "SET", "value": -25.0}) if item is endpoint else item
+        for item in compilation.requirements.requirements
+    )
+    partial = compilation.model_copy(
+        update={
+            "requirements": compilation.requirements.model_copy(
+                update={"requirements": partial_facts}
+            )
+        }
+    )
+    assert _project_existing_scale_operation_contract(partial) is None
+
+    extra = compilation.model_copy(
+        update={
+            "requirements": compilation.requirements.model_copy(
+                update={"requirements": (*compilation.requirements.requirements, endpoint)}
+            )
+        }
+    )
+    assert _project_existing_scale_operation_contract(extra) is None
+
+
+@pytest.mark.parametrize(
+    "exclusion",
+    [
+        pytest.param("dependency-bearing", id="dependency-bearing"),
+        pytest.param("shared-scope", id="shared-scope"),
+        pytest.param("multiple-scopes", id="multiple-scopes"),
+        pytest.param("host-context-scope", id="non-request-owned-scope"),
+        pytest.param("mismatched-section-target", id="mismatched-section-target"),
+    ],
+)
+def test_compiled_scale_projection_withholds_ineligible_scope_shapes(exclusion: str) -> None:
+    """Only the exact single request-owned scale scope receives a projection."""
+    compilation = compile_request_contract(
+        "In Main Log, set the GR curve to a linear scale expanded by approximately "
+        "25% on either side of its current midpoint."
+    )
+    requirements = compilation.requirements
+    updates: dict[str, object] = {}
+
+    if exclusion == "dependency-bearing":
+        first, second = requirements.requirements[:2]
+        dependency = RequestDependency(
+            request_sha256=requirements.request_sha256,
+            predecessor_requirement_id=first.requirement_id,
+            dependent_requirement_id=second.requirement_id,
+            relation="FILL_TARGET_SATISFIED_BY",
+            provenance=(first.provenance[0], second.provenance[0]),
+        )
+        updates["dependencies"] = (dependency,)
+    elif exclusion == "shared-scope":
+        rule = SharedScopeRule(
+            selector="ALL_DECLARED_SECTIONS",
+            requirement_ids=(requirements.requirements[0].requirement_id,),
+        )
+        updates["shared_scope_rules"] = (rule,)
+    elif exclusion == "multiple-scopes":
+        scope = requirements.scopes.scopes[0]
+        second_scope = ScopeDeclaration.model_validate(
+            {
+                **scope.model_dump(),
+                "declaration_id": "scope.repeat",
+                "selector_text": "Repeat",
+            }
+        )
+        updates["scopes"] = ScopeDeclarationSet(scopes=(*requirements.scopes.scopes, second_scope))
+    elif exclusion == "host-context-scope":
+        scope = requirements.scopes.scopes[0]
+        host_scope = ScopeDeclaration.model_validate(
+            {**scope.model_dump(), "origin": "HOST_CONTEXT"}
+        )
+        updates["scopes"] = ScopeDeclarationSet(scopes=(host_scope,))
+    elif exclusion == "mismatched-section-target":
+        updates["requirements"] = tuple(
+            RequestObligation.model_validate({**item.model_dump(), "value": "Repeat"})
+            if item.owner_kind is OwnerKind.SECTION and item.field == "target"
+            else item
+            for item in requirements.requirements
+        )
+    else:
+        pytest.fail(f"Unknown projection exclusion: {exclusion}")
+
+    ineligible = compilation.model_copy(
+        update={"requirements": requirements.model_copy(update=updates)}
+    )
+
+    assert _project_existing_scale_operation_contract(ineligible) is None
 
 
 def test_s06_pq_captured_ensure_response_completes_canonical_run(
@@ -1073,7 +1328,7 @@ def test_s06_pq_provider_free_preflight_is_non_generative_and_unverified() -> No
     assert result["scientific_population_loaded"] is False
     assert result["scientific_campaign_started"] is False
     assert result["production_manifest_sha256"] == (
-        "6c6b090a9c7728cd420e468fcfb90d70639da028a8fd325370c19a31d0d11546"
+        "a7a4154f6d33d8232879d73523eb86501f166f2b937c9537c08833dea757e45c"
     )
     assert not artifact_root.exists()
 

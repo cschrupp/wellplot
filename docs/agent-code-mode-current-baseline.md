@@ -3039,3 +3039,203 @@ H01-F01 remains open; context fit is `UNVERIFIED`. No endpoint, credentials or
 generation was used in closeout or preparation. Keep
 `well_log_os-bdn.7` IN_PROGRESS and C2 inactive. DRIFT_CHECK: PASS — accepted
 provider-free closeout and preparation of the existing canonical smoke only.
+
+### S06-PQ-P01 Compiler-Informed Planner Contract Projection (2026-12-21)
+
+Status: `S06_PQ_P01_ENGINEERING_ACCEPTED — BOUNDED_CLOSURE_REQUIRED`. Accepted
+candidate archive SHA-256:
+`17900d9386ecc3342b580c2f6dd23fb46afcb66466643c48138ee8431dc662ef`;
+production manifest SHA-256:
+`a7a4154f6d33d8232879d73523eb86501f166f2b937c9537c08833dea757e45c`. The
+accepted projection design and provider-free evidence stand. Active closure
+objective: prepare bounded empirical qualification feasibility, clarify the
+historical record, and complete negative projection-eligibility coverage.
+The compiler-informed projection is classified
+`ADAPTED CONDITIONAL_TECHNIQUE`, not a settled architectural invariant.
+Canonical admission authority and preservation of model-owned scientific
+interpretation remain requirements. No new engine, route, schema, validator,
+execution boundary, or provider mechanism was added.
+
+The projection is limited to a complete, request-owned, one-existing-section
+scale obligation set with unique section and binding targets, explicit scale
+kind, and either the exact provenance-authorized model-interpreted endpoint
+pair or two compiler-established endpoint facts. It is built from
+`RequestCompilationResult` and the existing
+`model_interpreted_scale_endpoint_ids()` owner; partial, extra, dependency-
+bearing, shared-scope, unsupported, and ambiguous sets receive no projection.
+The existing compiled facts remain present. The added planner contract
+identifies `SET binding`, the exact target clue, `scale_kind`, and whether
+endpoints are compiler-established or remain specialist-owned. It does not
+expose numerical answers for the model-owned relative transformation.
+
+The model still chooses and expresses the scientific section task. For the
+authorized relative-scale case, the planner emits the grounded sparse `SET`
+representation while the section specialist supplies the unresolved minimum
+and maximum. Existing work-contract checks still attach and verify every
+obligation, exact target/source/snapshot identity, and typed scale; the
+canonical transaction remains the only materialization and publication path.
+Explicit compiler-owned scale bounds remain in compiled facts and are not
+reclassified as specialist interpretation. No physical identity or downstream
+canonical admission semantics changed.
+
+The exact captured **S06-PQ Smoke 004** PQ-S02 planner response remains a
+negative regression: it is still rejected with `section_operation_unsupported`
+before section-worker dispatch or publication, and the seeded saved-document
+bytes remain unchanged. The positive mocked three-case notebook profile exercises
+the projected planner request, model-owned relative endpoint response,
+canonical materialization, scientific verification, preservation,
+publication, readback, and rendering. These results are provider-free only;
+they do not establish live model behavior or competence.
+
+The serialized predecessor/successor HTTP request comparison is retained in
+the P01 review evidence. The predecessor body is 31,526 bytes; the successor
+mocked-boundary body is 32,203 bytes (+677, 2.15%). System prompt bytes,
+response schema, and all non-message generation controls are identical. The
+successor request SHA-256 is
+`0b4f1ba9a20c6a436c9457c83a6d3b7ce45fb245c5ce96be1bedc9a5831f5ca8`. The
+canonical schema fingerprint remains
+`4868e08ccd43c628565651e285f11427ba60788a29b5bcc1213ba89810926232`. After
+removing the added projection and instruction and normalizing only the fresh
+document snapshot revision, the pre-existing user context is identical. These
+are serialized-byte measurements, not token counts or inference-performance
+results; no empirical comparison was executed.
+
+The production manifest was refreshed through the existing D5 attestation
+tool and hashes to
+`a7a4154f6d33d8232879d73523eb86501f166f2b937c9537c08833dea757e45c`. The
+S06-PQ profile's administrative `production_manifest_sha256` binding and its
+file fingerprint were updated only so existing static preflight can bind the
+successor manifest. Its historical `accepted_checkpoint` remains
+`fe6c755d858eaf401fde7bba29681d8143efd9a8`; all three requests, case
+postconditions, source/scaffold digests, runtime identity, controls, budgets,
+and stop behavior remain unchanged. The resulting profile SHA-256 is
+`9a2afb0b4f248f33067906dd67e42a9a0b0552699f7f078f548eefb22cf0bd2d`; the
+initial candidate S06-PQ harness bundle SHA-256 was
+`de5dcb112769ec055f8da7e2e6e80219030b6a665b4f257155b1d8f240a1e3e0`; after
+the review-only P01-F03 test additions, the current bundle SHA-256 is
+`3989530bdfd2dd4966f3729ef1f07f925e58fa87a1828162766938f71ffde8a9`.
+
+Qualification on the accepted candidate: the full focused selection
+`tests/test_s06_pq_notebook_smoke.py` plus
+`tests/test_compiler_discovered_operations.py::test_notebook_scale_descriptor_retains_model_owned_interpretation`
+passed 25/25 in 81.76 seconds. Ruff check, Ruff format check, Python
+compilation, `git diff --check`, D5 manifest attestation, and single-engine
+reachability passed. The suite and boundary comparison used mocked HTTP only;
+there was no endpoint or credential access, live inference, empirical arm,
+live authority/namespace allocation, or campaign execution.
+
+**P01-F01 feasibility:** the supplied fresh-holdout wording, “In Main Log,
+widen the GR curve's linear display range by extending each endpoint outward by
+15% of the current range, without changing the curve binding,” compiles only a
+Main Log section target and receives no specialized projection. Without a
+production compiler change, the supported holdout wording is: “In Main Log,
+set the GR curve to a linear scale expanded by approximately 15% on either side
+of its current midpoint.” The retained compiler probe confirms one request-owned
+existing Main Log scope, exact GR target, linear scale, and the complete
+provenance-authorized unresolved minimum/maximum pair; no numerical endpoint is
+compiler-supplied. Starting from the existing 0–100 scale, the frozen expected
+result is -15 to 115.
+
+The existing S06-PQ route cannot run that holdout. Its profile digest and
+three-case inventory are pinned, its loader requires the original profile ID,
+accepted foundation, exact case IDs, exact three request/starting-state shapes,
+source and scaffold fingerprints, and execution consumes the list of those
+cases. There is no one-case or arbitrary-request selector. Adding the holdout
+to the frozen profile would fail existing static admission; changing that
+behavior would be a new harness/profile implementation and is not authorized
+here. Therefore a contemporaneous predecessor/P01 matched holdout comparison
+is not currently executable through a supported route.
+
+The minimum empirical scope supported without new infrastructure is a future,
+separately authorized run of the existing frozen three-case S06-PQ profile on
+the P01 successor, with the PQ-S02 outcome compared to the retained S06-PQ
+Smoke 004 observation as a historical (not matched) predecessor. Existing
+ceilings are 12 logical generations, 12 physical attempts, at most 4 logical
+generations per case, per-case planner/report/section limits 2/2/2, zero
+response-agent calls, zero retries, and at most one publication per case; stop
+at the first terminal case failure. Keep the original profile unchanged. The
+15% holdout requires a future separately reviewed harness/profile adaptation or
+must remain deferred. Neither alternative is authority to execute now.
+
+Historical dispositions are distinct: **CBL-CONSTRUCT Scientific Campaign
+004** remains terminal `INCONCLUSIVE / HARNESS`, consumed and permanently
+closed. **S06-PQ Smoke 004** remains terminal `SMOKE_FAIL`, consumed, with its
+namespace closed. Campaign 006 remains `INCONCLUSIVE / HARNESS`; R03 remains
+`NOT_EXECUTED / SCOPE_CONFLICT`. No sealed historical evidence changes.
+
+P01-F03 adds five typed negative cases for dependency-bearing requirements,
+shared-scope rules, multiple scopes, non-request-owned scope, and a mismatched
+section target. The directly affected projection selection passed 8/8; the two
+existing positive owner cases and extra/partial-fact rejection were retained.
+The accepted production planner source and manifest are unchanged by this
+closeout; no response-schema or live provider compatibility claim is added.
+H01-F01 remains open and context fit remains `UNVERIFIED`. Keep
+`well_log_os-bdn.7` IN_PROGRESS, preserve unrelated worktree changes, and keep
+C2 inactive. DRIFT_CHECK: PASS — bounded P01 closure only; no live execution or
+profile replacement.
+
+### S06-PQ-P01 Final Acceptance and Smoke 005 Preparation (2026-12-22)
+
+SOL disposition: `S06_PQ_P01_ACCEPTED_PROVIDER_FREE`. P01-F01 is closed with
+the empirical scope reduced to the frozen three-case profile; P01-F02 and
+P01-F03 are closed. Architecture decision: KEEP. The compiler-informed
+projection is an `ADAPTED CONDITIONAL_TECHNIQUE`, not a new invariant or an
+authorization to extend it to other operation families. The accepted
+engineering review ZIP SHA-256 is
+`17900d9386ecc3342b580c2f6dd23fb46afcb66466643c48138ee8431dc662ef`; the
+closure ZIP SHA-256 is
+`41c11397ade6dfc6bfd93c3eae64340aa16957fee3134268aa541a6c14ab57db`. The
+local accepted source and profile match the engineering package; the final
+verifier test and governance records match the closure package. No additional
+P01 implementation or corrective qualification is required absent
+contradictory evidence.
+
+The scoped closeout commit is the immutable Smoke 005 executable checkpoint;
+its exact SHA is recorded in the Bead closeout comment and final handoff.
+Candidate identities are planner source
+`952f53b82de13151b56481809fd822c371aa4f0ced0ce0c7d401b686e4d2f02d`, production
+manifest `a7a4154f6d33d8232879d73523eb86501f166f2b937c9537c08833dea757e45c`,
+PlannerWirePlan schema
+`4868e08ccd43c628565651e285f11427ba60788a29b5bcc1213ba89810926232`, frozen
+profile `9a2afb0b4f248f33067906dd67e42a9a0b0552699f7f078f548eefb22cf0bd2d`,
+and S06-PQ notebook-smoke harness
+`3989530bdfd2dd4966f3729ef1f07f925e58fa87a1828162766938f71ffde8a9`. The
+profile's `accepted_checkpoint` remains its historical foundation; the Smoke
+005 authority must bind the resulting executable checkpoint separately.
+
+One unchanged canonical three-case smoke is proposed, not authorized or
+allocated: `HA-S06-PQ-CANONICAL-NOTEBOOK-SMOKE-005`, namespace
+`wellplot-s06-pq-canonical-notebook-smoke-20261222-005`. Both identifiers were
+checked absent from local records, and the namespace path was absent. No
+descriptor or namespace has been created. The only supported invocation,
+after fresh Human Authority and integrated launch-context readiness, is
+`scripts/run_d5_live_campaign.sh notebook-smoke s06-pq "$AUTH_JSON"`.
+
+The frozen three cases and scientific inputs remain unchanged. Smoke 005 is
+bounded to six expected first-pass generations, twelve maximum logical and
+physical attempts, four generations per case, per-case role ceilings of
+planner/report-worker/section-worker/response-agent 2/2/2/0, zero SDK/transport
+retries, zero response-agent calls, at most one publication per case, and stop
+at the first terminal case failure. The frozen runtime remains
+`qwen4-35b-a3b-ud-q4_k_xl` on PolyStrata 0.1.66, context 65,536, output ceiling
+16,384, temperature 0, thinking disabled, and timeout 900 seconds. PQ-S01 is a regression
+control for scalar addition, C01 delegation, and H02 omission semantics; the
+scale-specific P01 projection must be absent. PQ-S02 is the primary objective:
+verify the accepted projection, model-selected supported SET representation,
+and specialist-supplied `-25`/`125` endpoints, then verify physical identity,
+materialization, and preservation. PQ-S03 must exercise report-worker
+delegation and compiler-owned Company=`Compiler Lab` materialization, with the
+scale projection absent. Comparison with Smoke 004 is historical and
+non-matched; the deferred 15% holdout is not part of this execution.
+
+H01-F01 remains open and context fit is `UNVERIFIED`, not PASS. Any future
+authority must explicitly address the bounded context-fit uncertainty without
+waiving executable safety checks. The current worktree status digest is only
+a candidate-state binding, not proof that unrelated dirty or untracked content
+has been reviewed as launch-allowlisted; those paths remain untouched and
+outside the accepted P01 commit. No endpoint or credential access, inference,
+authority allocation, descriptor creation, or namespace allocation occurred.
+Preserve Smoke 001–004 and all other historical dispositions. Campaign 006
+remains `INCONCLUSIVE / HARNESS`, R03 remains `NOT_EXECUTED / SCOPE_CONFLICT`,
+keep `well_log_os-bdn.7` IN_PROGRESS, and keep C2 inactive. DRIFT_CHECK: PASS —
+accepted P01 closeout and preparation of the existing canonical smoke only.

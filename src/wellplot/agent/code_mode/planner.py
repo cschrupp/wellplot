@@ -52,6 +52,7 @@ from .obligations import (
     extract_supported_anchors,
     is_bounded_baseline_split,
     is_dependency_bearing_request,
+    model_interpreted_scale_endpoint_ids,
     verify_anchor_coverage,
     verify_obligation_spans,
     verify_standalone_baseline_split,
@@ -1664,8 +1665,7 @@ class SemanticPlanner:
                 None,
             )
             code = (
-                clarification_code
-                or f"request_compilation_{compilation.status.value.casefold()}"
+                clarification_code or f"request_compilation_{compilation.status.value.casefold()}"
             )
             message = (
                 "The explicit scale values are invalid; provide a valid scale."
@@ -1837,6 +1837,9 @@ class SemanticPlanner:
                 _planner_compiled_requirement_fact(fact) for fact in facts
             ]
             context["compiled_request_guidance"] = _COMPILED_REQUEST_GUIDANCE
+            operation_contract = _project_existing_scale_operation_contract(compilation)
+            if operation_contract is not None:
+                context["compiled_operation_contract"] = operation_contract
         if (
             _h1_case is None
             and mode == "revise"
@@ -3086,6 +3089,7 @@ def _planning_request(
     }
     compiled_facts = extra_context.pop("compiled_request_facts", None)
     compiled_guidance = extra_context.pop("compiled_request_guidance", None)
+    compiled_operation_contract = extra_context.pop("compiled_operation_contract", None)
     extra_blocks: list[str] = []
     task_instruction = (
         f"Mode: {mode}. Return one plan for USER REQUEST. Use DOCUMENT CONTEXT, "
@@ -3107,6 +3111,22 @@ def _planning_request(
         task_instruction += (
             " A COMPILED REQUEST FACTS block lists established request-owned facts; "
             "represent them as instructed without treating them as permission for extra work."
+        )
+    if isinstance(compiled_operation_contract, dict):
+        operation_block = json.dumps(
+            compiled_operation_contract,
+            sort_keys=True,
+            separators=(",", ":"),
+            ensure_ascii=False,
+        )
+        extra_blocks.append(
+            "APPLICABLE COMPILED OPERATION CONTRACT (authoritative):\n" + operation_block
+        )
+        task_instruction += (
+            " Follow the applicable compiled operation representation and argument ownership. "
+            "Keep specialist-owned scientific interpretation in the task goal; do not serialize "
+            "those arguments as planner field assignments or combine this sparse operation "
+            "with delegated reconstruction."
         )
     if extra_context:
         extra_blocks.append(
@@ -3396,6 +3416,91 @@ def _planner_compiled_requirement_fact(fact: RequestObligation) -> dict[str, obj
         "state": fact.state.value,
         "value": value,
         "scope": fact.scope,
+    }
+
+
+def _project_existing_scale_operation_contract(
+    compilation: RequestCompilationResult,
+) -> dict[str, object] | None:
+    """Project one grounded scale representation and its scientific argument owners."""
+    requirements = compilation.requirements
+    facts = tuple(requirements.requirements)
+    scopes = tuple(requirements.scopes.scopes)
+    expected_fields = {
+        (OwnerKind.SECTION, "target"),
+        (OwnerKind.BINDING, "target"),
+        (OwnerKind.BINDING, "scale_kind"),
+        (OwnerKind.BINDING, "scale_minimum"),
+        (OwnerKind.BINDING, "scale_maximum"),
+    }
+    actual_fields = tuple((item.owner_kind, item.field) for item in facts)
+    if (
+        compilation.status is not RequestCompilationStatus.EXTRACTION_COMPLETE
+        or requirements.dependencies
+        or requirements.shared_scope_rules
+        or len(scopes) != 1
+        or scopes[0].kind != "EXISTING_SECTION"
+        or scopes[0].origin != "REQUEST"
+        or len(facts) != len(expected_fields)
+        or set(actual_fields) != expected_fields
+        or len(actual_fields) != len(set(actual_fields))
+        or len({item.request_sha256 for item in facts}) != 1
+    ):
+        return None
+
+    section_target = next(
+        item for item in facts if item.owner_kind is OwnerKind.SECTION and item.field == "target"
+    )
+    binding_target = next(
+        item for item in facts if item.owner_kind is OwnerKind.BINDING and item.field == "target"
+    )
+    scale_kind = next(
+        item
+        for item in facts
+        if item.owner_kind is OwnerKind.BINDING and item.field == "scale_kind"
+    )
+    endpoint_facts = tuple(
+        item for item in facts if item.field in {"scale_minimum", "scale_maximum"}
+    )
+    model_owned_ids = model_interpreted_scale_endpoint_ids(facts)
+    endpoints_are_model_owned = bool(model_owned_ids) and {
+        item.requirement_id for item in endpoint_facts
+    } == set(model_owned_ids)
+    endpoints_are_explicit = all(item.state is ObligationState.SET for item in endpoint_facts)
+    if (
+        section_target.state is not ObligationState.SET
+        or binding_target.state is not ObligationState.SET
+        or scale_kind.state is not ObligationState.SET
+        or scopes[0].selector_text != section_target.value
+        or not isinstance(binding_target.value, str)
+        or not binding_target.value
+        or not isinstance(scale_kind.value, str)
+        or not scale_kind.value
+        or not (endpoints_are_model_owned or endpoints_are_explicit)
+    ):
+        return None
+
+    specialist_arguments = (
+        sorted(item.field.removeprefix("scale_") for item in endpoint_facts)
+        if endpoints_are_model_owned
+        else []
+    )
+    compiler_established_arguments = (
+        []
+        if endpoints_are_model_owned
+        else sorted(item.field.removeprefix("scale_") for item in endpoint_facts)
+    )
+    return {
+        "objective": "update_curve_scale",
+        "planner_representation": {
+            "verb": "SET",
+            "object_kind": "binding",
+            "target_clue": binding_target.value,
+            "field_values": [{"field": "scale_kind", "state": "SET", "value": scale_kind.value}],
+        },
+        "compiler_established_arguments": compiler_established_arguments,
+        "specialist_arguments": specialist_arguments,
+        "delegated_reconstruction": False,
     }
 
 
