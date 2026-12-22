@@ -848,3 +848,94 @@ inference, authority allocation, descriptor creation, or namespace allocation
 occurred. Historical Smoke 001–004, Campaign 006, and R03 dispositions remain
 unchanged. Keep `well_log_os-bdn.7` IN_PROGRESS and C2 inactive. DRIFT_CHECK:
 PASS — final P01 closure and bounded preparation through the existing route.
+
+## S06-PQ-H03 Accepted Closeout and Smoke 006 Preparation (2026-12-22)
+
+SOL disposition: `S06_PQ_H03_ACCEPTED_PROVIDER_FREE` and
+`S06_PQ_005_COLLECTION_ACCEPTED — SCIENTIFIC_TRANSACTION_SUCCESS —
+HARNESS_ADJUDICATION_PENDING`. Architecture decision: KEEP; qualification
+verifier decision: ADAPT. The accepted corrective review ZIP SHA-256 is
+`99e7c661f60875e6566ec886c82a774cda6e752c7692d67bde9c3587e37776f7`. The
+exact local runner and test files match the accepted fingerprints:
+`scripts/nlp_d5_live_semantic_qualification.py`
+`e795652d46cd82f7b0769f7da76f596d1c37c207ac416e5075494637019ce8ac` and
+`tests/test_s06_pq_notebook_smoke.py`
+`2a35b1ecb634e83cfe095e861a1a97e89b1fd0c6ffe534b0147e38f1791673e5`. The
+successor S06-PQ harness fingerprint is
+`a411c2af1d8cbe5c021967092f148cfd6faa3c12f3c4ccc8ae59c9c793806d0b`; the
+frozen profile remains
+`9a2afb0b4f248f33067906dd67e42a9a0b0552699f7f078f548eefb22cf0bd2d`, and
+the production manifest remains
+`a7a4154f6d33d8232879d73523eb86501f166f2b937c9537c08833dea757e45c`.
+
+Smoke 005 remains terminal `SMOKE_FAIL`, with consumed authority and closed
+namespace. Its accepted evidence archive SHA-256 is
+`46b69d15d4f418a7d2d7448668ae561ec2a9d4bea3ead3b5e9e99ea5643c4c2b`,
+terminal SHA-256 is
+`3948d12851754958c70772283e1bf63041142beff08b271552ffc38bee53ec2b`, and
+model-I/O SHA-256 is
+`068351eb982c5cfd7ec7a13f3437054feaaebff26c70cc7ddee164f2cd621b31`. The
+separate SOL adjudication confirmed a qualification false negative. PQ-S01
+passed; PQ-S02 completed its canonical scientific transaction and all
+recorded host-stage postconditions; PQ-S03 remains `NOT_RUN`.
+
+The predecessor verifier required all roles after the initial planner call to
+be the expected worker. PQ-S02's observed order was planner, planner,
+section-worker. The first planner response failed semantic plan validation;
+one authorized native correction passed correction-scope and semantic
+validation, followed by a successful section-worker generation. First-pass
+counts were one planner and one section worker; final counts were planner 2,
+section worker 1, report 0, response agent 0. Three case calls and one
+publication remained within planner/worker role maxima of 2/2 and four calls
+per case. Campaign totals were five logical generations and physical
+attempts, one correction, two verified publications, and zero SDK/transport
+retries or response-agent generations. The transaction's scientific success
+and the collector's historical terminal failure remain distinct records.
+
+The accepted qualification-only correction permits one or two planner calls
+before one or two calls to the expected worker, retaining role and total case
+ceilings and rejecting excess, misordered, or unauthorized calls. The
+provider-free regression test drives the native planner-correction sequence
+through the canonical mocked notebook transaction and verifies first-pass and
+final accounting, scientific postconditions, and custody. Full
+`tests/test_s06_pq_notebook_smoke.py`: 40 passed; focused correction/role
+selection: 11 passed. Ruff, format, compile, and diff checks passed. No
+production semantic implementation changed. The checksummed review package is
+under
+`workspace/evaluations/.archive-staging/s06-pq-005-accounting-corrective-review/`.
+
+Promoted knowledge: qualification must distinguish first-pass role
+progression from authorized native correction accounting; successful
+scientific transaction evidence is not overwritten by a collector terminal
+disposition. The P01 intended operation representation has positive live
+support. Planner goal text contained the anticipated scale endpoints, so
+independent specialist arithmetic and complete elimination of planner
+scientific reasoning are not established; no corrective is initiated for
+that limitation.
+
+### Proposed Smoke 006 — Preparation Only
+
+Proposed authority `HA-S06-PQ-CANONICAL-NOTEBOOK-SMOKE-006` and proposed
+namespace `wellplot-s06-pq-canonical-notebook-smoke-20261222-006` were checked
+absent from local repository records and Beads; the namespace path is absent.
+They remain proposed and unallocated. No descriptor or execution evidence
+namespace was created. After fresh Human Authority and in-launch readiness,
+the only supported command remains
+`scripts/run_d5_live_campaign.sh notebook-smoke s06-pq "$AUTH_JSON"`.
+
+The accepted executable/harness, frozen three-case profile, and scientific
+inputs remain bound to the fingerprints above. Preserve six expected
+first-pass generations, twelve maximum logical and physical attempts, four
+maximum calls per case, existing per-role maxima 2/2/2/0, zero SDK and
+transport retries, zero response-agent calls, one publication maximum per
+case, and stop on the first terminal failure. PQ-S01 and PQ-S02 are regression
+controls; PQ-S03's live compiler-owned report-metadata materialization is the
+remaining objective. Do not treat this as a new research question or reopen
+isolated-case execution feasibility.
+
+H01-F01 remains open; context fit is `UNVERIFIED`. This preparation does not
+authorize live execution. Campaign 006 remains terminal `INCONCLUSIVE /
+HARNESS`, R03 remains `NOT_EXECUTED / SCOPE_CONFLICT`, and
+`well_log_os-bdn.7` remains IN_PROGRESS. DRIFT_CHECK: PASS — accepted H03
+closeout and preparation only for the existing canonical three-case route;
+no new runner, authority, namespace, or execution path.

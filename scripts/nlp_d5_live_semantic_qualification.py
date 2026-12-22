@@ -7670,6 +7670,36 @@ def _verify_cbl_notebook_smoke_result(
     }
 
 
+def _s06_pq_case_role_progression_is_valid(
+    request_roles: Sequence[str],
+    expected_worker: str,
+) -> bool:
+    """Allow one native planner correction before bounded worker execution."""
+    if (
+        not request_roles
+        or request_roles[0] != "planner"
+        or expected_worker not in S06_PQ_ROLE_LIMITS
+        or len(request_roles) > S06_PQ_CASE_LOGICAL_CALL_CEILING
+    ):
+        return False
+
+    first_worker_index = next(
+        (index for index, role in enumerate(request_roles) if role == expected_worker),
+        None,
+    )
+    if first_worker_index is None:
+        return False
+
+    planner_roles = request_roles[:first_worker_index]
+    worker_roles = request_roles[first_worker_index:]
+    return (
+        1 <= len(planner_roles) <= S06_PQ_ROLE_LIMITS["planner"]
+        and all(role == "planner" for role in planner_roles)
+        and 1 <= len(worker_roles) <= S06_PQ_ROLE_LIMITS[expected_worker]
+        and all(role == expected_worker for role in worker_roles)
+    )
+
+
 def _verify_s06_pq_notebook_smoke_result(
     *,
     case: Mapping[str, Any],
@@ -7963,12 +7993,7 @@ def _verify_s06_pq_notebook_smoke_result(
         failures.append("physical_request_response_accounting_mismatch")
     expected_worker = "report_worker" if case_id == "PQ-S03" else "section_worker"
     request_roles = [str(row.get("role")) for row in case_requests]
-    if (
-        not request_roles
-        or request_roles[0] != "planner"
-        or any(role != expected_worker for role in request_roles[1:])
-        or len(request_roles) > S06_PQ_CASE_LOGICAL_CALL_CEILING
-    ):
+    if not _s06_pq_case_role_progression_is_valid(request_roles, expected_worker):
         failures.append("role_progression_or_case_call_ceiling_mismatch")
     for row in case_requests:
         body = row.get("request_json")

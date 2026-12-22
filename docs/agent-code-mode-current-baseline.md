@@ -3239,3 +3239,73 @@ Preserve Smoke 001–004 and all other historical dispositions. Campaign 006
 remains `INCONCLUSIVE / HARNESS`, R03 remains `NOT_EXECUTED / SCOPE_CONFLICT`,
 keep `well_log_os-bdn.7` IN_PROGRESS, and keep C2 inactive. DRIFT_CHECK: PASS —
 accepted P01 closeout and preparation of the existing canonical smoke only.
+
+### S06-PQ-H03 Acceptance and Smoke 006 Preparation (2026-12-22)
+
+SOL accepted H03 as `S06_PQ_H03_ACCEPTED_PROVIDER_FREE` and accepted the
+Smoke 005 collection as `S06_PQ_005_COLLECTION_ACCEPTED — SCIENTIFIC_TRANSACTION_SUCCESS —
+HARNESS_ADJUDICATION_PENDING`. Keep the architecture decision KEEP and adapt
+only the qualification verifier. Accepted review ZIP:
+`99e7c661f60875e6566ec886c82a774cda6e752c7692d67bde9c3587e37776f7`. Exact
+runner SHA-256:
+`e795652d46cd82f7b0769f7da76f596d1c37c207ac416e5075494637019ce8ac`; test
+module SHA-256:
+`2a35b1ecb634e83cfe095e861a1a97e89b1fd0c6ffe534b0147e38f1791673e5`; frozen
+profile SHA-256:
+`9a2afb0b4f248f33067906dd67e42a9a0b0552699f7f078f548eefb22cf0bd2d`;
+production manifest SHA-256:
+`a7a4154f6d33d8232879d73523eb86501f166f2b937c9537c08833dea757e45c`; and
+successor S06-PQ harness SHA-256:
+`a411c2af1d8cbe5c021967092f148cfd6faa3c12f3c4ccc8ae59c9c793806d0b`.
+
+Preserve Smoke 005's terminal `SMOKE_FAIL`, consumed authority, and closed
+namespace. Its accepted campaign archive SHA-256 is
+`46b69d15d4f418a7d2d7448668ae561ec2a9d4bea3ead3b5e9e99ea5643c4c2b`, terminal
+SHA-256 is `3948d12851754958c70772283e1bf63041142beff08b271552ffc38bee53ec2b`,
+and model-I/O SHA-256 is
+`068351eb982c5cfd7ec7a13f3437054feaaebff26c70cc7ddee164f2cd621b31`. SOL
+separately adjudicated the terminal as a qualification false negative. PQ-S01
+passed; PQ-S02 completed its scientific transaction, canonical execution,
+verification, persistence, readback, and rendering; PQ-S03 remains NOT_RUN.
+
+The verifier's former positional condition rejected planner → planner →
+section-worker even though the second planner call was the authorized native
+correction. PQ-S02 used one first-pass planner and section-worker generation,
+then one bounded planner correction: final counts were planner 2, section
+worker 1, report 0, response agent 0; three calls and one publication were
+within the existing 2/2 role maxima and four-call case ceiling. Campaign totals
+were five logical generations and physical attempts, one correction, two
+verified publications, and zero retries or response-agent calls. The
+qualification-only corrective accepts the existing bounded role progression
+and retains rejection of excessive, misordered, or unauthorized calls. Full
+provider-free S06-PQ qualification passed 40/40; focused correction and role
+progression passed 11/11. Static checks passed. No production semantic,
+planner, schema, runtime, profile, or scientific input changed.
+
+Promoted knowledge: qualification must distinguish first-pass progression
+from authorized correction accounting; canonical scientific transaction
+success and terminal collector disposition are separate evidence categories.
+The P01 operation representation has positive live support. Planner goal text
+still contained the anticipated scale endpoints; independent specialist
+arithmetic and full elimination of planner scientific reasoning are not
+established, and no corrective is proposed for that limitation.
+
+Proposed Smoke 006 authority `HA-S06-PQ-CANONICAL-NOTEBOOK-SMOKE-006` and
+namespace `wellplot-s06-pq-canonical-notebook-smoke-20261222-006` were checked
+unused in local records and Beads; the namespace path is absent. They remain
+proposed, unallocated, and unauthorized. No descriptor or namespace was
+created. Any later authorized execution must use only
+`scripts/run_d5_live_campaign.sh notebook-smoke s06-pq "$AUTH_JSON"` through
+the existing frozen three-case route and preserve the existing 6 expected
+first-pass / 12 maximum logical and physical calls, 4-per-case ceiling,
+2/2/2/0 per-role maxima, zero retries, zero response-agent calls, one
+publication per case, and stop-on-first-failure rule. PQ-S01 and PQ-S02 remain
+regression controls; PQ-S03 live compiler-owned report metadata is the primary
+remaining objective. No isolated-case selection or new research question is
+introduced.
+
+H01-F01 remains open; context fit remains `UNVERIFIED`. Campaign 006 remains
+`INCONCLUSIVE / HARNESS`, R03 remains `NOT_EXECUTED / SCOPE_CONFLICT`, and
+`well_log_os-bdn.7` remains IN_PROGRESS. DRIFT_CHECK: PASS — H03 closeout and
+preparation only for the accepted canonical three-case smoke; no live
+execution, authority allocation, descriptor creation, or new execution path.

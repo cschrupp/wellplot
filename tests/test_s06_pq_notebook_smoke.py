@@ -220,6 +220,7 @@ def _run_profile(
     adapter_instances: list[d5._ObservedLiveAdapter] = []
     current_case_id = "PQ-S01"
     next_planner_case = 0
+    planner_call_counts: dict[str, int] = {}
     worker_call_counts: dict[tuple[str, str], int] = {}
     failed_planner_attempts = 0
     s02_seeded_document_sha256: str | None = None
@@ -231,10 +232,17 @@ def _run_profile(
         user_content = str(body["messages"][1]["content"])
 
         if schema_name == "PlannerWirePlan":
-            if next_planner_case >= len(profile["cases"]):
-                raise AssertionError("planner request exceeded frozen case inventory")
-            current_case_id = str(profile["cases"][next_planner_case]["case_id"])
-            next_planner_case += 1
+            is_s02_native_correction = (
+                mode == "planner_correction"
+                and current_case_id == "PQ-S02"
+                and planner_call_counts.get("PQ-S02") == 1
+            )
+            if not is_s02_native_correction:
+                if next_planner_case >= len(profile["cases"]):
+                    raise AssertionError("planner request exceeded frozen case inventory")
+                current_case_id = str(profile["cases"][next_planner_case]["case_id"])
+                next_planner_case += 1
+            planner_call_counts[current_case_id] = planner_call_counts.get(current_case_id, 0) + 1
             if mode == "fail_first_case" and current_case_id == "PQ-S01":
                 failed_planner_attempts += 1
                 return {"not_a_plan": True}
@@ -251,6 +259,14 @@ def _run_profile(
                     seeded_document.read_bytes()
                 ).hexdigest()
                 return _captured_pq_s02_smoke004_plan()
+            if (
+                mode == "planner_correction"
+                and current_case_id == "PQ-S02"
+                and planner_call_counts[current_case_id] == 1
+            ):
+                plan = _planner_plan(current_case_id)
+                plan["section_tasks"][0]["capability_ids"].remove("track.normal")
+                return plan
             return _planner_plan(current_case_id)
 
         if schema_name != "SparseOperationBatchResponse":
@@ -611,6 +627,81 @@ def test_s06_pq_runs_three_independent_cases_through_canonical_notebook(
     assert terminal["decision"] == "PASS"
     assert terminal["completed_turns"] == 3
     assert terminal["logical_generation_calls"] == terminal["physical_generation_attempts"] == 6
+
+
+def test_s06_pq_allows_one_native_planner_correction_before_worker(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    request: pytest.FixtureRequest,
+) -> None:
+    """The Smoke 005 planner-correction role sequence is valid within frozen ceilings."""
+    result, paths, _, _ = _run_profile(
+        tmp_path,
+        monkeypatch,
+        request,
+        mode="planner_correction",
+    )
+
+    assert result["status"] == "SMOKE_PASS", json.dumps(result, indent=2, default=str)
+    pq_s02 = next(case for case in result["case_results"] if case["case_id"] == "PQ-S02")
+    assert pq_s02["first_pass_generations_by_role"] == {
+        "planner": 1,
+        "report_worker": 0,
+        "section_worker": 1,
+    }
+    assert pq_s02["logical_calls_by_role"] == {
+        "planner": 2,
+        "report_worker": 0,
+        "response_agent": 0,
+        "section_worker": 1,
+    }
+    assert pq_s02["logical_generation_calls"] == 3
+    assert pq_s02["transaction_postconditions"]["status"] == "PASS"
+
+    model_io_rows = [json.loads(line) for line in paths.model_io.read_text().splitlines() if line]
+    pq_s02_roles = [
+        row["role"]
+        for row in model_io_rows
+        if row["event"] == "physical_request" and row["turn_id"] == "PQ-S02"
+    ]
+    assert pq_s02_roles == ["planner", "planner", "section_worker"]
+    assert d5.verify_custody_artifacts(paths)
+
+
+@pytest.mark.parametrize(
+    ("request_roles", "expected_worker"),
+    [
+        (["planner", "planner", "section_worker", "section_worker"], "section_worker"),
+        (["planner", "planner", "report_worker", "report_worker"], "report_worker"),
+    ],
+)
+def test_s06_pq_role_progression_allows_bounded_corrections(
+    request_roles: list[str],
+    expected_worker: str,
+) -> None:
+    """Planner and worker corrections remain possible up to their existing limits."""
+    assert d5._s06_pq_case_role_progression_is_valid(request_roles, expected_worker)
+
+
+@pytest.mark.parametrize(
+    ("request_roles", "expected_worker"),
+    [
+        ([], "section_worker"),
+        (["section_worker"], "section_worker"),
+        (["planner"], "section_worker"),
+        (["planner", "planner", "planner", "section_worker"], "section_worker"),
+        (["planner", "section_worker", "planner"], "section_worker"),
+        (["planner", "report_worker", "section_worker"], "section_worker"),
+        (["planner", "section_worker", "section_worker", "section_worker"], "section_worker"),
+        (["planner", "planner", "response_agent", "report_worker"], "report_worker"),
+    ],
+)
+def test_s06_pq_role_progression_rejects_excess_or_invalid_calls(
+    request_roles: list[str],
+    expected_worker: str,
+) -> None:
+    """The role progression rejects excess planner, worker, or unauthorized calls."""
+    assert not d5._s06_pq_case_role_progression_is_valid(request_roles, expected_worker)
 
 
 def test_s06_pq_captured_smoke004_plan_remains_rejected_without_mutation(
