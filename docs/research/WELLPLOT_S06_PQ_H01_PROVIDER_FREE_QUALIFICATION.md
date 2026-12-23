@@ -939,3 +939,102 @@ HARNESS`, R03 remains `NOT_EXECUTED / SCOPE_CONFLICT`, and
 `well_log_os-bdn.7` remains IN_PROGRESS. DRIFT_CHECK: PASS — accepted H03
 closeout and preparation only for the existing canonical three-case route;
 no new runner, authority, namespace, or execution path.
+
+## S06-PQ-006 Final Adjudication and Product Interpretation (2026-12-22)
+
+SOL accepted the collected evidence as
+`S06_PQ_006_COLLECTION_ACCEPTED — SCIENTIFIC_EXPECTATION_MISMATCH —
+INTERPRETATION_AMBIGUITY_IDENTIFIED`. Preserve Smoke 006 as terminal
+`SMOKE_FAIL`, with its consumed authority and permanently closed namespace.
+The accepted review archive SHA-256 is
+`45a22b386bd1b40c348552d1cda6c256b4415772cf68895666ba956e7e57238e`; terminal
+SHA-256 is
+`c235555420ca31c2048384926b14c95cf323c825557669736dcbebf2a642d05e`, and
+model-I/O SHA-256 is
+`12ddd44a131b39d1bd8a692d46f71d6901698d2ed333a7b7ea0e5ddf0d199de5`. PQ-S01
+passed; PQ-S02 failed against the frozen expected result; PQ-S03 was
+`NOT_RUN`. The frozen acceptance criterion and sealed artifacts are unchanged.
+
+The actual PQ-S02 planner chose SET binding and a complete capability
+hierarchy, supplied only the compiler-established `scale_kind`, and did not
+place numerical endpoints in its goal. The specialist received the authorized
+`update_curve_scale` descriptor, original linear scale 0–100, inspected target,
+and source context. It supplied minimum -12.5 and maximum 112.5; the canonical
+engine materialized those values. All 18 recorded host-stage checks passed.
+This supports planner-to-specialist responsibility separation and does not
+establish correctness against the frozen expected -25 to 125.
+
+The request said “expanded by approximately 25% on either side of its current
+midpoint” without specifying the reference quantity. Extending each endpoint
+by 25% of the original full range gives -25 to 125; expanding each half-range
+by 25% gives -12.5 to 112.5. The observed response is consistent with the
+second interpretation, but the model's reasoning is unavailable. Human
+Authority accepts the reversible conversational result as
+`ACCEPTABLE_INTERPRETATION`, not unacceptable product behavior. The verifier
+correctly detected the frozen numerical mismatch. Do not reclassify Smoke 006
+as PASS, modify the criterion retroactively, or implement a corrective.
+
+For the product, conversational scientific authoring should permit the
+scientist to inspect and ask for an explanation, clarify intent, and request a
+subsequent refinement. Clarification should be proportionate to consequence,
+reversibility, and whether required physical information is available. This
+product requirement is not independently qualified by Smoke 006. Future
+experiments must distinguish deterministic requests from interpretative or
+conversational requests and establish the intended interpretation before
+assigning an unambiguous numerical oracle.
+
+The cumulative posture is
+`ARCHITECTURE_ACCEPTED — PARTIAL_LIVE_QUALIFICATION —
+OPERATIONAL_LIMITATIONS_RETAINED`. Accepted provider-free implementation,
+live scalar addition, and the accepted Smoke 005 scale transaction remain
+within their demonstrated scope. Smoke 006 provides additional responsibility-
+separation evidence but is terminal `SMOKE_FAIL`. Live report metadata
+qualification remains outstanding because PQ-S03 was not run. Smokes 003 and
+005 retain their separately accepted qualification false-negative findings.
+H01-F01 remains `OPEN`; context fit is `UNVERIFIED`. Campaigns 004 and 006
+remain `INCONCLUSIVE / HARNESS`; R03 remains `NOT_EXECUTED / SCOPE_CONFLICT`.
+
+## Roadmap Recovery: Canonical Template-Fragment Increment
+
+The next already-accepted product increment is the “Canonical Template-
+Fragment Increment” in
+`docs/architecture/COMPILER_DISCOVERED_OPERATION_ARCHITECTURE_DESIGN.md` §6.
+Its original scope is a thin typed metadata envelope around an
+`AuthoringSectionSpec`-compatible fragment, one original role-level CBL
+composition example, and instantiation into existing `AuthoringDocumentIntent`
+through the current canonical transaction. It is not a new executor, document
+schema, template planner, comprehensive library, or extraction/migration
+feature.
+
+Reuse `AuthoringSectionSpec`, `AuthoringDocumentIntent`, capability/archetype
+and policy metadata, existing physical inventory/resolution, notebook grouped
+clarification, established defaults, reconciliation, canonical admission,
+publication, persistence, and rendering. Source/role binding and any
+template-local identity must be resolved/remapped by existing host-owned
+mechanisms. Keep lower-level operations for novel requests. The existing
+`src/wellplot/mcp/assets/packet_blueprints/cased_hole_cbl_vdl.yaml` is
+structural precedent only, not a source of universal rules.
+
+No live PQ-S03 report-metadata pass is a prerequisite for this provider-free
+section-composition work; report metadata and section-template instantiation
+are separate scopes. The Smoke 006 percentage ambiguity is unrelated and need
+not be resolved first. H01-F01 exact context-fit qualification is likewise
+not required for provider-free implementation, but remains mandatory before
+applicable future live qualification. Relevant source entry points include
+`src/wellplot/model/authoring.py:1198`,
+`src/wellplot/model/intent.py:468`,
+`src/wellplot/authoring_context.py:167`,
+`src/wellplot/authoring_defaults.py:738`,
+`src/wellplot/authoring_reconciler.py:1339`, and
+`src/wellplot/agent/direct_notebook.py:785,872`. The next bounded scope should
+begin with a source/owner check, then implement only the minimal envelope and
+loader if no existing canonical resource owner is suitable, plus one original
+CBL role composition and focused provider-free positive/fail-closed tests.
+
+`well_log_os-bdn.7` remains IN_PROGRESS and is the governing S06 architecture
+Bead. The closed child `.7.2` is the compiler-owned report delegation
+corrective; no dedicated template Bead was found or created. No design or
+global decision-protocol changes are needed. No section-template code was
+implemented under this adjudication. DRIFT_CHECK: PASS — preserve the accepted
+terminal experiment and recover the existing template roadmap only; no new
+experiment, implementation, or approval mechanism was opened.

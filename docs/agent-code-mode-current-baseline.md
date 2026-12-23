@@ -3309,3 +3309,92 @@ H01-F01 remains open; context fit remains `UNVERIFIED`. Campaign 006 remains
 `well_log_os-bdn.7` remains IN_PROGRESS. DRIFT_CHECK: PASS — H03 closeout and
 preparation only for the accepted canonical three-case smoke; no live
 execution, authority allocation, descriptor creation, or new execution path.
+
+### S06-PQ-006 Final Adjudication and Section-Template Roadmap (2026-12-22)
+
+SOL accepted the Smoke 006 collection as
+`S06_PQ_006_COLLECTION_ACCEPTED — SCIENTIFIC_EXPECTATION_MISMATCH —
+INTERPRETATION_AMBIGUITY_IDENTIFIED`. Preserve the historical terminal
+`SMOKE_FAIL`, consumed authority, and closed namespace. The accepted review
+archive SHA-256 is
+`45a22b386bd1b40c348552d1cda6c256b4415772cf68895666ba956e7e57238e`; terminal
+SHA-256 is
+`c235555420ca31c2048384926b14c95cf323c825557669736dcbebf2a642d05e`. PQ-S01
+passed, PQ-S02 failed against its frozen scientific expectation, and PQ-S03
+was `NOT_RUN`. Do not reclassify the experiment or change its frozen criteria.
+
+For PQ-S02, the planner selected a SET binding operation, supplied the
+compiler-established `scale_kind`, and delegated numerical endpoints to the
+specialist. The specialist received the authorized `update_curve_scale`
+descriptor, original 0–100 linear scale, inspected target, and source context;
+it supplied -12.5 and 112.5. The canonical engine materialized that result and
+all 18 recorded host-stage checks passed. This is positive live evidence for
+planner-to-specialist responsibility separation, but not a pass against the
+frozen expected endpoints -25 and 125.
+
+The stimulus asked for a linear scale “expanded by approximately 25% on either
+side of its current midpoint” without defining the percentage reference.
+Extending each original endpoint by 25% of the full range yields -25 to 125;
+expanding each half-range around the midpoint by 25% yields -12.5 to 112.5.
+The observed result is consistent with the latter interpretation, but the
+model's reasoning is unavailable and that interpretation is not attributed as
+fact. Human Authority considers this reversible conversational result an
+`ACCEPTABLE_INTERPRETATION`, not unacceptable product behavior. The verifier
+correctly detected failure against the predetermined frozen expectation; no
+H04 correction, prompt change, deterministic percentage resolver, or replay is
+justified. For future experiments, distinguish deterministic requests from
+interpretative/conversational ones and do not assign a unique numerical oracle
+to an ambiguous stimulus without establishing the intended interpretation.
+WellPlot's product should support iterative authoring in which a scientist can
+inspect a result, ask for an explanation, clarify intent, and request a later
+refinement. Clarification should be proportionate to scientific consequences,
+reversibility, and availability of required physical information. Smoke 006
+does not independently qualify these conversational capabilities.
+
+The cumulative disposition is
+`ARCHITECTURE_ACCEPTED — PARTIAL_LIVE_QUALIFICATION —
+OPERATIONAL_LIMITATIONS_RETAINED`. Provider-free implementation qualification,
+live scalar addition, and the accepted Smoke 005 scale transaction remain
+valid within their scopes. Smoke 006 adds responsibility-separation evidence
+but remains `SMOKE_FAIL`. Live compiler-owned report metadata (PQ-S03) remains
+unobserved. Historical Smoke 003 and Smoke 005 qualification false negatives
+remain preserved. H01-F01 is `OPEN`; context fit is `UNVERIFIED`. CBL-CONSTRUCT
+Scientific Campaigns 004 and 006 remain `INCONCLUSIVE / HARNESS`; R03 remains
+`NOT_EXECUTED / SCOPE_CONFLICT`.
+
+The next already-accepted product increment remains the design's “Canonical
+Template-Fragment Increment” in
+`docs/architecture/COMPILER_DISCOVERED_OPERATION_ARCHITECTURE_DESIGN.md` §6.
+Its objective is one minimal typed metadata envelope and an original
+role-level CBL example, expanded into the existing `AuthoringDocumentIntent`
+and canonical transaction. It is not a new execution engine or a CBL template
+library. Reuse `AuthoringSectionSpec`, `AuthoringDocumentIntent`, existing
+archetypes/policies, physical inventory and resolution, grouped notebook
+clarification, defaults, reconciliation, validation, admission, persistence,
+and rendering. Keep lower-level operations for requests that do not fit a
+template. Do not copy packet-specific rules from the structural-only
+`cased_hole_cbl_vdl.yaml` precedent.
+
+This provider-free increment does not depend on a live PQ-S03 report-metadata
+pass or on resolving the unrelated percentage ambiguity. H01-F01's exact
+context-fit qualification is also not a prerequisite for provider-free
+implementation; it remains open and must be addressed before applicable future
+live qualification. Relevant source entry points are
+`src/wellplot/model/authoring.py:1198` (`AuthoringSectionSpec`),
+`src/wellplot/model/intent.py:468` (`AuthoringDocumentIntent`),
+`src/wellplot/authoring_context.py:167` (physical-channel resolution),
+`src/wellplot/authoring_defaults.py:738` (canonical defaults),
+`src/wellplot/authoring_reconciler.py:1339` (reconciliation), and
+`src/wellplot/agent/direct_notebook.py:785` / `:872` (canonical notebook
+session). The smallest next implementation scope is a bounded source/owner
+check, then the envelope/loader only if an existing canonical resource owner
+cannot serve it, one original CBL role-composition example, and provider-free
+instantiation and fail-closed tests through the existing transaction.
+
+`well_log_os-bdn.7` remains the governing in-progress architecture Bead; its
+closed `.7.2` child concerns compiler-owned report delegation, not templates.
+No dedicated template Bead was found or created. No code, design, or global
+protocol changed in this adjudication. No further Smoke 006 execution,
+corrective iteration, or other smoke is authorized. DRIFT_CHECK: PASS — record
+the accepted interpretation and recover the already-approved template
+roadmap only; no experiment or implementation was opened.
