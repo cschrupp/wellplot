@@ -2368,11 +2368,15 @@ def build_section_work_contract(
 
     scalar_bindings: list[tuple[RequestObligation, str, str, str, str]] = []
     scalar_track_creation: tuple[RequestObligation, str, str] | None = None
-    if not work_tracks and any(
-        item.owner_kind is OwnerKind.BINDING
-        and item.field == "channel"
-        and item.kind is not ObligationKind.PRESERVATION
-        for item in obligations
+    if (
+        not work_tracks
+        and not (reconstruct_existing and section_context.section_id is None)
+        and any(
+            item.owner_kind is OwnerKind.BINDING
+            and item.field == "channel"
+            and item.kind is not ObligationKind.PRESERVATION
+            for item in obligations
+        )
     ):
         _track_handle, _track_id, create_next = _resolve_scalar_binding_track(task, section_context)
         if create_next:
@@ -2459,7 +2463,7 @@ def build_section_work_contract(
         required_action = "add_binding"
     elif scale_only and section_context.section_id is not None:
         required_action = "update_curve_scale"
-    elif reconstruct_existing and work_tracks:
+    elif reconstruct_existing and (work_tracks or section_context.section_id is None):
         required_action = "reconstruct"
     elif section_context.section_id is not None and len(work_tracks) == 1:
         required_action = "add_track"
@@ -3590,6 +3594,7 @@ def validate_section_action_contract(
     contract: SectionWorkContract,
     operation_contract: SectionOperationContract | None = None,
     *,
+    allowed_capability_ids: tuple[str, ...] | None = None,
     allow_omitted_binding_color: bool = False,
     task_obligations: tuple[RequestObligation, ...] = (),
     current_snapshot_id: str | None = None,
@@ -3615,6 +3620,25 @@ def validate_section_action_contract(
                 "Section response selected an unknown source handle.",
             )
         tracks = tuple(section.tracks)
+        if allowed_capability_ids is not None:
+            required_capabilities = {"section.log_plot"}
+            for track in tracks:
+                required_capabilities.add(f"track.{track.kind}")
+                for binding in track.bindings:
+                    required_capabilities.add(
+                        "binding.raster" if binding.kind == "raster" else "binding.curve"
+                    )
+            if not required_capabilities.issubset(set(allowed_capability_ids)):
+                raise SectionWorkContractError(
+                    "worker_contract_capability_mismatch",
+                    "Section composition exceeds planned capabilities.",
+                )
+        if contract.target.kind == "new_section" and not contract.required_tracks:
+            if not tracks:
+                raise SectionWorkContractError(
+                    "worker_contract_incomplete", "A new section must contain at least one track."
+                )
+            return
     elif contract.required_action == "add_track":
         tracks = (action.track,)
         if contract.target_handle is not None:

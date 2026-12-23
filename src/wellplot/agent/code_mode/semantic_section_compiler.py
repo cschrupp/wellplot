@@ -24,7 +24,6 @@ from ...model.intent import (
 from ..identity import IdAllocator
 from .enrichment import ResolvedSectionContext
 from .section_semantics import (
-    ArrayTrackSemanticDraft,
     CurveBindingSemanticDraft,
     RasterBindingSemanticDraft,
     SectionSemanticDraft,
@@ -229,7 +228,7 @@ def _compile_track(
         fields["width_mm"] = track.width_mm
     if track.grid is not None:
         fields["grid"] = _compile_grid(track.grid)
-    if isinstance(track, ArrayTrackSemanticDraft) or track.x_scale is not None:
+    if track.x_scale is not None:
         fields["x_scale"] = _compile_scale(track.x_scale)
     return AuthoringTrackIntent(**fields)
 

@@ -24,6 +24,9 @@ D5_CANONICAL_ENTRYPOINTS = (
     "src/wellplot/mcp/agentic_server.py",
 )
 D5_DYNAMIC_RUNTIME_COMPONENTS = ("src/wellplot/agent/code_mode/source_inspection_child.py",)
+D5_CANONICAL_RESOURCE_COMPONENTS = (
+    "src/wellplot/agent/code_mode/section_templates/cbl_section.yaml",
+)
 
 D5_RETIRED_SOURCE_PATHS = (
     "src/wellplot/agent/core.py",
@@ -152,7 +155,14 @@ def current_components(repo_root: Path = REPO_ROOT) -> dict[str, str]:
     retired = [relative for relative in D5_RETIRED_SOURCE_PATHS if (repo_root / relative).exists()]
     if retired:
         raise RuntimeError(f"Retired production sources remain: {retired!r}")
-    components = canonical_component_paths(repo_root)
+    resource_paths = tuple(
+        relative
+        for relative in D5_CANONICAL_RESOURCE_COMPONENTS
+        if (repo_root / relative).is_file()
+    )
+    if resource_paths != D5_CANONICAL_RESOURCE_COMPONENTS:
+        raise RuntimeError("A canonical production resource is missing.")
+    components = tuple(sorted({*canonical_component_paths(repo_root), *resource_paths}))
     return {relative: sha256_file(repo_root / relative) for relative in components}
 
 

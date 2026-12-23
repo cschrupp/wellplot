@@ -186,7 +186,7 @@ class NormalTrackSemanticDraft(_SemanticModel):
 
 
 class ReferenceTrackSemanticDraft(_SemanticModel):
-    """Reference track with scalar curve bindings only."""
+    """Reference track with optional scalar curve bindings."""
 
     semantic_id: str = Field(min_length=1)
     kind: Literal["reference"]
@@ -194,17 +194,17 @@ class ReferenceTrackSemanticDraft(_SemanticModel):
     width_mm: float | None = Field(default=None, gt=0)
     x_scale: SemanticScale | None = None
     grid: SemanticGrid | None = None
-    bindings: tuple[CurveBindingSemanticDraft, ...] = Field(min_length=1)
+    bindings: tuple[CurveBindingSemanticDraft, ...] = ()
 
 
 class ArrayTrackSemanticDraft(_SemanticModel):
-    """Array track with raster bindings and a required x-scale."""
+    """Array track with raster bindings and an optional explicit x-scale."""
 
     semantic_id: str = Field(min_length=1)
     kind: Literal["array"]
     title: str = Field(min_length=1)
     width_mm: float | None = Field(default=None, gt=0)
-    x_scale: SemanticScale
+    x_scale: SemanticScale | None = None
     grid: SemanticGrid | None = None
     bindings: tuple[RasterBindingSemanticDraft, ...] = Field(min_length=1)
 

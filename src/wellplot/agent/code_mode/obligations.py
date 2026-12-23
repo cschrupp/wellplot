@@ -4577,7 +4577,11 @@ def verify_document_obligations(
         object_kind = object_kind.rsplit(".", 1)[-1]
         action = str(getattr(operation, "action", "")).casefold()
         action = action.rsplit(".", 1)[-1]
-        if object_kind == "curve_binding" and action in {"add", "create", "update"}:
+        if object_kind in {"curve_binding", "raster_binding"} and action in {
+            "add",
+            "create",
+            "update",
+        }:
             grounded_binding_ids.add(str(getattr(operation, "object_id", "")))
     split_fill_targets = {
         (item.scope_key, item.owner_ref): item.value

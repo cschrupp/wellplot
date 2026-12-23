@@ -59,6 +59,12 @@ from .section_semantics import (
     TrackSemanticDraft,
     validate_section_semantics,
 )
+from .section_templates import (
+    SectionTemplateError,
+    SectionTemplateSelection,
+    available_section_template_descriptors,
+    instantiate_section_template,
+)
 from .semantic_actions import (
     AddBindingAction,
     AddFillAction,
@@ -75,15 +81,15 @@ from .semantic_actions import (
     lower_section_action,
 )
 from .worker_contracts import (
+    _PRIVATE_DIAGNOSTIC_TEXT,
     CanonicalWorkerResult,
     SectionOperationContract,
     SectionWorkContract,
     SectionWorkContractError,
     WorkerOperationContractEntry,
-    _PRIVATE_DIAGNOSTIC_TEXT,
+    _channel_request_mnemonic,
     _safe_diagnostic_value,
     _safe_operation_handle,
-    _channel_request_mnemonic,
     _source_name,
     build_scalar_binding_slot,
     project_section_operation_descriptors,
@@ -370,10 +376,12 @@ class CanonicalSectionWorker:
         operation_contract: SectionOperationContract | None,
         *,
         task_obligations: tuple[RequestObligation, ...],
+        allowed_capability_ids: tuple[str, ...],
         current_snapshot_id: str | None,
         task_index: int,
         attempt: int,
         logical_call_index: int | None,
+        provider_proposal: Mapping[str, object] | None = None,
     ) -> SectionWorkContractError | None:
         """Observe schema-valid actions before applying the unchanged contract check."""
         enabled = self.action_capture_mode != "off"
@@ -383,7 +391,11 @@ class CanonicalSectionWorker:
         if enabled:
             if self.action_observer is None or logical_call_index is None:
                 raise SectionActionEvidenceError()
-            dto = action.model_dump(mode="json", exclude_unset=True)
+            dto = (
+                dict(provider_proposal)
+                if provider_proposal is not None
+                else action.model_dump(mode="json", exclude_unset=True)
+            )
             encoded = json.dumps(
                 dto, sort_keys=True, separators=(",", ":"), ensure_ascii=True
             ).encode()
@@ -430,6 +442,7 @@ class CanonicalSectionWorker:
                 action,
                 contract,
                 operation_contract,
+                allowed_capability_ids=allowed_capability_ids,
                 allow_omitted_binding_color=self.independent_decision_manual is not None,
                 task_obligations=task_obligations,
                 current_snapshot_id=current_snapshot_id,
@@ -797,6 +810,7 @@ class CanonicalSectionWorker:
                     operation_work,
                     operation_contract_one,
                     task_obligations=operation_obligations,
+                    allowed_capability_ids=task.capability_ids,
                     current_snapshot_id=section_context.snapshot_id,
                     task_index=task_index,
                     attempt=attempt,
@@ -1103,6 +1117,17 @@ class CanonicalSectionWorker:
                 "values are not authoritative. Never emit canonical host IDs, filesystem paths, "
                 "programs, SDK calls, renderer state, or unrelated document state."
             )
+            if action == "reconstruct":
+                payload["section_templates"] = list(available_section_template_descriptors())
+                system_prompt += (
+                    " A supplied section_templates descriptor may be selected when it matches "
+                    "the requested scientific composition. For template selection, return only "
+                    "the template id, declared section slot, exact inspected channel mnemonic "
+                    "for each required role, and request-authorized optional roles. Omit absent "
+                    "optional roles and do not supply source identities, canonical object ids, "
+                    "presentation values, or unrequested title overrides. Use ordinary "
+                    "reconstruction when no supplied template fits."
+                )
             if baseline_split:
                 system_prompt += (
                     " Omit optional presentation fields, including color and alpha, "
@@ -1238,6 +1263,21 @@ class CanonicalSectionWorker:
         raw_action: SectionSemanticAction = TypeAdapter(SectionSemanticAction).validate_python(
             proposed_decision
         )
+        provider_proposal = raw_action.model_dump(mode="json", exclude_unset=True)
+        try:
+            raw_action = _expand_template_selection(
+                raw_action,
+                task=task,
+                work_contract=work_contract,
+                section_context=section_context,
+            )
+        except SectionTemplateError as error:
+            return _canonical_failure(
+                error.code,
+                "Section template selection could not be admitted.",
+                normalization="PASS",
+                worker_obligation="FAIL",
+            )
         if independent_decision and not isinstance(raw_action, (AddBindingAction, AddTrackAction)):
             return _canonical_failure(
                 "worker_contract_action_mismatch",
@@ -1252,10 +1292,12 @@ class CanonicalSectionWorker:
                 work_contract,
                 operation_contract,
                 task_obligations=task.obligations,
+                allowed_capability_ids=task.capability_ids,
                 current_snapshot_id=section_context.snapshot_id,
                 task_index=task_index,
                 attempt=1,
                 logical_call_index=getattr(generated, "logical_call_index", None),
+                provider_proposal=provider_proposal,
             )
         except SectionActionEvidenceError as evidence_error:
             return _action_evidence_failure(evidence_error)
@@ -1523,17 +1565,37 @@ class CanonicalSectionWorker:
                         "Section correction did not match the canonical semantic schema.",
                         correction="FAIL",
                     )
-                raw_action = TypeAdapter(SectionSemanticAction).validate_python(corrected.value)
+                corrected_proposal: SectionSemanticAction = TypeAdapter(
+                    SectionSemanticAction
+                ).validate_python(corrected.value)
+                provider_proposal = corrected_proposal.model_dump(mode="json", exclude_unset=True)
+                try:
+                    raw_action = _expand_template_selection(
+                        corrected_proposal,
+                        task=task,
+                        work_contract=work_contract,
+                        section_context=section_context,
+                    )
+                except SectionTemplateError as error:
+                    return _canonical_failure(
+                        error.code,
+                        "Corrected section template selection could not be admitted.",
+                        normalization="PASS",
+                        worker_obligation="FAIL",
+                        correction="FAIL",
+                    )
                 try:
                     error = self._validate_observed_action(
                         raw_action,
                         work_contract,
                         operation_contract,
                         task_obligations=task.obligations,
+                        allowed_capability_ids=task.capability_ids,
                         current_snapshot_id=section_context.snapshot_id,
                         task_index=task_index,
                         attempt=2,
                         logical_call_index=getattr(corrected, "logical_call_index", None),
+                        provider_proposal=provider_proposal,
                     )
                 except SectionActionEvidenceError as evidence_error:
                     return _action_evidence_failure(evidence_error, correction="FAIL")
@@ -3360,6 +3422,57 @@ def apply_compiled_requirements(
             {"action": "add_track", "track": track_data}
         ).root
     return action
+
+
+def _expand_template_selection(
+    action: SectionSemanticAction,
+    *,
+    task: SectionTask,
+    work_contract: SectionWorkContract,
+    section_context: ResolvedSectionContext,
+) -> SectionSemanticAction:
+    """Expand a sparse template choice before the existing section contract checks."""
+    if action.action != "reconstruct" or not isinstance(action.section, SectionTemplateSelection):
+        return action
+    if work_contract.required_action != "reconstruct" or work_contract.source_handle is None:
+        raise SectionTemplateError(
+            "template_source_unresolved", "The host did not establish a template source slot."
+        )
+    matches = [
+        source for source in section_context.sources if source.handle == work_contract.source_handle
+    ]
+    if len(matches) != 1 or matches[0].inspection_state != "inspected":
+        raise SectionTemplateError(
+            "template_source_unavailable", "The selected template source is not inspected."
+        )
+    source = matches[0]
+    authorized_optional_channels = frozenset(
+        str(item.value)
+        for item in task.obligations
+        if item.owner_kind is OwnerKind.BINDING
+        and item.field == "channel"
+        and item.state is ObligationState.SET
+        and isinstance(item.value, str)
+    )
+    authorized_title = next(
+        (
+            item.value
+            for item in task.obligations
+            if item.owner_kind is OwnerKind.SECTION
+            and item.field == "title"
+            and item.state is ObligationState.SET
+            and isinstance(item.value, str)
+        ),
+        None,
+    )
+    draft = instantiate_section_template(
+        action.section,
+        source_handle=source.handle,
+        source_format=source.source_format,
+        authorized_title=authorized_title,
+        authorized_optional_channels=authorized_optional_channels,
+    )
+    return action.model_copy(update={"section": draft})
 
 
 def _apply_track_requirements(

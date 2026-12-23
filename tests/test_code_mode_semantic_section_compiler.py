@@ -261,41 +261,25 @@ def test_structural_schema_is_strict_and_preserves_branch_shapes() -> None:
             }
         )
 
-    with pytest.raises(ValidationError):
-        SectionSemanticDraft.model_validate(
-            {
-                "title": "Array",
-                "source_candidate": "source-1",
-                "tracks": [
-                    {
-                        "semantic_id": "array",
-                        "kind": "array",
-                        "title": "Array",
-                        "bindings": [{"kind": "raster", "semantic_id": "raster", "channel": "VDL"}],
-                    }
-                ],
-            }
-        )
+    optional_axis = SectionSemanticDraft.model_validate(
+        {
+            "title": "Array",
+            "source_candidate": "source-1",
+            "tracks": [
+                {
+                    "semantic_id": "array",
+                    "kind": "array",
+                    "title": "Array",
+                    "bindings": [{"kind": "raster", "semantic_id": "raster", "channel": "VDL"}],
+                }
+            ],
+        }
+    )
+    assert optional_axis.tracks[0].x_scale is None
 
 
-def test_array_requires_x_scale_and_ids_are_nonempty() -> None:
-    """The validated core rejects missing array x-scales and empty identities."""
-    with pytest.raises(ValidationError):
-        SectionSemanticDraft.model_validate(
-            {
-                "title": "Array",
-                "source_candidate": "source-1",
-                "tracks": [
-                    {
-                        "semantic_id": "array",
-                        "kind": "array",
-                        "title": "Array",
-                        "bindings": [{"semantic_id": "raster", "channel": "VDL"}],
-                    }
-                ],
-            }
-        )
-
+def test_array_scale_is_optional_and_ids_are_nonempty() -> None:
+    """Raster intent may omit an unspecified axis while identity stays strict."""
     with pytest.raises(ValidationError):
         _normal_draft(semantic_id="")
 

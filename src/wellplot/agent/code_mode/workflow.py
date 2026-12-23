@@ -365,9 +365,32 @@ def build_compile_graph(dependencies: CodeModeGraphDependencies) -> CompiledStat
                         )
                     )
                 )
+                section_declaration = task.operations[0] if len(task.operations) == 1 else None
+                reconstruct_new = (
+                    task.scope_id is not None
+                    and task.scope_id.startswith("new:")
+                    and section_context.section_id is None
+                    and task.scope_ref is not None
+                    and section_declaration is not None
+                    and section_declaration.verb == "CREATE"
+                    and section_declaration.object_kind == "section"
+                    and section_declaration.scope_ref == task.scope_ref
+                    and not task.presentation_constraints
+                    and not any(
+                        (
+                            section_declaration.parent_ref,
+                            section_declaration.anchor_ref,
+                            section_declaration.relation,
+                            section_declaration.target_clue,
+                            section_declaration.condition,
+                            section_declaration.field_values,
+                        )
+                    )
+                )
+                reconstruct_section = reconstruct_existing or reconstruct_new
                 operation_contract = (
                     build_section_operation_contract(task, section_context)
-                    if task.operations and not reconstruct_existing
+                    if task.operations and not reconstruct_section
                     else None
                 )
                 if operation_contract is None:
@@ -408,7 +431,7 @@ def build_compile_graph(dependencies: CodeModeGraphDependencies) -> CompiledStat
                     )
                     continue
                 work_contract = build_section_work_contract(
-                    active_task, section_context, reconstruct_existing=reconstruct_existing
+                    active_task, section_context, reconstruct_existing=reconstruct_section
                 )
                 if reconstruct_existing and work_contract.required_action == "add_binding":
                     operation_contract = build_section_operation_contract(

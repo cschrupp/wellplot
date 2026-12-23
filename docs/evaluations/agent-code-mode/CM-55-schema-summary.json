@@ -1,8 +1,8 @@
 {
   "baseline_sha": "25df6d7",
   "response_model": "wellplot.agent.code_mode.section_semantics.SectionSemanticDraft",
-  "schema_sha256": "5113b708f50b40fabc0653beab9ce887d641d21df1d20c192fb955e1023a3607",
-  "schema_chars": 8551,
+  "schema_sha256": "141f411baf5756d308bc7733784f3e11cf052199aec141a990e9400f89c8a40b",
+  "schema_chars": 9367,
   "track_discriminator": "kind",
   "track_branches": {
     "normal": "NormalTrackSemanticDraft",

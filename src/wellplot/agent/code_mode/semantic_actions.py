@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Annotated, Literal, TypeAlias
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field
 
 from ...authoring_defaults import default_track_width_mm
 from ...model.authoring import AuthoringScale
@@ -27,6 +27,7 @@ from .section_semantics import (
     physical_targets,
     selected_physical_ref,
 )
+from .section_templates import SectionTemplateSelection
 from .semantic_section_compiler import compile_section_semantics
 
 
@@ -108,10 +109,10 @@ FillSemanticDraft: TypeAlias = Annotated[
 
 
 class ReconstructSectionAction(_SemanticActionModel):
-    """Construct one new section from the canonical CM semantic vocabulary."""
+    """Construct one section directly or select a reusable canonical fragment."""
 
     action: Literal["reconstruct"]
-    section: SectionSemanticDraft
+    section: SectionSemanticDraft | SectionTemplateSelection
 
 
 class UpdateCurveScaleAction(_SemanticActionModel):

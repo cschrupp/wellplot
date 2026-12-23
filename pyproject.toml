@@ -116,6 +116,7 @@ version = {attr = "wellplot._version.__version__"}
 
 [tool.setuptools.package-data]
 "wellplot.renderers" = ["*.yaml"]
+"wellplot.agent.code_mode" = ["section_templates/*.yaml"]
 "wellplot.mcp.assets" = [
   "defaults/*.yaml",
   "header_archetypes/*.yaml",

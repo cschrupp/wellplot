@@ -1,0 +1,63 @@
+schema_version: wellplot.section-template-fragment.v1
+template_id: wellplot.cbl.section.v1
+version: "1.0"
+purpose: >-
+  Compose a cement-bond logging section with a reference-depth presentation,
+  scalar CBL amplitude role, and optional VDL waveform-array role.
+source_formats:
+  - las
+  - dlis
+measurement_families:
+  - cement_bond_amplitude
+  - acoustic_waveform
+source_slot_policy: independent_per_section_slot
+section_slots:
+  - slot_id: main
+    label: Main Pass
+    required: true
+  - slot_id: repeat
+    label: Repeat Pass
+    required: false
+relationships:
+  - source_slot: repeat
+    relation: repeat_of
+    target_slot: main
+    persistence: transient
+fragment:
+  section_id: template-local-section
+  tracks:
+    - track_id: template-local-depth
+      title: Reference Depth
+      kind: reference
+    - track_id: template-local-cbl
+      title: CBL
+      kind: normal
+      bindings:
+        - binding_id: template-local-cbl-binding
+          kind: curve
+    - track_id: template-local-vdl
+      title: VDL
+      kind: array
+      bindings:
+        - binding_id: template-local-vdl-binding
+          kind: raster
+roles:
+  - role_id: cbl_amplitude
+    track_local_id: template-local-cbl
+    binding_local_id: template-local-cbl-binding
+    kind: scalar
+    required: true
+    minimum: 1
+    maximum: 1
+  - role_id: vdl_waveform
+    track_local_id: template-local-vdl
+    binding_local_id: template-local-vdl-binding
+    kind: array
+    required: false
+    minimum: 0
+    maximum: 1
+policy_references:
+  - role_id: vdl_waveform
+    policy_id: vdl_array
+parameterized_properties:
+  - section.title

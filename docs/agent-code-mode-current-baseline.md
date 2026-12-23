@@ -3398,3 +3398,152 @@ protocol changed in this adjudication. No further Smoke 006 execution,
 corrective iteration, or other smoke is authorized. DRIFT_CHECK: PASS — record
 the accepted interpretation and recover the already-approved template
 roadmap only; no experiment or implementation was opened.
+
+### Canonical Template-Fragment Increment — Provider-Free Candidate (2026-12-23)
+
+Human Authority authorized implementation of the already accepted §6
+Canonical Template-Fragment Increment. The uncommitted candidate is based on
+the documentation-only checkout `cdfdb426dce9163c968a8a5201997b8ce6220d48`,
+whose accepted implementation foundation is `d2619a0c1e8f7908ce4cf002b3a636659f162055`.
+No provider, endpoint, credential, or live model was used. The candidate is
+pending independent SOL review; it is not independently accepted.
+
+The resource-owner check found no existing typed, source-independent section
+fragment loader. The implementation adds one strict envelope/loader under the
+existing Code Mode section domain owner and one packaged original CBL fragment.
+The fragment has Main and optional Repeat source slots, a transient repeat-of
+relationship, reference-depth composition, one required scalar CBL amplitude
+role, and one optional array waveform role. It contains only local IDs and
+structural policy references; no document, source, physical channel, sample,
+or well-specific presentation identity is packaged. The resource ships in the
+wheel.
+
+Selection is part of the existing reconstruct action contract. The typed
+section worker receives the bounded descriptor, verifies the inspected source
+and request-authorized optional role, and expands the choice into the existing
+`SectionSemanticDraft`. The existing semantic validator/compiler, exact
+physical resolver, canonical defaults, reconciliation, authoring execution,
+post-lowering obligations, persistence, readback and renderer remain the only
+execution path. Ordinary lower-level section actions and subsequent scale
+editing remain available. Invalid resources/roles, missing required roles,
+unsupported capabilities, stale sources and ambiguous physical channels fail
+closed before publication. The transaction test confirms one publication and
+preservation of the original scaffold.
+
+Two directly demonstrated existing-boundary gaps were corrected narrowly: a
+host-established new-section reconstruction no longer routes its channel
+obligations through the existing-section sparse scalar-binding resolver; and
+post-lowering request identity recognizes both curve and raster binding
+operations. The optional waveform test also verifies exact source freshness,
+no invented sample axis, persisted physical reference, native depth/sample
+arrays, reload and rendering. The optional role is admitted only when a
+matching request channel obligation exists.
+
+Focused provider-free qualification passed 386 tests with the recorded
+selection across template, semantic compiler, section work-contract, workflow,
+planner, capability-safety, enrichment and DirectNotebookSession modules.
+Ruff, format check, module compilation, wheel construction, production
+manifest attestation and single-engine reachability passed. The refreshed
+production manifest SHA-256 is
+`bc2c17d7a1fa84404c742a2243c7666ce7da9acbd76d3b6d50b91c129ecf2be5`.
+The integrated trace is a provider-free mock through `DirectNotebookSession`,
+not live provider or model-competence evidence.
+
+Provider-side acceptance of the changed typed reconstruction schema is not
+qualified. No generalized template catalog, template executor/planner,
+document-to-template extraction, or broad CBL campaign was added. Smoke 006
+remains terminal `SMOKE_FAIL` with the separate Human Authority
+`ACCEPTABLE_INTERPRETATION` product disposition; H01-F01 remains OPEN and
+context fit remains UNVERIFIED. Keep `well_log_os-bdn.7.3` IN_PROGRESS pending
+independent review, preserve unrelated worktree changes, and keep C2
+inactive. DRIFT_CHECK: PASS — implement only the accepted provider-free
+template fragment through the canonical transaction; no live qualification or
+parallel path.
+
+### Canonical Template-Fragment Bounded Closure (2026-12-23)
+
+SOL accepted the original candidate architecture and canonical integration,
+with bounded closure of TF-F01 through TF-F04. The closure candidate remains
+uncommitted and pending independent provider-free acceptance.
+
+TF-F01 is closed by extending the existing D5 `production_components` map with
+the exact packaged CBL resource path
+`src/wellplot/agent/code_mode/section_templates/cbl_section.yaml`. No separate
+resource manifest was introduced. The existing attestation regression now
+changes only that YAML after creating a valid manifest and verifies that
+`verify_manifest` fails closed.
+
+TF-F02 is closed by removing unused track-level policy declarations and the
+unused scalar-role `normal` reference from the CBL resource. Generic track
+widths continue to come from existing canonical form defaults. The sole
+retained policy reference is the VDL array-role reference to the existing
+`vdl_array` archetype; the typed envelope requires an array-compatible target
+and validates the exact profile/colormap defaults that expansion consumes. A
+known but incompatible `reference_depth` policy is rejected. No template
+defaults interpreter was added.
+
+TF-F03 is explicitly delimited, not broadened. The resource descriptor and
+direct typed expansion qualify Main and Repeat slot labels, independent source
+handles, and the transient `repeat_of` relationship metadata. A combined
+Main/Repeat canonical transaction is not claimed. The current request compiler
+does not establish the two scoped track/channel obligations for one combined
+request, and capability admission removes the ungrounded role; bypassing that
+boundary or adding new extraction/orchestration was outside this increment.
+No persistent cross-section relationship was added.
+
+TF-F04 is closed by rejecting duplicate template-local binding IDs before the
+binding lookup is constructed, with a malformed-resource regression. Local IDs
+remain non-executable and are not persisted as canonical identities.
+
+The refreshed production manifest SHA-256 is
+`25369da83c6ab5c3755a7418ed9a78d4e4ef601da4a2fdf8f02f17e795b16de5`. The
+final focused selection, including D5 attestation regressions, passed 397
+tests. Ruff, format, compilation, wheel resource inclusion, manifest
+attestation and single-engine reachability passed. Provider-side structured
+schema compatibility remains unqualified. The original candidate archive and
+its evidence remain preserved; a checksummed successor review package records
+this bounded closure.
+
+Smoke 006 remains terminal `SMOKE_FAIL`; the separate Human Authority
+`ACCEPTABLE_INTERPRETATION` disposition remains intact. H01-F01 remains OPEN
+and context fit `UNVERIFIED`. Bead `well_log_os-bdn.7.3` and parent `.7` remain
+IN_PROGRESS pending independent acceptance. DRIFT_CHECK: PASS — close only the
+resource-integrity, policy-consistency and local-identity findings; explicitly
+limit Main/Repeat composition to the behavior actually supported without
+expanding the canonical compiler or workflow.
+
+### Canonical Template-Fragment Independent Acceptance (2026-12-23)
+
+SOL independently accepted the provider-free candidate as
+`TEMPLATE_FRAGMENT_ACCEPTED_PROVIDER_FREE — BOUNDED_COMPOSITION_SCOPE`.
+Accepted review archive SHA-256:
+`4d7ac634a7022e87ebd2c2b0b546d9522a1a7e297dbf95776fd08ca9a412eb0d`.
+Accepted production manifest SHA-256:
+`25369da83c6ab5c3755a7418ed9a78d4e4ef601da4a2fdf8f02f17e795b16de5`.
+Architecture decision remains KEEP. TF-F01, TF-F02 and TF-F04 are CLOSED;
+TF-F03 is DELIMITED / DEFERRED, and no combined Main/Repeat canonical
+transaction is claimed. The accepted archive and retained 397-test result are
+the provider-free evidence; this is not live provider compatibility evidence.
+
+Promote these requirements: template resources are declarative canonical
+resources, not execution owners; template selection expands through existing
+reconstruction and semantic section compilation; physical resolution,
+defaults, reconciliation, validation, execution, persistence and rendering
+retain their existing owners; executable packaged resources belong in the
+existing production attestation closure; policy declarations must have
+supported, consumed canonical semantics; template-local IDs must be unique and
+distinct from host-allocated presentation identities; and instantiated
+sections remain editable through ordinary canonical authoring. Combined
+Main/Repeat construction requires independently grounded section obligations
+and remains unqualified. User-defined template extraction remains deferred.
+
+The accepted provider-free implementation is closed in Bead
+`well_log_os-bdn.7.3`. Parent `well_log_os-bdn.7` remains IN_PROGRESS for
+roadmap assessment; separately tracked `.7.1` preservation-only admission
+remains open. Preserve Smoke 006 as terminal `SMOKE_FAIL`, its separate
+`ACCEPTABLE_INTERPRETATION` disposition, H01-F01 OPEN/context fit UNVERIFIED,
+unqualified provider-side reconstruction-schema compatibility, and
+unobserved live PQ-S03. No live inference, new smoke, or additional corrective
+is authorized by this acceptance. DRIFT_CHECK: PASS — close the accepted
+provider-free increment and recover the existing roadmap without expanding
+into compiler composition or live qualification.

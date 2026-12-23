@@ -98,6 +98,7 @@ def test_d5_production_manifest_is_current() -> None:
     assert "src/wellplot/agent/code_mode/canonical_workers.py" in components
     assert "src/wellplot/agent/code_mode/source_inspection_child.py" in components
     assert "src/wellplot/agent/code_mode/typed_section_worker.py" in components
+    assert "src/wellplot/agent/code_mode/section_templates/cbl_section.yaml" in components
     assert "src/wellplot/agent/code_mode/typed_delivery.py" not in components
     assert "src/wellplot/agent/core.py" not in components
 
@@ -192,16 +193,17 @@ def test_relative_import_resolution_covers_package_and_module_cases() -> None:
     )
 
 
-def test_transitive_manifest_drift_fails_closed(
+def test_source_and_packaged_resource_drift_fail_closed(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A changed transitive production module invalidates the committed manifest."""
+    """Code or packaged-resource changes invalidate the same production manifest."""
     attestation = _attestation_module()
     root = tmp_path
     files = {
         "src/wellplot/__init__.py": "from . import renderers\n",
         "src/wellplot/renderers/__init__.py": "from .matplotlib import Renderer\n",
         "src/wellplot/renderers/matplotlib.py": "class Renderer: pass\n",
+        attestation.D5_CANONICAL_RESOURCE_COMPONENTS[0]: "version: 1\nroles: [cbl_amplitude]\n",
     }
     for relative, content in files.items():
         path = root / relative
@@ -216,6 +218,13 @@ def test_transitive_manifest_drift_fails_closed(
     monkeypatch.setattr(attestation, "MANIFEST_PATH", manifest_path)
     attestation.verify_manifest(root)
 
+    resource_path = root / attestation.D5_CANONICAL_RESOURCE_COMPONENTS[0]
+    resource_path.write_text("version: 1\nroles: [cbl_amplitude, vdl_waveform]\n", encoding="utf-8")
+    with pytest.raises(RuntimeError, match="attestation drifted"):
+        attestation.verify_manifest(root)
+
+    resource_path.write_text("version: 1\nroles: [cbl_amplitude]\n", encoding="utf-8")
+    attestation.verify_manifest(root)
     (root / "src/wellplot/renderers/matplotlib.py").write_text(
         "class Renderer:\n    changed = True\n", encoding="utf-8"
     )
