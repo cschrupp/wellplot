@@ -3547,3 +3547,53 @@ unobserved live PQ-S03. No live inference, new smoke, or additional corrective
 is authorized by this acceptance. DRIFT_CHECK: PASS — close the accepted
 provider-free increment and recover the existing roadmap without expanding
 into compiler composition or live qualification.
+
+**Preservation-only section scope admission (`well_log_os-bdn.7.1`, provider-free candidate, 2026-12-23):** the existing request-scope provenance now distinguishes direct section objectives from explicit preservation-only references. Preservation scopes remain in host compilation context but do not independently require planner tasks; any planner task targeting one remains an unexpected scope assignment. Complete coverage is still required for every directly requested section, and a same-section direct objective plus whole-section unchanged assertion is rejected before provider generation. The existing canonical document-preservation verifier remains responsible for proving untouched content. Provider-free qualification: planner and template suites 154 passed; adjacent canonical workflow/compiler/transaction suites 91 passed. Refreshed production manifest SHA-256 `822c331da5122f748fa2c8ac8fd5429f801f3a0685726d154b07ec63284f2d6e`; attestation and single-engine reachability pass. Candidate is uncommitted and pending independent SOL review; `.7.1` and parent `.7` remain IN_PROGRESS. No live inference, endpoint, or credential access. DRIFT_CHECK: PASS — reuse the existing obligation provenance, planner coverage, and canonical preservation transaction; no new classifier, workflow, or engine.
+
+**Preservation-only scope bounded closure candidate (2026-12-23):** independent review confirmed two admission defects in the preceding uncommitted `.7.1` candidate. Preservation/retention verbs could be treated as whole-section preservation without an explicit whole-section unchanged state, and any Main/Repeat mention suppressed generic named-section target extraction. The bounded correction now grants preservation-only provenance only to an explicit state assertion attached directly to the section (including the already-qualified “and all other content unchanged” form and coordinated Main/Repeat unchanged references). Retention with an added track, property-only unchanged language, and other ambiguous forms remain actionable/direct and require planner coverage. Generic target extraction now proceeds independently and suppresses only an exact duplicate target already represented by a Main/Repeat selector. The prior candidate classified Repeat as preservation in the two actionable counterexamples, classified only Main as preserved in coordinated preservation, and omitted Main Log when its objective was followed by Repeat preservation; Main Log planner attachment then failed as `unexpected_scope_assignment`. After correction, the two actionable Repeat cases require both pass tasks, coordinated preservation marks both passes preservation-only, and Main Log plus Repeat preservation binds and validates with only Main Log executable. The accepted canonical preservation notebook transaction and contradictory-intent rejection remain passing. Qualification: planner/template suites 158 passed; adjacent workflow/compiler/transaction suites 91 passed; obligation suite 97 passed. Ruff lint/format, targeted compilation, manifest attestation, and `git diff --check` pass. Refreshed production manifest SHA-256 `c1b652f23b63621e7e31ec37ec9ec1151d10f4e76ba4318c8644f7ec1f07c65c`. Candidate remains uncommitted and pending independent SOL review; `.7.1` and parent `.7` remain IN_PROGRESS. No live inference, endpoint, or credential access. DRIFT_CHECK: PASS — conservatively retain request objectives and existing section targeting without expanding language interpretation or transaction architecture.
+
+### Preservation-Only Section Scope Admission — Independent Acceptance
+
+SOL accepted the bounded provider-free corrective as
+`S06_PRESERVATION_SCOPE_ACCEPTED_PROVIDER_FREE`; architecture remains KEEP.
+The accepted review archive SHA-256 is
+`8ff80a5bcbf6f22259bf43b5e282597f4e9a052dddd50da46c8bdf277637c029`, based on
+candidate checkpoint `90dbecb44c9c197f46420fb90f17630680641a73`. The accepted
+production manifest SHA-256 is
+`c1b652f23b63621e7e31ec37ec9ec1151d10f4e76ba4318c8644f7ec1f07c65c`.
+
+The accepted rule is bounded to the existing compiler/planner boundary:
+preservation-only references remain host provenance and do not require
+execution tasks or grant mutation authority; every genuine requested section
+objective retains mandatory planner coverage. Preservation-only recognition
+requires affirmative evidence within the existing supported recognition
+boundary. Ambiguous retention and property-only preservation stay actionable;
+generic named-section objectives are not suppressed by unrelated Main/Repeat
+references; contradictory same-section modification and whole-section
+preservation fail closed. The existing canonical preservation verifier remains
+authoritative. This establishes scope admission, not complete multi-section
+scientific obligation compilation or generalized natural-language
+understanding.
+
+The accepted package retains 158 planner/template, 91 adjacent
+workflow/compiler/transaction, and 97 obligation test passes (346 total),
+along with the candidate source, tests, manifest, static checks, and evidence.
+No additional test run was needed because all seven scoped candidate files
+matched the independently accepted archive byte-for-byte. Bead
+`well_log_os-bdn.7.1` is closed. The template-fragment increment
+`well_log_os-bdn.7.3` remains closed.
+
+The parent `well_log_os-bdn.7` remains IN_PROGRESS: its recorded hard
+prerequisites S03 and S05 are not closed (`.4` remains IN_PROGRESS and `.6`
+remains open). The accepted architecture and bounded implementation decision
+do not waive those existing prerequisites. Preserve Smoke 006 as terminal
+`SMOKE_FAIL` with the separate `ACCEPTABLE_INTERPRETATION` product disposition;
+retain the cumulative posture `ARCHITECTURE_ACCEPTED —
+PARTIAL_LIVE_QUALIFICATION — OPERATIONAL_LIMITATIONS_RETAINED`, H01-F01 OPEN,
+context fit UNVERIFIED, and live PQ-S03 unobserved. Live provider acceptance of
+the template reconstruction schema remains unqualified. Combined Main/Repeat
+composition and user-defined template extraction remain deferred. Conversational
+explanation and subsequent refinement remain product requirements and are not
+claimed qualified by these provider-free tests. DRIFT_CHECK: PASS — close the
+accepted preservation admission increment without changing parent S06 gates or
+claiming live/product qualification beyond retained evidence.

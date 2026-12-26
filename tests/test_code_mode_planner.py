@@ -189,6 +189,40 @@ def _plan_payload() -> dict[str, object]:
     }
 
 
+def _scale_scope_plan_payload(*scope_names: str) -> dict[str, object]:
+    """Return one complete scale operation for each named planner scope."""
+    return {
+        "version": "wellplot.semantic-plan.v2",
+        "summary": "Apply the requested CBL scale changes.",
+        "section_tasks": [
+            {
+                "goal": f"Set the CBL scale in {scope_name}.",
+                "capability_ids": ["section.log_plot", "track.normal", "binding.curve"],
+                "existing_section_hint": scope_name,
+                "requirements": [],
+                "constraints": [],
+                "scope_ref": scope_name.casefold().replace(" ", "_"),
+                "operations": [
+                    {
+                        "local_ref": f"set_cbl_{field}_{index}",
+                        "scope_ref": scope_name.casefold().replace(" ", "_"),
+                        "verb": "SET",
+                        "object_kind": "binding",
+                        "target_clue": "CBL",
+                        "field_values": [{"field": field, "state": "SET", "value": value}],
+                    }
+                    for field, value in (
+                        ("scale_kind", "linear"),
+                        ("scale_minimum", 0.0),
+                        ("scale_maximum", 100.0),
+                    )
+                ],
+            }
+            for index, scope_name in enumerate(scope_names)
+        ],
+    }
+
+
 def _cbl_smoke_001_planner_responses() -> tuple[str, dict[str, object], dict[str, object]]:
     """Load the exact initial and corrective planner bodies from smoke 001."""
     evidence = json.loads(
@@ -1036,6 +1070,182 @@ def test_operations_support_report_and_multiple_independent_section_scopes() -> 
 
     assert plan.report_task is not None and plan.report_task.operations
     assert [task.scope_ref for task in plan.section_tasks] == ["main_pass", "repeat_pass"]
+
+
+@pytest.mark.parametrize("preserved_scope", ["Repeat Pass", "Gamma Ray"])
+def test_preservation_only_section_scope_does_not_require_planner_task(
+    preserved_scope: str,
+) -> None:
+    """Keep preserved sections in host provenance, not the planner task bijection."""
+    preservation_clause = (
+        f"Keep the existing {preserved_scope} section unchanged."
+        if preserved_scope == "Gamma Ray"
+        else "Leave the Repeat Pass and all other content unchanged."
+    )
+    request = (
+        f"In the Main Pass, set CBL curve scale to a linear 0 to 100 scale. {preservation_clause}"
+    )
+    compilation = planner_module.compile_request_contract(request)
+
+    assert compilation.status.value == "EXTRACTION_COMPLETE"
+    scopes = {item.selector_text: item for item in compilation.requirements.scopes.scopes}
+    assert scopes["Main Pass"].provenance[0].derivation == "DIRECT"
+    preserved = scopes[preserved_scope]
+    assert preserved.kind == "EXISTING_SECTION"
+    assert all(item.derivation == "PRESERVATION" for item in preserved.provenance)
+
+    wire = _PlannerWirePlan.model_validate(_scale_scope_plan_payload("Main Pass"))
+    attached = _attach_request_obligations(_canonical_plan_from_wire(wire), request)
+    planner_module._validate_extraction_coverage(attached)
+
+    assert attached.scope_binding is not None
+    assert attached.scope_binding.expected_scope_ids == ("existing:main_pass",)
+    assert attached.scope_binding.assigned_scope_ids == ("existing:main_pass",)
+    assert {item.field for item in attached.section_tasks[0].obligations} >= {
+        "target",
+        "scale_kind",
+        "scale_minimum",
+        "scale_maximum",
+    }
+
+
+def test_preservation_only_scope_cannot_authorize_an_extra_planner_task() -> None:
+    """A task for a named preserved section is still an unauthorized mutation path."""
+    request = (
+        "In the Main Pass, set CBL curve scale to a linear 0 to 100 scale. "
+        "Leave the Repeat Pass and all other content unchanged."
+    )
+    wire = _PlannerWirePlan.model_validate(_scale_scope_plan_payload("Main Pass", "Repeat Pass"))
+
+    with pytest.raises(PlannerSemanticError) as caught:
+        _attach_request_obligations(_canonical_plan_from_wire(wire), request)
+
+    assert caught.value.code == "unexpected_scope_assignment"
+
+
+@pytest.mark.parametrize(
+    "repeat_clause",
+    [
+        "Retain the Repeat Pass and add a VDL track to it.",
+        "Keep the Repeat Pass but change its CBL scale, leaving its depth range unchanged.",
+    ],
+)
+def test_section_retention_does_not_suppress_actionable_repeat_scope(
+    repeat_clause: str,
+) -> None:
+    """Retention or property-only preservation cannot make a requested pass inert."""
+    request = f"In the Main Pass, set CBL curve scale to a linear 0 to 100 scale. {repeat_clause}"
+    compilation = planner_module.compile_request_contract(request)
+    scopes = {item.selector_text: item for item in compilation.requirements.scopes.scopes}
+
+    assert compilation.status.value == "EXTRACTION_COMPLETE"
+    assert all(provenance.derivation == "DIRECT" for provenance in scopes["Repeat Pass"].provenance)
+
+    wire = _PlannerWirePlan.model_validate(_scale_scope_plan_payload("Main Pass", "Repeat Pass"))
+    attached = _attach_request_obligations(_canonical_plan_from_wire(wire), request)
+    planner_module._validate_extraction_coverage(attached)
+
+    assert attached.scope_binding is not None
+    assert attached.scope_binding.expected_scope_ids == (
+        "existing:main_pass",
+        "existing:repeat_pass",
+    )
+
+
+def test_coordinated_whole_pass_preservation_marks_both_scopes_preserved() -> None:
+    """One explicit unchanged assertion applies to both coordinated pass names."""
+    compilation = planner_module.compile_request_contract(
+        "Keep the Main Pass and the Repeat Pass unchanged."
+    )
+    scopes = {item.selector_text: item for item in compilation.requirements.scopes.scopes}
+
+    assert set(scopes) == {"Main Pass", "Repeat Pass"}
+    assert all(
+        provenance.derivation == "PRESERVATION"
+        for scope in scopes.values()
+        for provenance in scope.provenance
+    )
+
+
+def test_preservation_reference_does_not_suppress_named_section_objective() -> None:
+    """A Repeat Pass preservation clause does not hide a supported named target."""
+    request = (
+        "In Main Log, set the Gamma Ray curve to a linear 5-125 scale. "
+        "Leave the Repeat Pass and all other content unchanged."
+    )
+    compilation = planner_module.compile_request_contract(request)
+    scopes = {item.selector_text: item for item in compilation.requirements.scopes.scopes}
+
+    assert compilation.status.value == "EXTRACTION_COMPLETE"
+    assert scopes["Main Log"].provenance[0].derivation == "DIRECT"
+    assert scopes["Repeat Pass"].provenance[0].derivation == "PRESERVATION"
+
+    plan = SemanticPlan(
+        summary="Update the Gamma Ray scale in Main Log.",
+        section_tasks=(
+            SectionTask(
+                goal="Set the Gamma Ray scale.",
+                capability_ids=("section.log_plot",),
+                existing_section_hint="Main Log",
+                requirements=("Gamma Ray scale",),
+            ),
+        ),
+    )
+    attached = _attach_request_obligations(plan, request)
+    planner_module._validate_extraction_coverage(attached)
+
+    assert attached.scope_binding is not None
+    assert attached.scope_binding.expected_scope_ids == ("existing:main_log",)
+    assert attached.scope_binding.assigned_scope_ids == ("existing:main_log",)
+
+
+def test_each_genuine_section_objective_requires_its_own_planner_task() -> None:
+    """Preservation filtering cannot omit a second actionable pass objective."""
+    request = (
+        "In the Main Pass, set CBL curve scale to a linear 0 to 100 scale. "
+        "In the Repeat Pass, set CBL curve scale to a linear 0 to 100 scale."
+    )
+    compilation = planner_module.compile_request_contract(request)
+    scopes = {item.selector_text: item for item in compilation.requirements.scopes.scopes}
+    assert all(
+        provenance.derivation == "DIRECT"
+        for name in ("Main Pass", "Repeat Pass")
+        for provenance in scopes[name].provenance
+    )
+
+    one_task = _canonical_plan_from_wire(
+        _PlannerWirePlan.model_validate(_scale_scope_plan_payload("Main Pass"))
+    )
+    with pytest.raises(PlannerSemanticError) as caught:
+        _attach_request_obligations(one_task, request)
+    assert caught.value.code == "missing_requested_scope"
+
+    both_tasks = _canonical_plan_from_wire(
+        _PlannerWirePlan.model_validate(_scale_scope_plan_payload("Main Pass", "Repeat Pass"))
+    )
+    attached = _attach_request_obligations(both_tasks, request)
+    planner_module._validate_extraction_coverage(attached)
+    assert attached.scope_binding is not None
+    assert attached.scope_binding.expected_scope_ids == (
+        "existing:main_pass",
+        "existing:repeat_pass",
+    )
+
+
+def test_whole_section_modification_and_preservation_conflict_before_generation() -> None:
+    """Conflicting whole-section intent fails compilation without a provider call."""
+    request = (
+        "In the Main Pass, set CBL curve scale to a linear 0 to 100 scale. "
+        "Leave the Main Pass unchanged."
+    )
+    backend = _RecordedBackend(None)
+    planner = SemanticPlanner(backend=backend, registry=create_builtin_registry())
+
+    with pytest.raises(PlannerSemanticFailure, match="authoritative request") as caught:
+        asyncio.run(planner.plan(request=request, mode="revise", timeout_seconds=5.0))
+
+    assert caught.value.code == "request_compilation_conflicting"
+    assert not backend.requests
 
 
 @pytest.mark.parametrize(

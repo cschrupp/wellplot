@@ -1190,3 +1190,140 @@ remains terminal `SMOKE_FAIL` with the separate
 fit UNVERIFIED and live PQ-S03 remains unobserved. DRIFT_CHECK: PASS — record
 provider-free acceptance without promoting live readiness or claiming
 unsupported combined composition.
+
+## Preservation-Only Section Scope Admission Candidate (.7.1, 2026-12-23)
+
+The uncommitted candidate starts at accepted template checkpoint
+`90dbecb44c9c197f46420fb90f17630680641a73` (parent
+`cdfdb426dce9163c968a8a5201997b8ce6220d48`). It reuses existing
+`RequirementProvenance` to distinguish direct scope mentions from preservation
+mentions. Preservation-only named pass/section references remain compiled
+host context but are removed from the planner's expected-task set. A planner
+task that targets such a scope is still rejected; all directly requested
+scopes retain exact task coverage. Direct modification and whole-section
+preservation of the same selector produce a conflicting compilation before
+provider dispatch. Existing canonical document-preservation validation remains
+the postcondition authority; no action or exception is introduced for a
+preservation-only reference.
+
+Provider-free evidence uses the existing planner and notebook architecture:
+
+```text
+PYTHONPATH=.:src uv run --no-sync python -m pytest -q tests/test_code_mode_planner.py tests/test_section_templates.py
+154 passed in 28.81s
+
+PYTHONPATH=.:src uv run --no-sync python -m pytest -q tests/test_code_mode_workflow.py tests/test_code_mode_semantic_section_compiler.py tests/test_direct_notebook_transaction.py
+91 passed in 4.83s
+```
+
+The planner tests cover a Main Pass objective plus preservation-only Repeat
+Pass and Gamma Ray scopes, rejection of an extra preservation-scope task,
+required coverage for independent Main and Repeat objectives, and pre-provider
+rejection of contradictory same-section modification/preservation. The
+canonical notebook regression edits Main Pass CBL scale, publishes once,
+verifies unchanged Repeat Pass state and exact binding identity, then confirms
+persistence, reload and rendering. These are provider-free results, not live
+model evidence.
+
+Production manifest SHA-256:
+`822c331da5122f748fa2c8ac8fd5429f801f3a0685726d154b07ec63284f2d6e`.
+Manifest attestation and single-engine reachability passed (99 canonical
+components, no forbidden modules or retired-compiler references). This
+candidate remains uncommitted and pending independent SOL review; Bead
+`well_log_os-bdn.7.1` and parent `well_log_os-bdn.7` remain IN_PROGRESS.
+Smoke 006 and all previously retained limitations remain unchanged. No live
+endpoint, credentials, or inference were used. DRIFT_CHECK: PASS — preserve
+the single canonical planning and transaction path.
+
+## Preservation-Only Scope Bounded Closure Candidate (2026-12-23)
+
+Independent review confirmed two defects in the preceding candidate. First,
+`preserve`/`retain` could grant preservation-only status without an explicit
+whole-section state, while `keep`/`leave` could borrow a later property-level
+`unchanged` expression. Second, a Main/Repeat mention suppressed all generic
+named-section targets, including an unrelated actionable target.
+
+The correction requires an explicit state directly following the section
+reference, with a bounded exception for the already-qualified
+`Repeat Pass and all other content unchanged` form. A bounded coordinated
+Main/Repeat form assigns preservation provenance to both names. Retention plus
+an added VDL track and a CBL scale change with only depth left unchanged remain
+direct scopes and require planner tasks. Other ambiguous phrasing does not
+receive preservation-only status. Generic target matches are now retained
+unless they are an exact duplicate of an overlapping Main/Repeat selector.
+
+Compiler/admission evidence: before correction, both actionable Repeat cases
+were classified preservation-only; coordinated whole-pass preservation marked
+Main as preserved but Repeat as direct; and `In Main Log, ...` followed by a
+Repeat preservation clause omitted Main Log from compiled scopes. Attaching a
+Main Log planner task then failed with `unexpected_scope_assignment`. After
+correction, the actionable cases require Main and Repeat tasks, both coordinated
+passes are preservation-only, and the named Main Log objective remains direct
+and passes attached-obligation extraction coverage while Repeat remains
+preservation-only. The existing canonical notebook preservation transaction,
+single-publication/readback/render assertions, and contradictory-request
+pre-provider rejection remain passing.
+
+Qualification commands and retained results:
+
+```text
+PYTHONPATH=src:. .venv/bin/pytest -q tests/test_code_mode_planner.py tests/test_section_templates.py
+158 passed
+PYTHONPATH=src:. .venv/bin/pytest -q tests/test_code_mode_workflow.py tests/test_code_mode_semantic_section_compiler.py tests/test_direct_notebook_transaction.py
+91 passed
+PYTHONPATH=src:. .venv/bin/pytest -q tests/test_d5_5j_obligations.py
+97 passed
+```
+
+Ruff check and format, targeted compileall, D5 production attestation, and
+`git diff --check` pass. The refreshed production manifest SHA-256 is
+`c1b652f23b63621e7e31ec37ec9ec1151d10f4e76ba4318c8644f7ec1f07c65c`.
+Candidate remains uncommitted pending independent SOL review. Bead
+`well_log_os-bdn.7.1` and parent `.7` remain IN_PROGRESS. No endpoint,
+credential, or live inference access. DRIFT_CHECK: PASS — close only the two
+demonstrated request-admission regressions within the existing canonical
+compiler/planner boundary.
+
+## Preservation-Only Scope Admission — Independent Acceptance (2026-12-26)
+
+SOL accepted this bounded provider-free corrective as
+`S06_PRESERVATION_SCOPE_ACCEPTED_PROVIDER_FREE`; PS-F01 and PS-F02 are closed,
+and the architecture decision remains KEEP. The accepted review archive
+SHA-256 is
+`8ff80a5bcbf6f22259bf43b5e282597f4e9a052dddd50da46c8bdf277637c029`, bound to
+base `90dbecb44c9c197f46420fb90f17630680641a73`. The production manifest
+SHA-256 remains
+`c1b652f23b63621e7e31ec37ec9ec1151d10f4e76ba4318c8644f7ec1f07c65c`.
+
+The retained qualification is 158 planner/template tests, 91 adjacent
+workflow/compiler/transaction tests, and 97 request-obligation tests (346
+passing executions). The accepted archive's seven candidate files were
+verified byte-identical to the local candidate, so the already retained tests
+and static-check output were reused rather than rerun.
+
+Preservation-only references are host provenance, not execution requests or
+mutation authority. Genuine objectives keep mandatory planner coverage. The
+recognized preservation form requires affirmative supported evidence;
+ambiguous retention and property-only preservation remain actionable; unrelated
+named-section targets remain discoverable; and contradictory same-section
+modification plus whole-section preservation fails closed. The canonical
+preservation verifier remains authoritative. This closes scope admission only;
+it does not qualify complete multi-section scientific obligation compilation
+or generalized natural-language understanding.
+
+Bead `well_log_os-bdn.7.1` is closed; accepted template-fragment Bead
+`well_log_os-bdn.7.3` remains closed. Parent `well_log_os-bdn.7` remains
+IN_PROGRESS because the existing parent note keeps S03 and S05 as hard
+prerequisites: `.4` remains IN_PROGRESS and `.6` remains open. No new exit
+criteria are added. Preserve Smoke 006 as terminal `SMOKE_FAIL` and its
+separate `ACCEPTABLE_INTERPRETATION` product disposition. The cumulative
+posture remains `ARCHITECTURE_ACCEPTED — PARTIAL_LIVE_QUALIFICATION —
+OPERATIONAL_LIMITATIONS_RETAINED`; H01-F01 is OPEN, context fit is UNVERIFIED,
+and live PQ-S03 remains unobserved. Provider-side template reconstruction
+schema compatibility remains unqualified; combined Main/Repeat composition
+and user-defined template extraction remain deferred. Conversational
+explanation and subsequent refinement remain product requirements, not
+capabilities qualified by this provider-free increment. No endpoint,
+credential, or live inference access occurred. DRIFT_CHECK: PASS — close only
+the accepted preservation admission increment and preserve the remaining
+roadmap and operational gates.

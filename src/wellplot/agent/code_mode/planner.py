@@ -2263,9 +2263,11 @@ def _attach_compiled_requirements(
                 if owner_scope is not None:
                     return owner_scope == scope_id
             starts = [
-                (scope.provenance[0].start_byte, scope.declaration_id)
+                (provenance.start_byte, scope.declaration_id)
                 for scope in declared_scopes
-                if scope.provenance and scope.provenance[0].start_byte <= item.start_byte
+                for provenance in scope.provenance
+                if provenance.derivation not in {"PRESERVATION", "PRESERVE_EXISTING_STATE"}
+                and provenance.start_byte <= item.start_byte
             ]
             if starts:
                 return max(starts)[1] == scope_id
@@ -2651,10 +2653,9 @@ def _resolve_section_scope_ids(
             )
         assigned_scope_ids.append(assigned)
 
-    expected_scope_ids = tuple(expected_by_selector.values()) + tuple(
-        _scope_id(scope) for scope in new_scopes if scope.selector_text is None
+    expected_scope_ids = tuple(
+        _scope_id(scope) for scope in scopes if _scope_requires_planner_task(scope)
     )
-    expected_scope_ids += tuple(_scope_id(scope) for scope in anonymous_existing_scopes)
     return tuple(assigned_scope_ids), expected_scope_ids
 
 
@@ -2663,6 +2664,14 @@ def _scope_id(scope: ScopeDeclaration) -> str:
     prefix = "existing" if scope.kind == "EXISTING_SECTION" else "new"
     key = _scope_key(scope.selector_text or scope.declaration_id)
     return f"{prefix}:{key}"
+
+
+def _scope_requires_planner_task(scope: ScopeDeclaration) -> bool:
+    """Return whether a scope contains an actionable request-owned objective."""
+    preservation_derivations = {"PRESERVATION", "PRESERVE_EXISTING_STATE"}
+    return not scope.provenance or any(
+        provenance.derivation not in preservation_derivations for provenance in scope.provenance
+    )
 
 
 def _assert_duplicate_scope_consolidation_preserves_semantics(

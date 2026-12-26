@@ -593,6 +593,108 @@ def test_cbl_template_runs_through_canonical_notebook_and_remains_editable(
     ]
 
 
+def test_revision_preserves_named_repeat_section_without_planner_task(
+    repo_tmp_root: Path,
+) -> None:
+    """Run a Main Pass edit while the unchanged Repeat Pass stays outside execution scope."""
+    fixture = create_mcp_fixture_paths(repo_tmp_root / "preservation")
+    output = fixture.fixture_dir / "candidate.log.yaml"
+    _seed_output(output, fixture.multi_logfile)
+    original = _load_document_context(output, root=REPO_ROOT).document
+    original_repeat = next(section for section in original.sections if section.id == "repeat_pass")
+    original_repeat_projection = _without_legacy_mnemonic_migration(original_repeat)
+    backend = _TemplateNotebookBackend([_scale_plan()], [])
+    notebook = _notebook(backend)
+    publications: list[Path] = []
+    persist = mcp_service.persist_authoring_document
+
+    def observe_persist(*args: object, logfile_path: Path, **kwargs: object) -> object:
+        result = persist(*args, logfile_path=logfile_path, **kwargs)
+        publications.append(logfile_path)
+        return result
+
+    with patch.object(mcp_service, "persist_authoring_document", observe_persist):
+        result = asyncio.run(
+            notebook.revise(
+                feedback=(
+                    "In the Main Pass, set CBL curve scale to a linear 0 to 100 scale. "
+                    "Leave the Repeat Pass and all other content unchanged."
+                ),
+                logfile_path=output,
+            )
+        )
+
+    assert result.report_facts["success"] is True, json.dumps(result.report_facts, indent=2)
+    assert result.report_facts["host_stage_evidence"]["preservation"] == "PASS"
+    assert result.report_facts["host_stage_evidence"]["persistence"] == "PASS"
+    assert result.report_facts["host_stage_evidence"]["reload"] == "PASS"
+    assert result.report_facts["host_stage_evidence"]["render"] == "PASS"
+    assert result.report_preview_png.startswith(b"\x89PNG\r\n\x1a\n")
+    assert result.section_preview_png.startswith(b"\x89PNG\r\n\x1a\n")
+    assert publications == [output]
+
+    saved = _load_document_context(output, root=REPO_ROOT).document
+    saved_main = next(section for section in saved.sections if section.id == "main_pass")
+    saved_repeat = next(section for section in saved.sections if section.id == "repeat_pass")
+    assert _without_legacy_mnemonic_migration(saved_repeat) == original_repeat_projection
+    original_main = next(section for section in original.sections if section.id == "main_pass")
+    before_cbl = next(
+        binding
+        for track in original_main.tracks
+        for binding in track.bindings
+        if binding.channel == "CBL"
+    )
+    after_cbl = next(
+        binding
+        for track in saved_main.tracks
+        for binding in track.bindings
+        if binding.channel == "CBL"
+    )
+    assert after_cbl.binding_id == before_cbl.binding_id
+    assert after_cbl.physical_ref == before_cbl.physical_ref
+    assert after_cbl.scale.kind == "linear"
+    assert after_cbl.scale.minimum == 0.0
+    assert after_cbl.scale.maximum == 100.0
+    assert [model for model, _ in backend.calls] == [
+        "_PlannerWirePlan",
+        "SparseOperationBatchResponse",
+    ]
+
+
+def test_conflicting_section_rewrite_does_not_publish(repo_tmp_root: Path) -> None:
+    """A whole-section preservation conflict stops the canonical transaction unchanged."""
+    fixture = create_mcp_fixture_paths(repo_tmp_root / "conflict")
+    output = fixture.fixture_dir / "candidate.log.yaml"
+    _seed_output(output, fixture.multi_logfile)
+    before = output.read_bytes()
+    backend = _TemplateNotebookBackend([], [])
+    notebook = _notebook(backend)
+    publications: list[Path] = []
+    persist = mcp_service.persist_authoring_document
+
+    def observe_persist(*args: object, logfile_path: Path, **kwargs: object) -> object:
+        result = persist(*args, logfile_path=logfile_path, **kwargs)
+        publications.append(logfile_path)
+        return result
+
+    with patch.object(mcp_service, "persist_authoring_document", observe_persist):
+        result = asyncio.run(
+            notebook.revise(
+                feedback=(
+                    "In the Main Pass, set CBL curve scale to a linear 0 to 100 scale. "
+                    "Leave the Main Pass unchanged."
+                ),
+                logfile_path=output,
+            )
+        )
+
+    assert result.report_facts["success"] is False
+    assert "request_compilation_conflicting" in json.dumps(result.report_facts)
+    assert output.read_bytes() == before
+    assert not publications
+    assert not backend.calls
+
+
 def test_cbl_template_optional_vdl_role_uses_canonical_raster_path(
     repo_tmp_root: Path,
 ) -> None:

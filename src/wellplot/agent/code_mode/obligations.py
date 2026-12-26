@@ -723,6 +723,38 @@ _SCOPE_NAME_RE = re.compile(
     r"\b(?P<name>Main\s+Pass|Repeat\s+Pass)\b",
     re.IGNORECASE,
 )
+_PRESERVATION_WHOLE_STATE = r"(?:unchanged|unmodified|unaffected|untouched|intact|as[ -]is)"
+_PRESERVATION_WHOLE_STATE_SUFFIX_RE = re.compile(
+    rf"[ \t]+{_PRESERVATION_WHOLE_STATE}(?=[ \t]*(?:[.!?;\n]|\Z))",
+    re.IGNORECASE,
+)
+_PRESERVATION_ALL_CONTENT_SUFFIX_RE = re.compile(
+    rf"[ \t]+and[ \t]+all[ \t]+other[ \t]+content[ \t]+{_PRESERVATION_WHOLE_STATE}"
+    r"(?=[ \t]*(?:[.!?;\n]|\Z))",
+    re.IGNORECASE,
+)
+_PRESERVATION_PASS_SCOPE_RE = re.compile(
+    r"\b(?P<verb>preserve|preserving|preserves|preserved|keep|keeping|keeps|kept|"
+    r"retain|retaining|retains|retained|leave|leaving|leaves|left)\s+"
+    r"(?:(?:the|existing|current|original)\s+)*(?P<scope>Main\s+Pass|Repeat\s+Pass)\b",
+    re.IGNORECASE,
+)
+_PRESERVATION_NAMED_SECTION_RE = re.compile(
+    r"\b(?P<verb>preserve|preserving|preserves|preserved|keep|keeping|keeps|kept|"
+    r"retain|retaining|retains|retained|leave|leaving|leaves|left)\s+"
+    r"(?:(?:the|existing|current|original)\s+)*"
+    r"(?P<scope>[A-Za-z][A-Za-z0-9_-]*(?:\s+[A-Za-z][A-Za-z0-9_-]*){0,4}?)\s+section\b",
+    re.IGNORECASE,
+)
+_PRESERVATION_COORDINATED_PASS_SCOPES_RE = re.compile(
+    r"\b(?:preserve|preserving|preserves|preserved|keep|keeping|keeps|kept|"
+    r"retain|retaining|retains|retained|leave|leaving|leaves|left)\s+"
+    r"(?:(?:the|existing|current|original)\s+)*(?P<first>Main\s+Pass|Repeat\s+Pass)\s+"
+    r"and\s+(?:(?:the|existing|current|original)\s+)*"
+    r"(?P<second>Main\s+Pass|Repeat\s+Pass)\s+"
+    rf"{_PRESERVATION_WHOLE_STATE}(?=[ \t]*(?:[.!?;\n]|\Z))",
+    re.IGNORECASE,
+)
 _NAMED_TRACK_LAYOUT_RE = re.compile(
     r"(?P<track>[A-Za-z][A-Za-z0-9_-]*)\s*=\s*"
     r"(?P<kind>normal|reference|array)\s+"
@@ -2257,7 +2289,7 @@ def _request_scope_declarations(
     if _CURVE_CREATION_START_RE.match(request) or _EXPLICIT_BASELINE_SPLIT_RE.fullmatch(request):
         return ScopeDeclarationSet()
     scopes: list[ScopeDeclaration] = []
-    seen: set[str] = set()
+    scope_indices: dict[str, int] = {}
     creates_sections = bool(
         re.search(r"\b(?:create|construct|rebuild|build)\b", request, re.I)
         and re.search(r"\bsection", request, re.I)
@@ -2270,66 +2302,125 @@ def _request_scope_declarations(
             )
         )
     )
-    for match in _SCOPE_NAME_RE.finditer(request):
-        name = match.group("name").strip()
-        key = _normalize_requirement_key(name)
-        if key in seen:
-            continue
-        seen.add(key)
-        start = _byte_offset(request, match.start())
-        end = _byte_offset(request, match.end())
-        span = request.encode("utf-8")[start:end]
-        scopes.append(
-            ScopeDeclaration(
-                declaration_id=f"scope.{key}",
-                kind="NEW_SECTION" if creates_sections else "EXISTING_SECTION",
-                selector_text=name,
-                provenance=(
-                    RequirementProvenance(
-                        request_sha256=request_sha256,
-                        start_byte=start,
-                        end_byte=end,
-                        span_sha256=hashlib.sha256(span).hexdigest(),
-                    ),
-                ),
-            )
-        )
-    if scopes:
-        return ScopeDeclarationSet(scopes=tuple(scopes))
 
+    def add_scope(
+        name: str,
+        start_char: int,
+        end_char: int,
+        *,
+        derivation: Literal["DIRECT", "PRESERVATION"],
+        kind: Literal["EXISTING_SECTION", "NEW_SECTION"],
+    ) -> None:
+        key = _normalize_requirement_key(name)
+        start = _byte_offset(request, start_char)
+        end = _byte_offset(request, end_char)
+        span = request.encode("utf-8")[start:end]
+        provenance = RequirementProvenance(
+            request_sha256=request_sha256,
+            start_byte=start,
+            end_byte=end,
+            span_sha256=hashlib.sha256(span).hexdigest(),
+            derivation=derivation,
+        )
+        existing_index = scope_indices.get(key)
+        if existing_index is None:
+            scope_indices[key] = len(scopes)
+            scopes.append(
+                ScopeDeclaration(
+                    declaration_id=f"scope.{key}",
+                    kind=kind,
+                    selector_text=name,
+                    provenance=(provenance,),
+                )
+            )
+            return
+
+        existing = scopes[existing_index]
+        if provenance not in existing.provenance:
+            scopes[existing_index] = existing.model_copy(
+                update={"provenance": (*existing.provenance, provenance)}
+            )
+
+    preservation_mentions: list[tuple[int, int]] = []
+    for pattern in (_PRESERVATION_PASS_SCOPE_RE, _PRESERVATION_NAMED_SECTION_RE):
+        for match in pattern.finditer(request):
+            whole_state_suffix = _PRESERVATION_WHOLE_STATE_SUFFIX_RE.match(request, match.end())
+            all_content_suffix = (
+                pattern is _PRESERVATION_PASS_SCOPE_RE
+                and _PRESERVATION_ALL_CONTENT_SUFFIX_RE.match(request, match.end()) is not None
+            )
+            if whole_state_suffix is None and not all_content_suffix:
+                continue
+            scope_start, scope_end = match.span("scope")
+            preservation_mentions.append((scope_start, scope_end))
+
+    for match in _PRESERVATION_COORDINATED_PASS_SCOPES_RE.finditer(request):
+        preservation_mentions.extend((match.span("first"), match.span("second")))
+
+    pass_scope_matches = tuple(_SCOPE_NAME_RE.finditer(request))
+    for match in pass_scope_matches:
+        name = match.group("name").strip()
+        is_preservation = any(
+            start <= match.start("name") and end >= match.end("name")
+            for start, end in preservation_mentions
+        )
+        add_scope(
+            name,
+            *match.span("name"),
+            derivation="PRESERVATION" if is_preservation else "DIRECT",
+            kind=("EXISTING_SECTION" if is_preservation or not creates_sections else "NEW_SECTION"),
+        )
+
+    for match in _PRESERVATION_NAMED_SECTION_RE.finditer(request):
+        if (match.start("scope"), match.end("scope")) not in preservation_mentions:
+            continue
+        add_scope(
+            match.group("scope").strip(),
+            *match.span("scope"),
+            derivation="PRESERVATION",
+            kind="EXISTING_SECTION",
+        )
+
+    pass_scope_keys = {
+        _normalize_requirement_key(match.group("name").strip()) for match in pass_scope_matches
+    }
+    pass_scope_spans = tuple(match.span("name") for match in pass_scope_matches)
     targets = (
         list(_SECTION_TARGET_RE.finditer(request))
         + list(_SECTION_IN_COMMA_TARGET_RE.finditer(request))
         + list(_SECTION_TO_TARGET_RE.finditer(request))
         + list(_SECTION_POSSESSIVE_TRACK_TARGET_RE.finditer(request))
     )
-    if targets:
-        for match in targets:
-            name = match.group("target").strip()
-            key = _normalize_requirement_key(name)
-            if key in seen:
-                continue
-            seen.add(key)
-            start = _byte_offset(request, match.start("target"))
-            end = _byte_offset(request, match.end("target"))
-            span = request.encode("utf-8")[start:end]
-            scopes.append(
-                ScopeDeclaration(
-                    declaration_id=f"scope.{key}",
-                    kind="EXISTING_SECTION",
-                    selector_text=name,
-                    provenance=(
-                        RequirementProvenance(
-                            request_sha256=request_sha256,
-                            start_byte=start,
-                            end_byte=end,
-                            span_sha256=hashlib.sha256(span).hexdigest(),
-                        ),
-                    ),
-                )
-            )
-    elif re.search(r"\b(?:create|construct|rebuild|build)\b", request, re.I) or any(
-        pattern.search(request) for pattern in (_ADD_TRACK_RE, _TRACK_LINE_RE)
+    for match in targets:
+        name = match.group("target").strip()
+        matches_pass_scope = _normalize_requirement_key(name) in pass_scope_keys and any(
+            start < match.end("target") and end > match.start("target")
+            for start, end in pass_scope_spans
+        )
+        if matches_pass_scope:
+            continue
+        start_char, end_char = match.span("target")
+        is_preservation = any(
+            start <= start_char and end >= end_char for start, end in preservation_mentions
+        )
+        add_scope(
+            name,
+            start_char,
+            end_char,
+            derivation="PRESERVATION" if is_preservation else "DIRECT",
+            kind="EXISTING_SECTION",
+        )
+
+    has_direct_scope = any(
+        any(item.derivation != "PRESERVATION" for item in scope.provenance) for scope in scopes
+    )
+    if (
+        not has_direct_scope
+        and not targets
+        and (
+            re.search(r"\b(?:create|construct|rebuild|build)\b", request, re.I)
+            or any(pattern.search(request) for pattern in (_ADD_TRACK_RE, _TRACK_LINE_RE))
+        )
     ):
         start = _byte_offset(request, 0)
         end = _byte_offset(request, len(request))
@@ -2567,9 +2658,11 @@ def compile_request_contract(request: str) -> RequestCompilationResult:
         verify_anchor_coverage(request, obligations, anchors=anchors)
         for anchor in anchors:
             if anchor.kind == "scope" and not any(
-                declaration.provenance
-                and declaration.provenance[0].start_byte <= anchor.start_byte
-                and declaration.provenance[0].end_byte >= anchor.end_byte
+                any(
+                    provenance.start_byte <= anchor.start_byte
+                    and provenance.end_byte >= anchor.end_byte
+                    for provenance in declaration.provenance
+                )
                 for declaration in scopes.scopes
             ):
                 raise ValueError("Supported request scope was not compiled.")
@@ -2577,22 +2670,37 @@ def compile_request_contract(request: str) -> RequestCompilationResult:
         status = RequestCompilationStatus.COVERAGE_FAILURE
         diagnostics.append("supported_request_coverage_failure")
 
+    conflicting_scope = any(
+        any(item.derivation == "DIRECT" for item in declaration.provenance)
+        and any(item.derivation == "PRESERVATION" for item in declaration.provenance)
+        for declaration in scopes.scopes
+    )
+    if conflicting_scope:
+        status = RequestCompilationStatus.CONFLICTING
+        diagnostics.append("conflicting_section_scope_intent")
     if any(item.state is ObligationState.CONFLICTING for item in obligations):
         status = RequestCompilationStatus.CONFLICTING
-        diagnostics.append("conflicting_request_values")
-    elif not obligations and not scopes.scopes and not anchors:
+        if "conflicting_request_values" not in diagnostics:
+            diagnostics.append("conflicting_request_values")
+    elif not conflicting_scope and not obligations and not scopes.scopes and not anchors:
         status = RequestCompilationStatus.NO_SUPPORTED_SEMANTICS
-    elif status is RequestCompilationStatus.EXTRACTION_COMPLETE and _has_invalid_explicit_scale(
-        obligations
+    elif (
+        not conflicting_scope
+        and status is RequestCompilationStatus.EXTRACTION_COMPLETE
+        and (_has_invalid_explicit_scale(obligations))
     ):
         status = RequestCompilationStatus.UNRESOLVED_SUPPORTED
         diagnostics.append("explicit_scale_requires_clarification")
-    elif status is RequestCompilationStatus.EXTRACTION_COMPLETE and any(
-        item.owner_kind is OwnerKind.BINDING
-        and item.field in {"scale_minimum", "scale_maximum"}
-        and item.state is ObligationState.UNRESOLVED
-        and any(provenance.derivation == "DIRECT" for provenance in item.provenance)
-        for item in obligations
+    elif (
+        not conflicting_scope
+        and status is RequestCompilationStatus.EXTRACTION_COMPLETE
+        and any(
+            item.owner_kind is OwnerKind.BINDING
+            and item.field in {"scale_minimum", "scale_maximum"}
+            and item.state is ObligationState.UNRESOLVED
+            and any(provenance.derivation == "DIRECT" for provenance in item.provenance)
+            for item in obligations
+        )
     ):
         status = RequestCompilationStatus.UNRESOLVED_SUPPORTED
         diagnostics.append("scale_interpretation_requires_clarification")
