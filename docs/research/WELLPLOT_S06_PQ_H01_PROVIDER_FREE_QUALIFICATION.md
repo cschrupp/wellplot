@@ -1327,3 +1327,34 @@ capabilities qualified by this provider-free increment. No endpoint,
 credential, or live inference access occurred. DRIFT_CHECK: PASS — close only
 the accepted preservation admission increment and preserve the remaining
 roadmap and operational gates.
+
+## PD-F01 Integrated Authoring Closeout
+
+Independent SOL acceptance: `PD_F01_ACCEPTED_PROVIDER_FREE`, PD-F01 closed,
+architecture KEEP. Base: `2f80754cdf8b3b930999a9ff92621a94a9637f80`.
+Accepted review ZIP SHA-256:
+`966822d634fc7216e70cd401861179a6e5ff0812428a84102fbfbe82cc3e86a3`.
+Production manifest SHA-256:
+`1618e382b6ef603c15371700914fbc856fe5d98fa791a28b231678f8bac20e84`.
+Archive inventory, candidate files and scoped diff matched at closeout.
+Retained results: 48 operation/template tests, 11 scope/preservation tests,
+one existing track-ambiguity regression, static checks, manifest attestation
+and single-engine reachability. Qualification was not repeated.
+
+The original failed demonstration remains unchanged. The provider-free
+continuation resumed from its retained scale-revision YAML. The independently
+inspected persisted delta is one ECGR_STGC physical binding on Main Pass / CBL;
+existing CBL/VDL state was preserved, reload and rendering succeeded, and the
+full PDF contains 76 pages. The one-off persistence observer count was not
+retained; exact single publication is independently covered by the focused
+regression, not established for the real-source continuation. Preserve the
+report and previews for scientific presentation review without treating the
+observations as established renderer defects.
+
+This does not qualify live model competence, generalized hierarchical language
+interpretation, or complete conversational explanation. Preserve Smoke 006
+`SMOKE_FAIL` and separate `ACCEPTABLE_INTERPRETATION`, partial live qualification,
+H01-F01 OPEN/context fit UNVERIFIED, unobserved live PQ-S03, unqualified live
+reconstruction-schema compatibility, deferred combined Main/Repeat composition,
+and all historical S03–S06 progression criteria and dependency edges.
+DRIFT_CHECK: PASS.

@@ -241,6 +241,33 @@ def _binding_signatures(document: object) -> dict[str, tuple[object, ...]]:
     return signatures
 
 
+def test_scoped_scalar_addition_keeps_track_target_out_of_section_scope() -> None:
+    """Compile a scoped scalar addition as one section task and one track target."""
+    from wellplot.agent.code_mode.obligations import OwnerKind, compile_request_contract
+
+    request = "In Main Pass, add ECGR_STGC to the CBL track."
+    compilation = compile_request_contract(request)
+
+    assert compilation.status.value == "EXTRACTION_COMPLETE"
+    assert compilation.diagnostic_codes == ()
+    assert [scope.selector_text for scope in compilation.requirements.scopes.scopes] == [
+        "Main Pass"
+    ]
+    assert [
+        (item.owner_kind, item.owner_ref, item.field, item.value)
+        for item in compilation.requirements.requirements
+    ] == [
+        (OwnerKind.SECTION, "Main Pass", "target", "Main Pass"),
+        (OwnerKind.BINDING, "CBL", "channel", "ECGR_STGC"),
+        (OwnerKind.TRACK, "CBL", "target", "CBL"),
+    ]
+    assert [(item.kind, item.field, item.text) for item in compilation.anchors] == [
+        ("scope", "target", "Main Pass"),
+        ("explicit", "channel", "ECGR_STGC"),
+        ("target", "target", "CBL"),
+    ]
+
+
 def test_notebook_sparse_scalar_addition_uses_compiler_owned_facts(
     repo_tmp_root: Path,
 ) -> None:
@@ -323,6 +350,7 @@ def test_notebook_sparse_scalar_addition_uses_compiler_owned_facts(
     assert result.report_facts["host_stage_evidence"]["persistence"] == "PASS"
     assert result.report_facts["host_stage_evidence"]["reload"] == "PASS"
     assert result.report_facts["host_stage_evidence"]["render"] == "PASS"
+    assert result.report_facts["host_stage_evidence"]["preservation"] == "PASS"
     assert fixture.single_logfile.read_bytes() == source_bytes
 
     after = _document(output)
@@ -372,6 +400,186 @@ def test_notebook_sparse_scalar_addition_uses_compiler_owned_facts(
     assert backend.responses[2]["invocations"][0]["arguments"] == {}
     assert str(REPO_ROOT) not in backend.calls[1][0].user_prompt
     assert "/private/" not in backend.calls[1][0].user_prompt
+
+
+def test_scoped_scalar_addition_uses_existing_track_and_publishes_once(
+    repo_tmp_root: Path,
+) -> None:
+    """Use the established scalar-add operation for one scoped existing track."""
+    fixture = create_mcp_fixture_paths(repo_tmp_root / "scoped-add")
+    source_mapping = yaml.safe_load(fixture.single_logfile.read_text(encoding="utf-8"))
+    section = source_mapping["document"]["layout"]["log_sections"][0]
+    section["title"] = "Main Pass"
+    source_mapping["document"]["bindings"]["channels"] = [
+        item
+        for item in source_mapping["document"]["bindings"]["channels"]
+        if item["channel"] != "GR"
+    ]
+    fixture.single_logfile.write_text(
+        yaml.safe_dump(source_mapping, sort_keys=False), encoding="utf-8"
+    )
+    source_bytes = fixture.single_logfile.read_bytes()
+    output = _new_output_path(fixture.single_logfile)
+    before = _document(fixture.single_logfile)
+    request = "In Main Pass, add GR to the CBL track."
+
+    planner = _plan(
+        section_operations=[
+            {
+                "local_ref": "add_gr_to_cbl",
+                "scope_ref": "main_pass",
+                "verb": "CREATE",
+                "object_kind": "binding",
+                "semantic_ref": "new_gr_on_cbl",
+                "target_clue": "CBL",
+                "field_values": [],
+            }
+        ]
+    )
+    task = planner["section_tasks"][0]
+    task["scope_ref"] = "main_pass"
+    task["existing_section_hint"] = "Main Pass"
+    backend = _SparseNotebookBackend(planner)
+    notebook = DirectNotebookSession(
+        session=AgentSession(
+            compiler=create_canonical_compile_facade(backend=backend, server_root=REPO_ROOT),
+            config=AgentSessionConfig(timeout_seconds=30, temperature=0, max_output_tokens=4096),
+        ),
+        provider="provider-free-test-double",
+        model="provider-free-test-double",
+        credential_source=None,
+        server_root=REPO_ROOT,
+    )
+    publications: list[Path] = []
+    persist = mcp_service.persist_authoring_document
+
+    def observe_persist(*args: object, logfile_path: Path, **kwargs: object) -> object:
+        result = persist(*args, logfile_path=logfile_path, **kwargs)
+        publications.append(logfile_path)
+        return result
+
+    with patch.object(mcp_service, "persist_authoring_document", observe_persist):
+        result = asyncio.run(notebook.revise(feedback=request, logfile_path=output))
+
+    assert result.report_facts["success"] is True, json.dumps(result.report_facts, indent=2)
+    assert result.report_facts["changed"] is True
+    assert publications == [output]
+    assert [model.__name__ for _, model in backend.calls] == [
+        "_PlannerWirePlan",
+        "SparseOperationBatchResponse",
+    ]
+    assert result.response_agent_status == "not_requested"
+    assert result.report_preview_png.startswith(b"\x89PNG\r\n\x1a\n")
+    assert result.section_preview_png.startswith(b"\x89PNG\r\n\x1a\n")
+    assert result.report_facts["host_stage_evidence"]["persistence"] == "PASS"
+    assert result.report_facts["host_stage_evidence"]["reload"] == "PASS"
+    assert result.report_facts["host_stage_evidence"]["render"] == "PASS"
+    assert result.report_facts["host_stage_evidence"]["preservation"] == "PASS"
+    assert fixture.single_logfile.read_bytes() == source_bytes
+
+    after = _document(output)
+    (created_section, created_track, added) = next(
+        (section, track, binding)
+        for section in after.sections
+        for track in section.tracks
+        for binding in track.bindings
+        if binding.channel == "GR"
+    )
+    assert (created_section.title, created_track.title) == ("Main Pass", "CBL")
+    assert added.physical_ref is not None
+    assert added.physical_ref.address == LASChannelAddress(curve_index=3)
+    assert Path(added.physical_ref.source_id).resolve() == fixture.las_path.resolve()
+    assert (
+        added.physical_ref.source_sha256
+        == hashlib.sha256(fixture.las_path.read_bytes()).hexdigest()
+    )
+
+    before_signatures = _binding_signatures(before)
+    after_signatures = _binding_signatures(after)
+    assert before_signatures == {
+        key: value for key, value in after_signatures.items() if key in before_signatures
+    }
+
+    loaded = load_logfile(output, allowed_root=REPO_ROOT)
+    datasets, _ = load_datasets_for_logfile(loaded, base_dir=output.parent, allowed_root=REPO_ROOT)
+    selected = datasets[created_section.id].get_channel(added.physical_ref)
+    assert selected.depth.tolist() == [1000.0 + 2.0 * index for index in range(11)]
+    assert selected.values.tolist() == [70.0 + 2.0 * index for index in range(11)]
+
+    sparse_payload = json.loads(backend.calls[1][0].user_prompt)
+    (descriptor,) = sparse_payload["operation_descriptors"]
+    (invocation,) = backend.responses[1]["invocations"]
+    assert descriptor["family"] == "add_scalar_curve"
+    assert invocation["operation_handle"] == descriptor["operation_handle"]
+    assert invocation["arguments"] == {}
+
+
+def test_scoped_scalar_addition_rejects_ambiguous_track_without_publication(
+    repo_tmp_root: Path,
+) -> None:
+    """Ambiguous existing track identity fails closed before specialist work."""
+    fixture = create_mcp_fixture_paths(repo_tmp_root / "scoped-add-ambiguous")
+    source_mapping = yaml.safe_load(fixture.single_logfile.read_text(encoding="utf-8"))
+    section = source_mapping["document"]["layout"]["log_sections"][0]
+    section["title"] = "Main Pass"
+    section["tracks"][0]["title"] = "CBL"
+    source_mapping["document"]["bindings"]["channels"] = [
+        item
+        for item in source_mapping["document"]["bindings"]["channels"]
+        if item["channel"] != "GR"
+    ]
+    fixture.single_logfile.write_text(
+        yaml.safe_dump(source_mapping, sort_keys=False), encoding="utf-8"
+    )
+    source_bytes = fixture.single_logfile.read_bytes()
+    output = _new_output_path(fixture.single_logfile)
+    request = "In Main Pass, add GR to the CBL track."
+    planner = _plan(
+        section_operations=[
+            {
+                "local_ref": "add_gr_to_cbl",
+                "scope_ref": "main_pass",
+                "verb": "CREATE",
+                "object_kind": "binding",
+                "semantic_ref": "new_gr_on_cbl",
+                "target_clue": "CBL",
+                "field_values": [],
+            }
+        ]
+    )
+    task = planner["section_tasks"][0]
+    task["scope_ref"] = "main_pass"
+    task["existing_section_hint"] = "Main Pass"
+    backend = _SparseNotebookBackend(planner)
+    notebook = DirectNotebookSession(
+        session=AgentSession(
+            compiler=create_canonical_compile_facade(backend=backend, server_root=REPO_ROOT),
+            config=AgentSessionConfig(timeout_seconds=30, temperature=0, max_output_tokens=4096),
+        ),
+        provider="provider-free-test-double",
+        model="provider-free-test-double",
+        credential_source=None,
+        server_root=REPO_ROOT,
+    )
+    publications: list[Path] = []
+    persist = mcp_service.persist_authoring_document
+
+    def observe_persist(*args: object, logfile_path: Path, **kwargs: object) -> object:
+        result = persist(*args, logfile_path=logfile_path, **kwargs)
+        publications.append(logfile_path)
+        return result
+
+    with patch.object(mcp_service, "persist_authoring_document", observe_persist):
+        result = asyncio.run(notebook.revise(feedback=request, logfile_path=output))
+
+    assert result.report_facts["success"] is False
+    assert [item["code"] for item in result.report_facts["compilation"]["diagnostics"]] == [
+        "track_target_ambiguous"
+    ]
+    assert [model.__name__ for _, model in backend.calls] == ["_PlannerWirePlan"]
+    assert publications == []
+    assert fixture.single_logfile.read_bytes() == source_bytes
+    assert output.read_bytes() == source_bytes
 
 
 def test_sparse_ambiguous_dlis_add_clarifies_then_persists_exact_choice(

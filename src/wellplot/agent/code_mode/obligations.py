@@ -518,9 +518,11 @@ _SCALAR_TRACK_SHORTHAND_RE = re.compile(
     r"\s*\.?\s*"
 )
 _ADD_CHANNEL_TO_TRACK_RE = re.compile(
-    r"\s*(?i:add)\s+(?:(?i:physical)\s+)?"
+    r"\s*(?:(?i:in)\s+(?:(?i:the)\s+)?"
+    r"(?P<section>(?i:Main\s+Pass|Repeat\s+Pass))\s*,\s*)?"
+    r"(?i:add)\s+(?:(?i:physical)\s+)?"
     r"(?P<channel>[A-Z][A-Z0-9_]{1,11})\s+(?i:to)\s+(?:(?i:the)\s+)?"
-    r"(?P<track>[A-Z][A-Za-z0-9_-]*)\s*\.?\s*",
+    r"(?P<track>[A-Z][A-Za-z0-9_-]*)(?:\s+(?i:track))?\s*\.?\s*",
     re.IGNORECASE,
 )
 _CREATE_NAMED_TRACK_WITH_CHANNEL_RE = re.compile(
@@ -1199,7 +1201,7 @@ def extract_supported_anchors(request: str) -> tuple[SupportedAnchor, ...]:
         )
     add_binding = _ADD_CHANNEL_TO_TRACK_RE.fullmatch(request)
     if add_binding is not None:
-        return tuple(
+        anchors = [
             SupportedAnchor(
                 text=request[start:end],
                 start_byte=_byte_offset(request, start),
@@ -1212,7 +1214,20 @@ def extract_supported_anchors(request: str) -> tuple[SupportedAnchor, ...]:
                 ("target", "target", "track"),
             )
             for start, end in (add_binding.span(group),)
-        )
+        ]
+        if add_binding["section"] is not None:
+            start, end = add_binding.span("section")
+            anchors.append(
+                SupportedAnchor(
+                    text=request[start:end],
+                    start_byte=_byte_offset(request, start),
+                    end_byte=_byte_offset(request, end),
+                    kind="scope",
+                    field="target",
+                    family="section_scope",
+                )
+            )
+        return tuple(sorted(anchors, key=lambda item: (item.start_byte, item.end_byte)))
     shorthand = _SCALAR_TRACK_SHORTHAND_RE.fullmatch(request)
     if shorthand is not None:
         start, end = shorthand.span("channel")
@@ -1423,7 +1438,7 @@ def extract_supported_obligations(request: str) -> tuple[RequestObligation, ...]
     add_binding = _ADD_CHANNEL_TO_TRACK_RE.fullmatch(request)
     if add_binding is not None:
         track = add_binding["track"].strip()
-        return (
+        obligations = [
             _make_obligation(
                 request=request,
                 request_sha256=request_sha256,
@@ -1444,7 +1459,22 @@ def extract_supported_obligations(request: str) -> tuple[RequestObligation, ...]
                 field="target",
                 value=track,
             ),
-        )
+        ]
+        if add_binding["section"] is not None:
+            section = add_binding["section"].strip()
+            obligations.append(
+                _make_obligation(
+                    request=request,
+                    request_sha256=request_sha256,
+                    match=_re_span_match(request, *add_binding.span("section")),
+                    kind=ObligationKind.TARGET_REFERENCE,
+                    owner_kind=OwnerKind.SECTION,
+                    owner_ref=section,
+                    field="target",
+                    value=section,
+                )
+            )
+        return tuple(sorted(obligations, key=lambda item: item.start_byte))
     # These complete clauses cannot authorize a subset of a more complex request.
     shorthand = _SCALAR_TRACK_SHORTHAND_RE.fullmatch(request)
     if shorthand is not None:
@@ -2282,9 +2312,9 @@ def _request_scope_declarations(
 ) -> ScopeDeclarationSet:
     """Extract independently named request scopes before planner output exists."""
     if (
-        _ADD_CHANNEL_TO_TRACK_RE.fullmatch(request) is not None
-        or _CREATE_NAMED_TRACK_WITH_CHANNEL_RE.fullmatch(request) is not None
-    ):
+        (add_binding := _ADD_CHANNEL_TO_TRACK_RE.fullmatch(request)) is not None
+        and add_binding["section"] is None
+    ) or _CREATE_NAMED_TRACK_WITH_CHANNEL_RE.fullmatch(request) is not None:
         return ScopeDeclarationSet()
     if _CURVE_CREATION_START_RE.match(request) or _EXPLICIT_BASELINE_SPLIT_RE.fullmatch(request):
         return ScopeDeclarationSet()
@@ -2386,7 +2416,9 @@ def _request_scope_declarations(
     }
     pass_scope_spans = tuple(match.span("name") for match in pass_scope_matches)
     targets = (
-        list(_SECTION_TARGET_RE.finditer(request))
+        []
+        if add_binding is not None
+        else list(_SECTION_TARGET_RE.finditer(request))
         + list(_SECTION_IN_COMMA_TARGET_RE.finditer(request))
         + list(_SECTION_TO_TARGET_RE.finditer(request))
         + list(_SECTION_POSSESSIVE_TRACK_TARGET_RE.finditer(request))

@@ -3597,3 +3597,24 @@ explanation and subsequent refinement remain product requirements and are not
 claimed qualified by these provider-free tests. DRIFT_CHECK: PASS — close the
 accepted preservation admission increment without changing parent S06 gates or
 claiming live/product qualification beyond retained evidence.
+
+### PD-F01 Integrated Authoring Closeout
+
+SOL disposition: `PD_F01_ACCEPTED_PROVIDER_FREE`; integrated authoring
+demonstrated. PD-F01 is closed and architecture remains KEEP. The predecessor
+already assigned a track target to section ownership; the preservation-only
+generic target merge added a false independent section scope. The bounded
+add-channel-to-track grammar keeps section, track and binding ownership
+distinct without weakening planner coverage or authorizing a generalized
+classifier. Existing `add_scalar_curve`, host-issued operation handles and
+physical resolution remain authoritative. Ambiguous track identity fails
+before specialist dispatch and persistence.
+
+Template instantiation, CBL scale revision and ECGR_STGC addition demonstrate
+persisted scientific state continuity through the canonical workflow, not
+uninterrupted conversational memory or live competence. See the
+[qualification closeout](research/WELLPLOT_S06_PQ_H01_PROVIDER_FREE_QUALIFICATION.md#pd-f01-integrated-authoring-closeout).
+The original failed demonstration and presentation observations are retained.
+Parent `well_log_os-bdn.7` stays IN_PROGRESS; S03–S06 criteria and dependencies
+and the historical response-role 4/6 result are unchanged. No live execution
+is authorized. DRIFT_CHECK: PASS.

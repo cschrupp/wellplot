@@ -19,7 +19,7 @@
     "src/wellplot/agent/code_mode/capability_safety.py": "569503a5cc0ecf57ba04e47dba57ca3e5b57e6dd5f6af3d2d4945eb799e38568",
     "src/wellplot/agent/code_mode/enrichment.py": "3fbf35bac2d5829412fb3726e4d836f27d9be718fa7d1d6d153330321afc10d7",
     "src/wellplot/agent/code_mode/facade.py": "ddf22a8cc63f386a574afaba43c4b2c50c0fdab5b267c10c8225a105bd5b6ac8",
-    "src/wellplot/agent/code_mode/obligations.py": "9e9eb6cd6749b341ecbe2e4a2e7297ec8c841fcea7f76a006c686ffc5e57367d",
+    "src/wellplot/agent/code_mode/obligations.py": "e11e38d630b65d93bc66187c3d307c6a4a1e7614abd6ae4b59ecfab7b2137240",
     "src/wellplot/agent/code_mode/planner.py": "9733c9dd5637a4b8934a26d5240d69e17619a31dc44e2f3a01986ceb8645ca00",
     "src/wellplot/agent/code_mode/report_boundary_safety.py": "3d31c698141e56a18519f510a7f1b128592f78715f7756979baa028b6f83ef18",
     "src/wellplot/agent/code_mode/section_leaf_safety.py": "008cf45794cfb1372f77b7e300db311d8dc58123de0c429146057f6fc51331b4",
