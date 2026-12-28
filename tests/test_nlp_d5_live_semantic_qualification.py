@@ -155,10 +155,11 @@ def test_mixed_role_counting_backend_captures_canonical_provider_requests(
     backend = adapter.inner.call_source.backends[0]
     d5_ledger = d5.D5LogicalCallLedger(max_logical_calls=3, max_physical_attempts=3)
     d5_ledger.begin_turn("mixed-smoke")
-    adapter.observer.callback = d5_ledger.physical_attempt
-    backend.call_started = d5_ledger.record_d4_event
-    backend.call_completed = d5_ledger.record_d4_event
-    backend.call_aborted = d5_ledger.record_d4_event
+    adapter.set_active_turn("mixed-smoke")
+    adapter.bind_call_started(d5_ledger.record_d4_event)
+    adapter.bind_call_completed(d5_ledger.record_d4_event)
+    adapter.bind_call_aborted(d5_ledger.record_d4_event)
+    adapter.bind_physical_attempt(d5_ledger.physical_attempt)
 
     async def generate_roles() -> None:
         for response_model in (
@@ -230,6 +231,232 @@ def test_mixed_role_counting_backend_captures_canonical_provider_requests(
     assert d5_ledger.logical_calls == 3
     assert d5_ledger.physical_attempts == 3
     assert adapter.inner.call_source.backends[0].delegate.client.max_retries == 0
+
+
+def test_native_planner_correction_reuses_shared_transport_with_fresh_authority(
+    tmp_path: Path,
+) -> None:
+    """Corrected planner calls reserve new logical authority before HTTP delivery."""
+    from tests.test_code_mode_planner import _plan_payload
+
+    valid_plan = _plan_payload()
+    invalid_plan = json.loads(json.dumps(valid_plan))
+    invalid_plan["section_tasks"][0]["capability_ids"].append("binding.curve")
+    wire_responses = [invalid_plan, valid_plan]
+    http_exchanges: list[dict[str, str]] = []
+    model_io: list[dict[str, Any]] = []
+    lifecycle: list[dict[str, object]] = []
+
+    async def respond(request: httpx.Request) -> httpx.Response:
+        request_body = request.content
+        payload = wire_responses[len(http_exchanges)]
+        response_body = json.dumps(
+            {
+                "choices": [
+                    {
+                        "message": {"role": "assistant", "content": json.dumps(payload)},
+                        "finish_reason": "stop",
+                    }
+                ],
+                "usage": {"prompt_tokens": 17, "completion_tokens": 9, "total_tokens": 26},
+            }
+        )
+        http_exchanges.append(
+            {
+                "request_body": request_body.decode("utf-8"),
+                "request_sha256": hashlib.sha256(request_body).hexdigest(),
+                "response_body": response_body,
+                "response_sha256": hashlib.sha256(response_body.encode("utf-8")).hexdigest(),
+            }
+        )
+        return httpx.Response(200, content=response_body, request=request)
+
+    def client_factory(observer: d5._PhysicalAttemptObserver) -> httpx.AsyncClient:
+        client = httpx.AsyncClient(
+            transport=httpx.MockTransport(respond),
+            event_hooks={"request": [observer.on_request], "response": [observer.on_response]},
+        )
+        client._platform = "Linux"
+        return client
+
+    adapter = d5.create_live_adapter(
+        repo_root=REPO_ROOT,
+        artifact_root=tmp_path,
+        api_key="provider-free-test-token",
+        project_config=PROJECT_CONFIG,
+        base_url="http://mock.invalid/v1",
+        model="qwen4-test-model",
+        provider_name="openai_compat",
+        request_options={
+            "chat_template_kwargs": {"enable_thinking": False},
+            "reasoning_effort": "off",
+        },
+        max_retries_override=0,
+        logical_call_ceiling=2,
+        mixed_role_observation=True,
+        mixed_role_max_output_tokens=4096,
+        http_client_factory=client_factory,
+    )
+    ledger = d5.D5LogicalCallLedger(
+        max_logical_calls=2,
+        max_physical_attempts=2,
+        role_call_limits={
+            "planner": 2,
+            "report_worker": 0,
+            "section_worker": 0,
+            "response_agent": 0,
+        },
+    )
+    ledger.begin_turn("native-correction")
+    adapter.set_active_turn("native-correction")
+
+    def record_start(event: dict[str, Any]) -> None:
+        lifecycle.append({"event": "logical_call_started", "index": event["index"]})
+        ledger.record_d4_event(event)
+
+    def record_completion(event: dict[str, Any]) -> None:
+        lifecycle.append(
+            {
+                "event": "logical_call_completed",
+                "index": event["index"],
+                "outcome": event["outcome"],
+            }
+        )
+        ledger.record_d4_event(event)
+
+    adapter.bind_call_started(record_start)
+    adapter.bind_call_completed(record_completion)
+    adapter.bind_call_aborted(ledger.record_d4_event)
+    adapter.bind_physical_attempt(ledger.physical_attempt)
+    adapter.bind_model_io(model_io.append)
+    planner = adapter.inner.session.session.compiler.dependencies.planner
+    client = adapter.inner.call_source.backends[0].delegate.client
+    rejected_attempts: list[dict[str, str]] = []
+    trace_events: list[dict[str, Any]] = []
+
+    async def run_correction() -> None:
+        try:
+            result = await planner.plan(
+                request="Build a section.",
+                mode="reconstruct",
+                timeout_seconds=5,
+                temperature=0.0,
+                max_output_tokens=4096,
+            )
+            assert result.section_tasks[0].capability_ids == (
+                "section.log_plot",
+                "track.normal",
+                "binding.curve",
+            )
+            trace_events.extend(adapter.consume_planner_trace_events())
+            assert sum(event["event"] == "PLANNER_GENERATION_PASS" for event in trace_events) == 2
+            assert any(
+                event.get("event") == "SEMANTIC_PLAN_VALIDATION_FAIL"
+                and event.get("code") == "duplicate_capability"
+                for event in trace_events
+            )
+            assert len(http_exchanges) == 2
+            assert [row["event"] for row in lifecycle] == [
+                "logical_call_started",
+                "logical_call_completed",
+                "logical_call_started",
+                "logical_call_completed",
+            ]
+            assert [row["index"] for row in lifecycle] == [1, 1, 2, 2]
+            assert [row["outcome"] for row in ledger.calls] == ["completed", "completed"]
+            assert [row["physical_attempt_count"] for row in ledger.calls] == [1, 1]
+            assert [row["reserved_turn_id"] for row in ledger.calls] == [
+                "native-correction",
+                "native-correction",
+            ]
+            assert ledger.calls_by_role == {
+                "planner": 2,
+                "report_worker": 0,
+                "section_worker": 0,
+                "response_agent": 0,
+            }
+            assert ledger.logical_calls == ledger.physical_attempts == 2
+            with pytest.raises(
+                d5.D5CallCapExceeded, match="planner logical call limit 2"
+            ) as cap_error:
+                ledger.reserve("planner")
+            rejected_attempts.append(
+                {"kind": "third_planner_generation", "error": str(cap_error.value)}
+            )
+            assert adapter.observer.active_logical_index is None
+            assert len([row for row in model_io if row["event"] == "physical_request"]) == 2
+            assert len([row for row in model_io if row["event"] == "physical_response"]) == 2
+            assert all(row["role"] == "planner" for row in model_io)
+            requests = [json.loads(item["request_body"]) for item in http_exchanges]
+            assert all(
+                item["response_format"]["json_schema"]["name"] == "PlannerWirePlan"
+                for item in requests
+            )
+            assert "duplicate_capability" in requests[1]["messages"][1]["content"]
+
+            unowned_request = httpx.Request(
+                "POST", "http://mock.invalid/v1/chat/completions", content=b"{}"
+            )
+            with pytest.raises(d5.D5HarnessError, match="no active logical call") as unowned_error:
+                await adapter.observer.on_request(unowned_request)
+            rejected_attempts.append(
+                {
+                    "kind": "no_active_logical_call",
+                    "error": str(unowned_error.value),
+                    "request_sha256": hashlib.sha256(unowned_request.content).hexdigest(),
+                }
+            )
+
+            stale = d4._ACTIVE_LOGICAL_CALL.set(
+                {
+                    "index": 1,
+                    "generation_role": "planner",
+                    "provider": d5.EXPECTED_PROVIDER,
+                    "model": "qwen4-test-model",
+                }
+            )
+            stale_request = httpx.Request(
+                "POST", "http://mock.invalid/v1/chat/completions", content=b"{}"
+            )
+            try:
+                with pytest.raises(
+                    d5.D5CallCapExceeded, match="closed logical call"
+                ) as stale_error:
+                    await adapter.observer.on_request(stale_request)
+            finally:
+                d4._ACTIVE_LOGICAL_CALL.reset(stale)
+            rejected_attempts.append(
+                {
+                    "kind": "completed_logical_call_reuse",
+                    "error": str(stale_error.value),
+                    "request_sha256": hashlib.sha256(stale_request.content).hexdigest(),
+                }
+            )
+
+            assert len(http_exchanges) == 2
+            evidence = {
+                "test": (
+                    "test_native_planner_correction_reuses_shared_transport_with_fresh_authority"
+                ),
+                "http_exchanges": http_exchanges,
+                "logical_lifecycle": lifecycle,
+                "logical_ledger": ledger.calls,
+                "model_io": model_io,
+                "planner_trace": trace_events,
+                "rejected_attempts": rejected_attempts,
+                "counts": {
+                    "logical_generations": ledger.logical_calls,
+                    "physical_attempts": ledger.physical_attempts,
+                    "transport_deliveries": len(http_exchanges),
+                },
+            }
+            (tmp_path / "native-correction-transport-evidence.json").write_text(
+                json.dumps(evidence, indent=2, sort_keys=True) + "\n", encoding="utf-8"
+            )
+        finally:
+            await client.close()
+
+    asyncio.run(run_correction())
 
 
 def _require_local_d5_sources() -> None:

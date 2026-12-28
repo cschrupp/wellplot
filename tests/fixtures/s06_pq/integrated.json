@@ -1,0 +1,31 @@
+{
+  "profile_id": "PD-F01-INTEGRATED",
+  "production_manifest_sha256": "1618e382b6ef603c15371700914fbc856fe5d98fa791a28b231678f8bac20e84",
+  "context_fit": "UNVERIFIED",
+  "source": {
+    "path": "workspace/tutorials/agent_cbl_log_example_from_prompt/CBL_Main.dlis",
+    "sha256": "3ceb9100fd654d710155672a50a9e0f24ce9705db6ef8e424140f29bd02131f7"
+  },
+  "seed": {
+    "path": "workspace/evaluations/.archive-staging/s06-product-demo/initial.log.yaml",
+    "sha256": "458e4d9d018ac5b0adad899f06d67927f0be9c31547f5312bd00a90516b6d192"
+  },
+  "template": {
+    "path": "workspace/tutorials/agent_cbl_log_example_from_prompt/base.template.yaml",
+    "sha256": "879df57eed920cd8cf99c5bdbc5ad1eb5d703dcb23262e073ece1848142d9ed8"
+  },
+  "cases": [
+    {
+      "case_id": "composition",
+      "request": "Create a cement-bond logging section named Main Pass from CBL_Main.dlis with a depth reference track and a CBL amplitude curve. Use the VDL channel."
+    },
+    {
+      "case_id": "scale",
+      "request": "In the Main Pass, set CBL curve scale to a linear 0 to 100 scale in mV. Leave the Existing Reference section and all other content unchanged."
+    },
+    {
+      "case_id": "addition",
+      "request": "In Main Pass, add ECGR_STGC to the CBL track."
+    }
+  ]
+}

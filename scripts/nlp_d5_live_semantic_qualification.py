@@ -110,6 +110,15 @@ SMOKE_SCHEMA_PROBE_TURN_ID = "A10-SEM-ADAPT-01-SCHEMA-PROBE"
 CBL_NOTEBOOK_SMOKE_MODE = "cbl_construct_engineering"
 S06_PQ_NOTEBOOK_SMOKE_MODE = "s06_pq_provider_compatibility"
 S06_PQ_NOTEBOOK_SMOKE_ROUTE = "s06-pq"
+INTEGRATED_NOTEBOOK_SMOKE_MODE = "integrated_product_demo"
+INTEGRATED_PROFILE_PATH = Path("tests/fixtures/s06_pq/integrated.json")
+INTEGRATED_PROFILE_SHA256 = "514cdc9ae6625261bf10d87b62d224291a872632b4e866c2f3e8ea1dd675f265"
+INTEGRATED_ROLE_LIMITS = {
+    "planner": 2,
+    "section_worker": 2,
+    "report_worker": 0,
+    "response_agent": 0,
+}
 S06_PQ_PROFILE_PATH = Path("tests/fixtures/s06_pq/profile.json")
 S06_PQ_PROFILE_SHA256 = "9a2afb0b4f248f33067906dd67e42a9a0b0552699f7f078f548eefb22cf0bd2d"
 S06_PQ_FIXTURE_ROOT = Path("tests/fixtures/s06_pq")
@@ -1098,11 +1107,14 @@ class D5Authorization:
             if self.notebook_smoke_mode not in {
                 CBL_NOTEBOOK_SMOKE_MODE,
                 S06_PQ_NOTEBOOK_SMOKE_MODE,
+                INTEGRATED_NOTEBOOK_SMOKE_MODE,
             }:
                 raise D5StaticPreflightError("unknown notebook-smoke authorization mode")
             selected_limits = (
                 CBL_NOTEBOOK_SMOKE_ROLE_LIMITS
                 if self.notebook_smoke_mode == CBL_NOTEBOOK_SMOKE_MODE
+                else INTEGRATED_ROLE_LIMITS
+                if self.notebook_smoke_mode == INTEGRATED_NOTEBOOK_SMOKE_MODE
                 else S06_PQ_ROLE_LIMITS
             )
             selected_logical_ceiling = (
@@ -1314,7 +1326,8 @@ class D5Authorization:
         planner_smoke_profile = str(value.get("planner_smoke_profile", ""))
         cbl_scientific_mode = str(value.get("cbl_scientific_mode", ""))
         uses_cbl_thinking_controls = (
-            notebook_smoke_mode in (CBL_NOTEBOOK_SMOKE_MODE, S06_PQ_NOTEBOOK_SMOKE_MODE)
+            notebook_smoke_mode
+            in (CBL_NOTEBOOK_SMOKE_MODE, S06_PQ_NOTEBOOK_SMOKE_MODE, INTEGRATED_NOTEBOOK_SMOKE_MODE)
             or cbl_scientific_mode == CBL_SCIENTIFIC_MODE
             or planner_smoke_profile == QWEN4_PLANNER_SCHEMA_PROFILE
         )
@@ -1655,7 +1668,8 @@ def _authorized_thinking_controls(authorization: D5Authorization) -> dict[str, o
     """Validate and return the bounded control profile selected by authority."""
     if (
         authorization.notebook_smoke_mode == CBL_NOTEBOOK_SMOKE_MODE
-        or authorization.notebook_smoke_mode == S06_PQ_NOTEBOOK_SMOKE_MODE
+        or authorization.notebook_smoke_mode
+        in {S06_PQ_NOTEBOOK_SMOKE_MODE, INTEGRATED_NOTEBOOK_SMOKE_MODE}
         or authorization.cbl_scientific_mode == CBL_SCIENTIFIC_MODE
         or authorization.planner_smoke_profile == QWEN4_PLANNER_SCHEMA_PROFILE
     ):
@@ -1916,6 +1930,7 @@ def _default_smoke_static_checks(
     if mode in {
         CBL_NOTEBOOK_SMOKE_MODE,
         S06_PQ_NOTEBOOK_SMOKE_MODE,
+        INTEGRATED_NOTEBOOK_SMOKE_MODE,
         QWEN4_PLANNER_SCHEMA_MODE,
     }:
         _validate_runtime_defaults_pins(
@@ -1926,7 +1941,11 @@ def _default_smoke_static_checks(
     current = _git(repo_root, "rev-parse", "HEAD")
     if current != authorization.implementation_checkpoint:
         raise D5StaticPreflightError("implementation checkpoint mismatch")
-    if mode in {CBL_NOTEBOOK_SMOKE_MODE, S06_PQ_NOTEBOOK_SMOKE_MODE}:
+    if mode in {
+        CBL_NOTEBOOK_SMOKE_MODE,
+        S06_PQ_NOTEBOOK_SMOKE_MODE,
+        INTEGRATED_NOTEBOOK_SMOKE_MODE,
+    }:
         current_worktree = _git_porcelain_raw(repo_root)
         if hashlib.sha256(current_worktree.encode("utf-8")).hexdigest() != (
             authorization.notebook_smoke_worktree_porcelain_sha256
@@ -1975,6 +1994,7 @@ def _default_smoke_static_checks(
         in {
             CBL_NOTEBOOK_SMOKE_MODE,
             S06_PQ_NOTEBOOK_SMOKE_MODE,
+            INTEGRATED_NOTEBOOK_SMOKE_MODE,
             QWEN4_PLANNER_SCHEMA_MODE,
         }
         else EXPECTED_MODEL
@@ -2018,6 +2038,7 @@ def _default_smoke_static_checks(
         "canonical_schema_behavior_probe": _schema_probe_bundle_sha256(),
         CBL_NOTEBOOK_SMOKE_MODE: _cbl_notebook_smoke_schema_bundle_sha256(),
         S06_PQ_NOTEBOOK_SMOKE_MODE: _cbl_notebook_smoke_schema_bundle_sha256(),
+        INTEGRATED_NOTEBOOK_SMOKE_MODE: _integrated_schema_sha256(),
         QWEN4_PLANNER_SCHEMA_MODE: _planner_wire_schema_sha256(),
         **{
             name: _sha256_json(_specialist_smoke_model(role).model_json_schema())
@@ -2054,6 +2075,7 @@ def _default_smoke_static_checks(
             in {
                 CBL_NOTEBOOK_SMOKE_MODE,
                 S06_PQ_NOTEBOOK_SMOKE_MODE,
+                INTEGRATED_NOTEBOOK_SMOKE_MODE,
                 QWEN4_PLANNER_SCHEMA_MODE,
             }
             else THINKING_CONTROL_OPTIONS_SHA256
@@ -2132,6 +2154,69 @@ def _s06_pq_notebook_smoke_harness_sha256(repo_root: Path) -> str:
             "shared_notebook_smoke_harness_sha256": _notebook_smoke_harness_sha256(repo_root),
             "s06_pq_components": extra,
         }
+    )
+
+
+def _integrated_schema_sha256() -> str:
+    from wellplot.agent.code_mode.semantic_actions import SparseOperationBatchResponse
+
+    return _sha256_json(
+        {
+            "mixed_role_bundle": _cbl_notebook_smoke_schema_bundle_sha256(),
+            "sparse": SparseOperationBatchResponse.model_json_schema(),
+        }
+    )
+
+
+def _load_integrated_profile(repo_root: Path, authorization: D5Authorization) -> dict[str, Any]:
+    path = repo_root / INTEGRATED_PROFILE_PATH
+    _assert_hash(path, INTEGRATED_PROFILE_SHA256, "frozen integrated profile")
+    _assert_hash(path, authorization.notebook_smoke_proposal_sha256, "integrated profile")
+    profile = json.loads(path.read_text(encoding="utf-8"))
+    pq_path = repo_root / S06_PQ_PROFILE_PATH
+    _assert_hash(pq_path, S06_PQ_PROFILE_SHA256, "runtime foundation")
+    profile["runtime"] = json.loads(pq_path.read_text(encoding="utf-8"))["runtime"]
+    runtime = profile["runtime"]
+    _assert_hash(
+        repo_root / d4.D5_PRODUCTION_MANIFEST_PATH,
+        profile["production_manifest_sha256"],
+        "production manifest",
+    )
+    for key in ("source", "seed", "template"):
+        artifact = profile[key]
+        _assert_hash(repo_root / artifact["path"], artifact["sha256"], key)
+    if authorization.notebook_smoke_mode != INTEGRATED_NOTEBOOK_SMOKE_MODE:
+        raise D5StaticPreflightError("authority is not for the integrated profile")
+    if (
+        authorization.notebook_smoke_harness_sha256 != _notebook_smoke_harness_sha256(repo_root)
+        or authorization.minimum_context_size != runtime["context_tokens"]
+        or dict(authorization.endpoint_identity) != runtime["endpoint_identity"]
+        or authorization.runtime_defaults_sha256 != runtime["runtime_defaults_sha256"]
+        or not re.fullmatch(r"HA-INTEGRATED-PRODUCT-[A-Z0-9-]+", authorization.authorization_id)
+        or not re.fullmatch(r"wellplot-integrated-product-[a-z0-9-]+", authorization.campaign_id)
+    ):
+        raise D5StaticPreflightError("integrated profile authority mismatch")
+    return profile
+
+
+def _default_integrated_static_checks(
+    repo_root: Path, authorization: D5Authorization, paths: EvidencePaths
+) -> dict[str, Any]:
+    canonical = Path("/home/user/projects/well_log_os")
+    if (
+        repo_root.resolve() != canonical
+        or Path(_git(repo_root, "rev-parse", "--show-toplevel")).resolve() != canonical
+        or paths.root.resolve() != canonical / "workspace/evaluations" / authorization.campaign_id
+    ):
+        raise D5StaticPreflightError("integrated demonstration must use canonical custody")
+    _load_integrated_profile(repo_root, authorization)
+    return _default_smoke_static_checks(
+        repo_root,
+        authorization,
+        paths,
+        expected_schema_sha256=_integrated_schema_sha256(),
+        mode=INTEGRATED_NOTEBOOK_SMOKE_MODE,
+        expected_sdk_max_retries=0,
     )
 
 
@@ -3418,7 +3503,7 @@ class EvidencePaths:
 
     def notebook_case_dir(self, case_id: str) -> Path:
         """Return the case directory for one fixed S06 PQ profile case."""
-        if case_id not in S06_PQ_CASE_IDS:
+        if case_id not in (*S06_PQ_CASE_IDS, "composition", "scale", "addition"):
             raise D5HarnessError("unknown S06 PQ case identity")
         return self.notebook_cases_root / case_id.lower().replace("-", "_")
 
@@ -5146,6 +5231,7 @@ class D5LogicalCallLedger:
                 "compilation_phase": selected_phase,
                 "physical_attempt_count": 0,
                 "outcome": "reserved",
+                "reserved_turn_id": self.active_turn_id,
             }
         )
         if selected_phase is not None:
@@ -5160,6 +5246,10 @@ class D5LogicalCallLedger:
         if logical_index < 1 or logical_index > self.logical_calls:
             raise D5HarnessError("physical attempt references unknown logical call")
         row = self.calls[logical_index - 1]
+        if row["outcome"] != "reserved":
+            raise D5CallCapExceeded("physical attempt references a closed logical call")
+        if row.get("reserved_turn_id") != self.active_turn_id:
+            raise D5CallCapExceeded("physical attempt belongs to a different turn")
         if self.planner_first_pass and row["physical_attempt_count"] > 0:
             raise D5CallCapExceeded("first-pass request forbids SDK retries")
         next_attempt = self.physical_attempts + 1
@@ -6503,7 +6593,11 @@ class _ObservedLiveAdapter:
 
         def wrapped(event: dict[str, Any]) -> None:
             self.observer.logical_call_completed(event)
-            callback(event)
+            try:
+                callback(event)
+            finally:
+                if self.observer.active_logical_index == event.get("index"):
+                    self.observer.active_logical_index = None
 
         self.inner.bind_call_completed(wrapped)
 
@@ -6512,7 +6606,11 @@ class _ObservedLiveAdapter:
 
         def wrapped(event: dict[str, Any]) -> None:
             self.observer.logical_call_aborted(event)
-            callback(event)
+            try:
+                callback(event)
+            finally:
+                if self.observer.active_logical_index == event.get("index"):
+                    self.observer.active_logical_index = None
 
         self.inner.bind_call_aborted(wrapped)
 
@@ -6943,11 +7041,13 @@ def create_live_adapter(
             "",
             CBL_NOTEBOOK_SMOKE_MODE,
             S06_PQ_NOTEBOOK_SMOKE_MODE,
+            INTEGRATED_NOTEBOOK_SMOKE_MODE,
         } or (notebook_smoke_mode and planner_smoke_profile):
             raise D5StaticPreflightError("unsupported adapter thinking-control profile")
         expected_options = (
             CBL_NOTEBOOK_SMOKE_THINKING_CONTROLS
-            if notebook_smoke_mode in {CBL_NOTEBOOK_SMOKE_MODE, S06_PQ_NOTEBOOK_SMOKE_MODE}
+            if notebook_smoke_mode
+            in {CBL_NOTEBOOK_SMOKE_MODE, S06_PQ_NOTEBOOK_SMOKE_MODE, INTEGRATED_NOTEBOOK_SMOKE_MODE}
             or planner_smoke_profile == QWEN4_PLANNER_SCHEMA_PROFILE
             or request_options == CBL_NOTEBOOK_SMOKE_THINKING_CONTROLS
             else _thinking_control_options()
@@ -8135,6 +8235,120 @@ def _verify_s06_pq_notebook_smoke_result(
     }
 
 
+def _verify_integrated_turn(
+    index: int,
+    result: object,
+    before: Path,
+    after: Path,
+    root: Path,
+    profile: Mapping[str, Any],
+    publications: int,
+) -> dict[str, Any]:
+    """Verify the authorized edit against the preceding persisted document."""
+    from wellplot.agent.direct_notebook import _load_document_context
+    from wellplot.logfile import load_datasets_for_logfile, load_logfile
+    from wellplot.model.authoring import CurveBindingSpec, RasterBindingSpec
+    from wellplot.model.channels import DLISChannelAddress
+
+    facts = getattr(result, "report_facts", {})
+    stages = facts.get("host_stage_evidence", {})
+    if (
+        publications != 1
+        or not facts.get("success")
+        or not facts.get("changed")
+        or any(
+            stages.get(key) != "PASS"
+            for key in ("persistence", "reload", "render", "preservation", "semantic_postcondition")
+        )
+        or getattr(result, "draft_text", None) != after.read_text(encoding="utf-8")
+    ):
+        return {"status": "FAIL", "reason": "canonical_transaction_not_verified", "facts": facts}
+
+    previous = _load_document_context(before, root=root).document
+    current = _load_document_context(after, root=root).document
+    old_control = [item for item in previous.sections if item.title == "Existing Reference"]
+    control = [item for item in current.sections if item.title == "Existing Reference"]
+    if (
+        len(old_control) != 1
+        or len(control) != 1
+        or (
+            old_control[0].id,
+            old_control[0].data_source,
+            [track.id for track in old_control[0].tracks],
+        )
+        != (
+            control[0].id,
+            control[0].data_source,
+            [track.id for track in control[0].tracks],
+        )
+    ):
+        return {"status": "FAIL", "reason": "preservation_control_identity"}
+    main = [section for section in current.sections if section.title == "Main Pass"]
+    if len(main) != 1 or len(current.sections) != 2:
+        return {"status": "FAIL", "reason": "main_pass_identity"}
+    section = main[0]
+    bindings = [
+        (track, binding) for track in section.tracks for binding in getattr(track, "bindings", ())
+    ]
+    expected = {"CBL", "VDL", "ECGR_STGC"} if index == 2 else {"CBL", "VDL"}
+    by_name = {binding.channel: (track, binding) for track, binding in bindings}
+    if len(bindings) != len(expected) or by_name.keys() != expected:
+        return {"status": "FAIL", "reason": "binding_inventory"}
+    cbl_track, cbl = by_name["CBL"]
+    if (
+        not any(track.kind == "reference" and track.axis == "depth" for track in section.tracks)
+        or cbl_track.title != "CBL"
+        or not isinstance(cbl, CurveBindingSpec)
+        or not isinstance(by_name["VDL"][1], RasterBindingSpec)
+    ):
+        return {"status": "FAIL", "reason": "track_or_binding_kind"}
+    if index:
+        old_main = next((item for item in previous.sections if item.id == section.id), None)
+        if old_main is None:
+            return {"status": "FAIL", "reason": "main_pass_identity"}
+        for name in ("CBL", "VDL"):
+            track, binding = by_name[name]
+            prior = [
+                old
+                for old_track in old_main.tracks
+                if old_track.id == track.id
+                for old in getattr(old_track, "bindings", ())
+                if old.binding_id == binding.binding_id
+            ]
+            if len(prior) != 1 or prior[0].physical_ref != binding.physical_ref:
+                return {"status": "FAIL", "reason": "prior_binding_identity"}
+        scale = cbl.scale
+        if scale is None or (scale.kind, scale.minimum, scale.maximum) != ("linear", 0.0, 100.0):
+            return {"status": "FAIL", "reason": "cbl_scale"}
+    if index == 2:
+        added_track, added = by_name["ECGR_STGC"]
+        if added_track.id != cbl_track.id or not isinstance(added, CurveBindingSpec):
+            return {"status": "FAIL", "reason": "addition_target"}
+    loaded = load_logfile(after, allowed_root=root)
+    datasets, _ = load_datasets_for_logfile(loaded, base_dir=after.parent, allowed_root=root)
+    dataset = datasets[section.id]
+    for name, (_, binding) in by_name.items():
+        ref = binding.physical_ref
+        frame = "15B" if name == "VDL" else "60B"
+        if (
+            ref is None
+            or not isinstance(ref.address, DLISChannelAddress)
+            or Path(ref.source_id).resolve() != (root / profile["source"]["path"]).resolve()
+            or ref.source_sha256 != profile["source"]["sha256"]
+            or ref.address.logical_file_index != 0
+            or ref.address.channel_fingerprint != f"T.CHANNEL-I.{name}-O.62-C.0"
+            or ref.address.frame_fingerprint != f"T.FRAME-I.{frame}-O.62-C.0"
+        ):
+            return {"status": "FAIL", "reason": "physical_reference"}
+        channel = dataset.get_channel(ref)
+        if name == "CBL" and channel.value_unit != "mV":
+            return {"status": "FAIL", "reason": "cbl_unit"}
+        shape = (67226, 256) if name == "VDL" else (16882,)
+        if channel.values.shape != shape:
+            return {"status": "FAIL", "reason": "native_sample_shape"}
+    return {"status": "PASS", "saved_sha256": _sha256_file(after), "facts": facts}
+
+
 def execute_live_notebook_smoke(
     *,
     repo_root: Path,
@@ -8147,9 +8361,14 @@ def execute_live_notebook_smoke(
 ) -> dict[str, Any]:
     """Run the authorized notebook-smoke profile through the canonical workflow."""
     smoke_mode = authorization.notebook_smoke_mode
-    if smoke_mode not in {CBL_NOTEBOOK_SMOKE_MODE, S06_PQ_NOTEBOOK_SMOKE_MODE}:
+    if smoke_mode not in {
+        CBL_NOTEBOOK_SMOKE_MODE,
+        S06_PQ_NOTEBOOK_SMOKE_MODE,
+        INTEGRATED_NOTEBOOK_SMOKE_MODE,
+    }:
         raise D5StaticPreflightError("authorization is not for notebook-smoke execution")
-    is_s06_pq = smoke_mode == S06_PQ_NOTEBOOK_SMOKE_MODE
+    integrated = smoke_mode == INTEGRATED_NOTEBOOK_SMOKE_MODE
+    is_s06_pq = smoke_mode in {S06_PQ_NOTEBOOK_SMOKE_MODE, INTEGRATED_NOTEBOOK_SMOKE_MODE}
     if artifact_root.resolve() != _authorized_artifact_root(repo_root, authorization):
         raise D5StaticPreflightError("notebook-smoke artifact root is not authorized")
     project_config = load_project_config(repo_root)
@@ -8158,7 +8377,9 @@ def execute_live_notebook_smoke(
         raise D5StaticPreflightError("project configuration fingerprint mismatch")
     paths = EvidencePaths(artifact_root, authorization.campaign_id)
     checker = static_checker or (
-        _default_s06_pq_notebook_smoke_static_checks
+        _default_integrated_static_checks
+        if integrated
+        else _default_s06_pq_notebook_smoke_static_checks
         if is_s06_pq
         else _default_cbl_notebook_smoke_static_checks
     )
@@ -8168,7 +8389,9 @@ def execute_live_notebook_smoke(
     if paths.root.exists() or any(path.exists() for path in paths.all_paths()):
         raise D5StaticPreflightError("notebook-smoke namespace is not fresh")
     proposal = (
-        _load_s06_pq_notebook_smoke_profile(repo_root, authorization, paths)
+        _load_integrated_profile(repo_root, authorization)
+        if integrated
+        else _load_s06_pq_notebook_smoke_profile(repo_root, authorization, paths)
         if is_s06_pq
         else _load_cbl_notebook_smoke_proposal(repo_root, authorization, paths)
     )
@@ -8184,7 +8407,13 @@ def execute_live_notebook_smoke(
         if is_s06_pq
         else CBL_NOTEBOOK_SMOKE_PHYSICAL_ATTEMPT_CEILING
     )
-    role_call_limits = S06_PQ_ROLE_LIMITS if is_s06_pq else CBL_NOTEBOOK_SMOKE_ROLE_LIMITS
+    role_call_limits = (
+        INTEGRATED_ROLE_LIMITS
+        if integrated
+        else S06_PQ_ROLE_LIMITS
+        if is_s06_pq
+        else CBL_NOTEBOOK_SMOKE_ROLE_LIMITS
+    )
     turn_logical_call_ceiling = S06_PQ_CASE_LOGICAL_CALL_CEILING if is_s06_pq else None
     cases: list[dict[str, Any]] = (
         [dict(item) for item in proposal["cases"]]
@@ -8460,7 +8689,18 @@ def execute_live_notebook_smoke(
         turn_logical_call_ceiling=turn_logical_call_ceiling,
     )
     custody.require_physical_observer = True
-    adapter.bind_call_started(custody.record_call_started)
+    if integrated:
+        custody.state["context_fit"] = "UNVERIFIED"
+        custody.state["integrated_schema_sha256"] = _integrated_schema_sha256()
+
+    def integrated_call_started(event: Mapping[str, Any]) -> None:
+        if active_case_id is None:
+            raise D5CallCapExceeded("generation outside the active integrated turn")
+        custody.record_call_started(event)
+
+    adapter.bind_call_started(
+        integrated_call_started if integrated else custody.record_call_started
+    )
     adapter.bind_call_completed(custody.record_call_completed)
     adapter.bind_call_aborted(custody.record_call_aborted)
     adapter.bind_worker_diagnostic(custody.record_worker_diagnostic)
@@ -8535,6 +8775,8 @@ def execute_live_notebook_smoke(
         def counted_publish(document: object, *args: object, **kwargs: object) -> object:
             nonlocal publication_count, publication_attempt_count
             nonlocal current_case_publication_attempts, publication_cap_rejections
+            if integrated and (active_case_id is None or publication_attempt_count >= 3):
+                raise D5CallCapExceeded("integrated publication outside authorized budget")
             if is_s06_pq:
                 try:
                     _enforce_s06_pq_publication_cap(
@@ -8568,7 +8810,7 @@ def execute_live_notebook_smoke(
                 nonlocal cleanup_error, client_closed, decision, status, attribution
                 nonlocal postconditions
                 try:
-                    for case in cases:
+                    for turn_index, case in enumerate(cases):
                         case_id = str(case["case_id"])
                         active_case_id = case_id
                         active_case = case
@@ -8586,7 +8828,37 @@ def execute_live_notebook_smoke(
                         custody.begin_turn(case_id)
                         adapter.set_active_turn(case_id)
 
-                        if is_s06_pq:
+                        if integrated:
+                            active_source_path = repo_root / proposal["source"]["path"]
+                            _assert_hash(
+                                active_source_path,
+                                proposal["source"]["sha256"],
+                                "integrated source",
+                            )
+                            _assert_hash(
+                                repo_root / proposal["template"]["path"],
+                                proposal["template"]["sha256"],
+                                "integrated template",
+                            )
+                            case_dir = paths.notebook_case_dir(case_id)
+                            case_dir.mkdir(mode=0o700, parents=True, exist_ok=False)
+                            (case_dir / "scientist-request.txt").write_text(
+                                str(case["request"]), encoding="utf-8"
+                            )
+                            saved_path = temp_root / "saved.log.yaml"
+                            seed = repo_root / proposal["seed"]["path"]
+                            preceding = seed if turn_index == 0 else saved_path
+                            expected_preceding = (
+                                proposal["seed"]["sha256"]
+                                if turn_index == 0
+                                else case_records[-1]["transaction_postconditions"]["saved_sha256"]
+                            )
+                            _assert_hash(
+                                preceding, expected_preceding, "verified preceding document"
+                            )
+                            scaffold_path = case_dir / "starting.log.yaml"
+                            shutil.copyfile(preceding, scaffold_path)
+                        elif is_s06_pq:
                             case_dir = paths.notebook_case_dir(case_id)
                             case_dir.mkdir(mode=0o700, parents=True, exist_ok=False)
                             source_path = case_dir / "fixture.las"
@@ -8617,16 +8889,49 @@ def execute_live_notebook_smoke(
                             active_source_path = None
                         active_scaffold_path = scaffold_path
                         active_saved_path = saved_path
-                        notebook_run_invocations += 1
-                        result = await notebook_session.run(
-                            goal=str(case["request"] if is_s06_pq else proposal["stimulus"]),
-                            output_logfile=saved_path,
-                            source_logfile_path=scaffold_path,
-                        )
+                        if integrated and turn_index:
+                            result = await notebook_session.revise(
+                                feedback=str(case["request"]),
+                                logfile_path=saved_path,
+                            )
+                        else:
+                            notebook_run_invocations += 1
+                            result = await notebook_session.run(
+                                goal=str(case["request"] if is_s06_pq else proposal["stimulus"]),
+                                output_logfile=saved_path,
+                                source_logfile_path=scaffold_path,
+                            )
 
                         case_candidates = publication_candidates[active_candidate_start:]
                         case_publication_count = publication_count - active_publication_start
-                        if is_s06_pq:
+                        if integrated:
+                            if saved_path.is_file():
+                                snapshot = case_dir / "saved.log.yaml"
+                                shutil.copyfile(saved_path, snapshot)
+                            postconditions = _verify_integrated_turn(
+                                turn_index,
+                                result,
+                                scaffold_path,
+                                saved_path,
+                                repo_root,
+                                proposal,
+                                case_publication_count,
+                            )
+                            for name in ("report", "section"):
+                                preview = getattr(result, f"{name}_preview_png", None)
+                                if isinstance(preview, bytes):
+                                    (case_dir / f"{name}-preview.png").write_bytes(preview)
+                            if turn_index == 2 and postconditions["status"] == "PASS":
+                                pdf = case_dir / "final.pdf"
+                                export = await notebook_session.render_logfile_to_file(
+                                    logfile_path=saved_path,
+                                    output_path=pdf,
+                                )
+                                if not pdf.is_file() or not export.get("page_count"):
+                                    raise D5StaticPreflightError("integrated PDF export missing")
+                                postconditions["pdf_sha256"] = _sha256_file(pdf)
+                                postconditions["pdf_page_count"] = export["page_count"]
+                        elif is_s06_pq:
                             model_io_rows = [
                                 json.loads(line)
                                 for line in paths.model_io.read_text(encoding="utf-8").splitlines()
@@ -8698,6 +9003,8 @@ def execute_live_notebook_smoke(
                         recorded_case_ids.add(case_id)
                         if decision != "PASS":
                             return
+                        if integrated:
+                            active_case_id = None
                 finally:
                     try:
                         close = getattr(delegate.client, "close", None)
@@ -11817,6 +12124,7 @@ def main() -> int:
         default="d4",
     )
     parser.add_argument("--artifact-root", type=Path)
+    parser.add_argument("--integrated-notebook-profile", action="store_true")
     parser.add_argument("--authorization-json", type=Path, required=True)
     parser.add_argument(
         "--planner-case-id",
@@ -11827,6 +12135,14 @@ def main() -> int:
         parser.error("--planner-case-id requires --execute-planner-smoke")
     repo_root = args.repo_root.resolve()
     authorization = _load_authorization(args.authorization_json.resolve())
+    if args.integrated_notebook_profile != (
+        authorization.notebook_smoke_mode == INTEGRATED_NOTEBOOK_SMOKE_MODE
+        and args.execute_notebook_smoke
+    ) or (
+        authorization.notebook_smoke_mode == INTEGRATED_NOTEBOOK_SMOKE_MODE
+        and not args.execute_notebook_smoke
+    ):
+        parser.error("integrated notebook profile requires its exact launcher route")
     if authorization.planner_smoke_profile:
         if args.population != QWEN4_PLANNER_SCHEMA_ROUTE or not (
             args.provider_free_preflight or args.execute_planner_smoke
@@ -11845,6 +12161,7 @@ def main() -> int:
     if args.execute_notebook_smoke and authorization.notebook_smoke_mode not in {
         CBL_NOTEBOOK_SMOKE_MODE,
         S06_PQ_NOTEBOOK_SMOKE_MODE,
+        INTEGRATED_NOTEBOOK_SMOKE_MODE,
     }:
         parser.error("--execute-notebook-smoke requires a supported notebook-smoke authority")
     if authorization.planner_smoke_mode in BOUNDED_SMOKE_MODES and not (

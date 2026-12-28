@@ -29,7 +29,7 @@ case "$mode" in
         runner_mode="--execute-planner-smoke"
         ;;
     notebook-smoke)
-        if [[ "$population" != "cbl" && "$population" != "s06-pq" ]]; then
+        if [[ "$population" != "cbl" && "$population" != "s06-pq" && "$population" != "integrated" ]]; then
             usage
             exit 64
         fi
@@ -75,6 +75,8 @@ umask 077
 runner_args=("$runner_mode")
 if [[ "$mode" != "notebook-smoke" ]]; then
     runner_args+=(--population "$population")
+elif [[ "$population" == "integrated" ]]; then
+    runner_args+=(--integrated-notebook-profile)
 fi
 runner_args+=(--authorization-json "$authorization_path")
 exec timeout \

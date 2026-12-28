@@ -3618,3 +3618,58 @@ The original failed demonstration and presentation observations are retained.
 Parent `well_log_os-bdn.7` stays IN_PROGRESS; S03–S06 criteria and dependencies
 and the historical response-role 4/6 result are unchanged. No live execution
 is authorized. DRIFT_CHECK: PASS.
+
+**Deferred product defect (`well_log_os-bdn.7.4`, OPEN):** At
+`7369e4ae4dc36459a464c4b9004da924d17a4396`, the scientifically unambiguous
+`set CBL curve scale to a linear 0 to 100 mV scale` is rejected before model
+generation with `scale_interpretation_requires_clarification`. Retain it as
+a regression stimulus. The approved demonstration workaround,
+`set CBL curve scale to a linear 0 to 100 scale in mV`, establishes endpoints
+but no independent unit obligation. Scientists should not need to learn
+compiler grammar. After the integrated demonstration, assess the
+compiler/model responsibility boundary in S03–S06 reconciliation. Prefer
+model interpretation with deterministic validation, physical grounding and
+canonical materialization over phrase-specific regex additions. Preserve
+fail-closed behavior for genuine ambiguity, incompatible units and unresolved
+physical identity. No compiler corrective is authorized in the launcher slice.
+
+### Shared Transport Lifecycle Acceptance (2026-12-28)
+
+SOL accepted the shared transport-lifecycle corrective and bounded provider-free
+qualification (`SHARED_TRANSPORT_LIFECYCLE_ACCEPTED —
+PROVIDER_FREE_QUALIFICATION_CLOSED`). Reviewed supplemental archive SHA-256:
+`48e119f5d76aa289070e644fe7578c2f3d5fc4ddedd385b3ee9ecc87b2c4509d`. The
+accepted candidate is based on `7369e4ae4dc36459a464c4b9004da924d17a4396`; the
+production manifest remains unchanged at
+`1618e382b6ef603c15371700914fbc856fe5d98fa791a28b231678f8bac20e84`.
+
+The native planner-correction regression exercises `SemanticPlanner.plan()`
+through the existing counted adapter and shared physical observer. Task-local
+logical identity and the authoritative ledger own request authorization,
+turn attribution, closed-call rejection and physical-attempt limits. Native
+correction obtains a fresh logical reservation. The two-call correction path
+passed with two logical generations, two physical attempts and two observed
+deliveries; third-call, unowned-request and completed-call reuse attempts were
+rejected before transport. The focused provider-free selection passed 8 tests;
+successor static admission passed. The unchanged historical S06-PQ correction
+test remains blocked before generation by its frozen production-manifest
+mismatch; that historical binding and failure output are preserved.
+
+The integrated qualification verifier is retained for independent
+experiment-specific scientific assessment. Its former private
+compatibility-stripping and whole-document equivalence rules have been
+retired. Canonical application preservation and readback remain authoritative.
+Independent checks of requested scientific outcomes, document structure,
+named controls, physical source identity, bindings, units, scale bounds and
+native sample characteristics remain mandatory. The previously accepted
+provider-free integrated positive rehearsal and retirement decision remain
+distinct from this shared-transport regression.
+
+No production semantic code, production manifest, frozen S06-PQ profile or
+historical evidence changed. H01-F01 remains OPEN and context fit remains
+UNVERIFIED; live reconstruction compatibility and fresh runtime/worktree
+readiness remain pending. No live authority or namespace is allocated. Keep
+`well_log_os-bdn.7` IN_PROGRESS and `well_log_os-bdn.7.4` OPEN/deferred.
+DRIFT_CHECK: PASS — one canonical notebook/application path, with shared
+transport lifecycle authority and independent experiment-specific scientific
+assessment.
