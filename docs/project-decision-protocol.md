@@ -443,11 +443,36 @@ project decisions. Keep active baselines concise: retain the finding, status,
 applicability boundary, provenance, implementation/regression consequence, and
 reopening condition rather than copying raw traces or chronology.
 
-## P. Live Execution Pre-START Gate
+## Routine Engineering and Smoke Testing
 
-This section is a standing rule for any live provider, scientific, benchmark,
-acceptance, or other one-shot execution whose authority becomes irreversible
-after a campaign enters `STARTED`.
+Routine engineering work includes local application checks, dependency and
+configuration troubleshooting, connectivity/readiness checks, and bounded
+smoke tests requested by the developer. The user's instruction to conduct a
+routine smoke is sufficient project authorization. It does not require a new
+Human Authority descriptor or independent approval for every readiness check
+or operational retry.
+
+Troubleshooting is part of a smoke. Correct ordinary invocation, path,
+environment, connectivity, endpoint-availability, runtime-configuration, and
+dependency problems autonomously, then repeat only the relevant checks. Keep
+the work bounded. Preserve useful real-generation requests, responses,
+failures, and call accounting when a smoke uses a model. Do not classify a
+readiness failure as model or scientific evidence, and do not treat routine
+smoke results as scientific qualification.
+
+Use the accepted canonical application, provider, launcher, and execution
+path. Routine smoke runs use unique artifact roots so prior results are never
+overwritten; they do not require a per-run external authority descriptor.
+Formal scientific/benchmark campaigns continue to use the frozen authority,
+population, acceptance criteria, and custody requirements below.
+
+## P. Formal Live Execution Pre-START Gate
+
+This section is a standing rule for formal live scientific, benchmark,
+acceptance, or other one-shot campaign executions whose authority becomes
+irreversible after the campaign enters `STARTED`. It does not impose a
+per-invocation authority descriptor or independent acceptance gate on routine
+developer-requested smoke testing described above.
 
 ### Required gate order
 
@@ -487,7 +512,7 @@ custody, or campaign initialization can execute.
 An environment failure must terminate as environment/harness evidence. It must
 not be attributed to the model or scientific hypothesis.
 
-### Separate live smoke
+### Separate live smoke for formal campaigns
 
 Before a scientific campaign can be authorized, a live smoke must run under a
 **different authority ID and different namespace**. The smoke must be
@@ -513,8 +538,9 @@ boundary.
 
 ### Independent smoke acceptance
 
-A smoke result must be independently reviewed before a scientific authority is
-issued. The scientific authority must cite:
+A smoke result used to qualify a formal scientific campaign must be
+independently reviewed before that scientific authority is issued. The
+scientific authority must cite:
 
 - the accepted smoke authority and campaign ID;
 - the exact executable checkpoint exercised;
@@ -541,6 +567,18 @@ Smoke and scientific authorities are separate and non-transferable.
   selective-rerun, and replacement prohibitions apply.
 - A scientific failure or inconclusive result never automatically authorizes
   another run.
+
+### Bounded smoke troubleshooting
+
+For a routine smoke, the user request covers reasonable troubleshooting and
+bounded retries; a separate descriptor is not required for each attempt.
+Preserve each attempt's useful evidence and use a fresh artifact root. After a
+configuration or connectivity correction, repeat the relevant readiness
+checks. A retry must not silently substitute a model or relax identity,
+validation, generation, or preservation controls. Stop and report if the
+intended model identity is ambiguous, a substantive semantic/scientific result
+fails, or correction would be destructive or expand scope. Do not replay a
+substantive response merely to obtain a preferred outcome.
 
 ### Classification
 

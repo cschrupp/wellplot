@@ -3,6 +3,7 @@
 import asyncio
 import json
 import os
+import sys
 from dataclasses import replace
 from pathlib import Path
 
@@ -85,6 +86,81 @@ def test_integrated_amended_stimulus() -> None:
         0.0,
         100.0,
     )
+
+
+def test_routine_integrated_smoke_is_bound_to_frozen_profile() -> None:
+    """Build a local run identity without weakening frozen runtime pins."""
+    auth = d5._routine_integrated_smoke_authorization(REPO_ROOT)
+    assert auth.authorization_id == d5.ROUTINE_INTEGRATED_SMOKE_ID
+    assert auth.notebook_smoke_mode == d5.INTEGRATED_NOTEBOOK_SMOKE_MODE
+    assert auth.implementation_checkpoint == d5._git(REPO_ROOT, "rev-parse", "HEAD")
+    assert auth.notebook_smoke_proposal_sha256 == d5.INTEGRATED_PROFILE_SHA256
+    assert auth.endpoint_identity["model_path_fingerprint_sha256"] == (
+        d5.INTEGRATED_ROUTINE_MODEL_PATH_SHA256
+    )
+    assert d5.CBL_SCIENTIFIC_MODEL_PATH_SHA256 == (
+        "d1e1fcee8e4ed5e52f4cd8958e5440c95cf1a9079d8090736156b61e63ad08c5"
+    )
+    assert auth.notebook_smoke_role_call_limits == d5.INTEGRATED_ROLE_LIMITS
+    assert auth.artifact_root.endswith(auth.campaign_id)
+    assert (
+        d5._load_integrated_profile(REPO_ROOT, auth, allow_routine_engineering_smoke=True)[
+            "profile_id"
+        ]
+        == "PD-F01-INTEGRATED"
+    )
+    with pytest.raises(d5.D5StaticPreflightError, match="integrated profile authority mismatch"):
+        d5._load_integrated_profile(REPO_ROOT, auth)
+
+
+def test_main_dispatches_descriptor_free_integrated_smoke(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Keep routine smoke on the existing canonical notebook execution call."""
+    auth = d5._routine_integrated_smoke_authorization(REPO_ROOT)
+    calls = []
+
+    def execute(**kwargs: object) -> dict[str, object]:
+        calls.append(kwargs)
+        return {"status": "SMOKE_NOT_READY", "reason": "mocked"}
+
+    monkeypatch.setattr(d5, "_routine_integrated_smoke_authorization", lambda _: auth)
+    monkeypatch.setattr(d5, "execute_live_notebook_smoke", execute)
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "nlp_d5_live_semantic_qualification",
+            "--execute-notebook-smoke",
+            "--integrated-notebook-profile",
+            "--routine-integrated-smoke",
+        ],
+    )
+
+    assert d5.main() == 0
+    assert len(calls) == 1
+    assert calls[0]["authorization"] is auth
+    assert calls[0]["routine_integrated_smoke"] is True
+    output = json.loads(capsys.readouterr().out)
+    assert output == {"status": "SMOKE_NOT_READY", "reason": "mocked"}
+
+
+def test_descriptor_free_routine_route_is_integrated_only(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Other execution modes still require their explicit descriptor."""
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "nlp_d5_live_semantic_qualification",
+            "--execute-notebook-smoke",
+            "--integrated-notebook-profile",
+        ],
+    )
+    with pytest.raises(SystemExit) as error:
+        d5.main()
+    assert error.value.code == 2
 
 
 @pytest.mark.parametrize("provider_failure", [True, False], ids=["provider-failure", "success"])

@@ -3673,3 +3673,92 @@ readiness remain pending. No live authority or namespace is allocated. Keep
 DRIFT_CHECK: PASS — one canonical notebook/application path, with shared
 transport lifecycle authority and independent experiment-specific scientific
 assessment.
+
+### Routine Smoke Policy and Integrated Runtime Diagnosis (2026-12-28)
+
+Human Authority clarified that routine engineering and application smoke tests
+are not formal scientific campaigns. A direct user request authorizes bounded
+readiness checks and ordinary troubleshooting; no new Human Authority
+descriptor or independent acceptance is required for each operational retry.
+Formal scientific and benchmark campaigns retain their frozen authority,
+population, evidence, and acceptance requirements. The accepted canonical
+application and D5 execution path remain the only product path.
+
+The canonical launcher/runner previously required an external descriptor for
+the integrated three-turn application smoke. The uncommitted corrective now
+accepts `scripts/run_d5_live_campaign.sh notebook-smoke integrated` and derives
+a fresh per-run evidence identity from the frozen profile in memory. It still
+uses the existing static admission, runtime identity checks, provider adapter,
+notebook transaction, budgets, and custody; formal CBL/S06-PQ and scientific
+modes remain descriptor-bound. Focused provider-free tests cover profile
+binding and dispatch (3 passed); the existing static admission also passed
+with zero endpoint/provider calls. Lint, format, compile, and shell syntax
+passed.
+The broader integrated test module was interrupted in its final existing
+render case after six tests had passed, so that module is not reported as a
+complete pass. No production semantic code changed.
+
+Authority 003's prior terminal readiness failure remains preserved. A fresh
+two-GET call through the existing `prepare_readiness()` mechanism confirmed
+the configured model catalog ID, model-path basename, PolyStrata build,
+65,536 context, one slot, chat-template fingerprint, and normalized runtime
+defaults. The only mismatch was the model-path fingerprint: historical pin
+`d1e1fcee8e4ed5e52f4cd8958e5440c95cf1a9079d8090736156b61e63ad08c5`, observed
+`4be6443d028d44538ba85859706f620770c36f84b44f8bcd7f464ce37dddde5f`. Human
+Authority accepts the currently reported deployment for this routine smoke
+based on the matching catalog ID, basename, and other runtime identity fields.
+The runner uses the observed fingerprint only for the descriptor-free
+integrated route; the old pin remains unchanged in the historical S06-PQ and
+scientific profiles. This does not establish a path relocation or
+cryptographic model-weight identity: runtime byte identity is
+`NOT_AVAILABLE`, and same basename plus matching metadata do not prove
+identical GGUF bytes. The parsed current identity response is retained locally at
+`workspace/evaluations/operational-diagnostics/integrated-runtime-identity-20261228T220656Z.json`
+(SHA-256 `10d52f939e452976a720ed8b14d944458eed713195ac0f9f23f9e4899377f737`),
+without credential material; exact raw HTTP bytes were not exposed by the
+existing helper. Preserve the prior pin and diagnostic; do not alter scientific
+profile bindings. Context fit remains `UNVERIFIED`. `well_log_os-bdn.7` remains
+IN_PROGRESS and `.7.4` remains OPEN/deferred. DRIFT_CHECK: PASS — pragmatic
+troubleshooting and one canonical integrated path, with a routine-only
+operational pin and unchanged scientific bindings.
+
+### Routine Integrated Smoke Result (2026-12-29)
+
+The route-specific operational model-path pin was applied only to the
+descriptor-free integrated smoke. The historical scientific pin remains
+`d1e1fcee8e4ed5e52f4cd8958e5440c95cf1a9079d8090736156b61e63ad08c5`; the
+routine pin is `4be6443d028d44538ba85859706f620770c36f84b44f8bcd7f464ce37dddde5f`.
+This is an operational acceptance of the currently reported deployment, not
+evidence of path relocation or cryptographic GGUF byte identity. The runtime
+reports byte identity as unavailable.
+
+The existing integrated notebook regression completed: 7 passed, including
+the previously interrupted render case (760.72 seconds). Ruff check/format,
+Python compilation, shell syntax, `git diff --check`, D5 attestation and
+single-engine reachability passed. The canonical descriptor-free launcher
+then completed fresh readiness against the accepted runtime identity, but the
+single integrated notebook transaction terminated `SMOKE_FAIL` at composition.
+One planner request received HTTP 200 and a locally typed-valid response
+(`finish_reason=stop`, 6,802 prompt tokens, 255 completion tokens). Its goal,
+summary and capabilities retained the requested scientific work, while its
+operation inventory contained only `ENSURE section`; the canonical worker
+contract rejected that representation with `section_operation_unsupported`.
+The precise cause remains subject to investigation. Exactly one notebook
+invocation, one logical generation and one physical attempt occurred. Publication attempts
+and publications were zero. Scale and addition were `NOT_RUN`; no retry or
+replay was made.
+
+Complete serialized request and response bodies remain in the permission-0600
+custody file under
+`workspace/evaluations/wellplot-integrated-product-routine-c2f04e99e7fc4a4ab54c70ed9eb1e141/`.
+The model-I/O file SHA-256 is
+`a5b9bb0c739f7a9cea653fb7f6faa2aeab16bc1590de677d9e73f9685db633eb`; terminal
+SHA-256 is
+`22c349319c410adec44465bc2c0f717af2c16f886ed56dab6ce0bb166242bff6`.
+The evidence establishes an application planner/work-contract failure, not a
+provider, readiness or runtime-identity failure. No semantic production
+corrective was made; this is a product-level contract issue rather than an
+ordinary operational defect, and the run was not retried. Context fit remains
+`UNVERIFIED`; `well_log_os-bdn.7` remains IN_PROGRESS and
+`well_log_os-bdn.7.4` remains OPEN/deferred. DRIFT_CHECK: PASS — one canonical
+notebook workflow; no retry, fallback or parallel verification path.

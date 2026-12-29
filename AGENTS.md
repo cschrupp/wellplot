@@ -77,9 +77,31 @@ non-authoritative. When a settled finding is mechanically testable, preserve
 it with a regression or invariant check; otherwise record why it cannot be
 tested mechanically.
 
-## Live Execution Safety Gate
+## Routine Engineering and Smoke Testing
 
-No agent may consume an irreversible live, scientific, benchmark, or one-shot
+Routine engineering work includes local application checks, dependency and
+configuration troubleshooting, connectivity/readiness checks, and bounded
+smoke tests requested by the developer. A direct user instruction to conduct
+such a smoke is sufficient project authorization; do not require a separate
+Human Authority descriptor or approval for each readiness check or ordinary
+operational retry.
+
+Troubleshooting is part of the smoke. Investigate and correct routine command,
+path, environment, endpoint-availability, connectivity, and configuration
+problems autonomously, then repeat the relevant readiness checks. Keep retries
+bounded and do not replay a substantive model or scientific failure merely to
+obtain a preferred result. A smoke may use real generations; retain useful
+request/response and call-accounting evidence, and do not treat its outcome as
+scientific qualification without a separately defined experiment.
+
+Use the existing canonical application and launcher path. Do not add a parallel
+smoke harness, provider, semantic engine, or authoring workflow. Formal frozen
+scientific and benchmark campaigns retain their separate authority, immutable
+inputs, evidence, and acceptance requirements below.
+
+## Formal Live Execution Safety Gate
+
+No agent may consume an irreversible scientific, benchmark, or one-shot
 campaign authority until all of the following have independently passed:
 
 1. static/provider-free qualification of the exact executable and frozen inputs;
@@ -99,12 +121,14 @@ campaign authority until all of the following have independently passed:
 the real execution environment, LAN access, provider construction,
 structured-output path, or live harness works.
 
-Project authorization to use an endpoint does not establish sandbox, LAN, DNS,
-credential, filesystem, subprocess, or runtime permission. A smoke authority
-and a scientific campaign authority are separate and non-transferable. A
-failed or inconclusive smoke does not authorize or consume a scientific
-campaign. Scientific campaigns use fresh namespaces and must not be used for
-infrastructure discovery.
+This gate governs formal scientific and benchmark campaigns, not routine
+developer-requested smoke testing. Project authorization to use an endpoint
+does not establish sandbox, LAN, DNS, credential, filesystem, subprocess, or
+runtime permission. A smoke used as a formal prerequisite for a scientific
+campaign and that scientific campaign remain separate and non-transferable.
+A failed or inconclusive formal smoke does not authorize or consume a
+scientific campaign. Scientific campaigns use fresh namespaces and must not
+be used for infrastructure discovery.
 
 ### Execution Permission Qualification
 
@@ -138,23 +162,25 @@ runtime identity checks, evidence custody, and authority-consumption rules
 remain mandatory.
 
 All D5 live campaign launches must use the version-controlled
-`scripts/run_d5_live_campaign.sh` launcher from the canonical checkout. Invoke
-it with `preflight` for the existing provider-free preflight, `execute` for a
-separately authorized scientific run followed by its population and quoted
-authorization descriptor, or `notebook-smoke cbl "$AUTH_JSON"` for a
-separately authorized bounded CBL notebook smoke. The `execute` or
-`notebook-smoke` invocation itself must run in an execution context that
-permits its required LAN access; do not assume that readiness in another
-context establishes that permission. The launcher owns only canonical cwd,
-Python/module invocation, quoting, the standard watchdog, and exit propagation.
-Credential loading, readiness, provider construction, validation, accounting,
-and custody remain in the canonical campaign runner. Do not invoke that runner
-directly or create ad hoc shell wrappers, scripts, or commands for campaigns.
+`scripts/run_d5_live_campaign.sh` launcher from the canonical checkout. Use
+`preflight` for provider-free checks and `execute` with its population and
+quoted descriptor for separately authorized scientific campaigns. The
+integrated developer smoke uses the same launcher and canonical runner via
+`notebook-smoke integrated`, without a per-invocation Human Authority
+descriptor; the runner derives a fresh evidence-run identity from the frozen
+profile. Formal CBL and S06-PQ qualification modes retain their descriptor
+requirements. Any invocation that reaches a LAN endpoint must run in an
+execution context that permits that access; readiness in another context is
+not sufficient. The launcher owns only canonical cwd, Python/module
+invocation, quoting, watchdog, and exit propagation. Credential loading,
+readiness, provider construction, validation, accounting, and custody remain
+in the canonical campaign runner. Do not invoke that runner directly or create
+ad hoc wrappers, scripts, or parallel campaign paths.
 
-Separate smoke authority and evidence namespace through the canonical live
-harness; do not create a separate live smoke harness or parallel execution
-path. Smoke mode must stop before the canonical scientific campaign runner
-consumes the frozen population.
+Use the canonical live harness for routine smoke evidence and unique per-run
+artifact roots; do not create a separate live smoke harness or parallel
+execution path. Smoke mode must stop before the canonical scientific campaign
+runner consumes a frozen population.
 
 Sandbox denial, LAN/DNS/routing restrictions, credential isolation, filesystem
 restrictions, provider-construction failure, or harness-initialization failure

@@ -6,17 +6,23 @@ readonly WATCHDOG_SECONDS=10800
 readonly TERMINATION_GRACE_SECONDS=10
 
 usage() {
-    printf 'Usage: %s {preflight|execute|planner-smoke} {d4|final|a10-53|h1-development|h1b-development|s03-revised-development|isolated-specialists|response-agent-development|reasoning-mode-development|qwen4-schema} AUTHORIZATION_JSON\n       %s notebook-smoke {cbl|s06-pq} AUTHORIZATION_JSON\n' "$0" "$0" >&2
+    printf 'Usage: %s {preflight|execute|planner-smoke} {d4|final|a10-53|h1-development|h1b-development|s03-revised-development|isolated-specialists|response-agent-development|reasoning-mode-development|qwen4-schema} AUTHORIZATION_JSON\n       %s notebook-smoke {cbl|s06-pq} AUTHORIZATION_JSON\n       %s notebook-smoke integrated [AUTHORIZATION_JSON]\n' "$0" "$0" "$0" >&2
 }
 
-if [[ $# -ne 3 ]]; then
+routine_integrated_smoke=false
+if [[ $# -eq 2 && "$1" == "notebook-smoke" && "$2" == "integrated" ]]; then
+    routine_integrated_smoke=true
+elif [[ $# -ne 3 ]]; then
     usage
     exit 64
 fi
 
 mode="$1"
 population="$2"
-authorization_path="$3"
+authorization_path=""
+if [[ "$routine_integrated_smoke" != true ]]; then
+    authorization_path="$3"
+fi
 
 case "$mode" in
     preflight)
@@ -56,12 +62,14 @@ if [[ "$population" == "qwen4-schema" && "$mode" != "preflight" && "$mode" != "p
     exit 64
 fi
 
-if [[ "$authorization_path" != /* ]]; then
-    authorization_path="$REPO_ROOT/$authorization_path"
-fi
-if [[ ! -f "$authorization_path" ]]; then
-    printf 'Authorization descriptor not found: %s\n' "$authorization_path" >&2
-    exit 66
+if [[ "$routine_integrated_smoke" != true ]]; then
+    if [[ "$authorization_path" != /* ]]; then
+        authorization_path="$REPO_ROOT/$authorization_path"
+    fi
+    if [[ ! -f "$authorization_path" ]]; then
+        printf 'Authorization descriptor not found: %s\n' "$authorization_path" >&2
+        exit 66
+    fi
 fi
 
 cd -- "$REPO_ROOT"
@@ -78,7 +86,11 @@ if [[ "$mode" != "notebook-smoke" ]]; then
 elif [[ "$population" == "integrated" ]]; then
     runner_args+=(--integrated-notebook-profile)
 fi
-runner_args+=(--authorization-json "$authorization_path")
+if [[ "$routine_integrated_smoke" == true ]]; then
+    runner_args+=(--routine-integrated-smoke)
+else
+    runner_args+=(--authorization-json "$authorization_path")
+fi
 exec timeout \
     --signal=TERM \
     --kill-after="${TERMINATION_GRACE_SECONDS}s" \

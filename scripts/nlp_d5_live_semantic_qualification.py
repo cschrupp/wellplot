@@ -1,10 +1,10 @@
-"""Provider-free D5-4 live semantic qualification harness.
+"""Canonical D5 execution and bounded engineering qualification harness.
 
 This module owns only the D5-4 orchestration and evidence boundary. It reuses
 the accepted D4 cases, custody helpers, deterministic graders, and canonical
 Direct Notebook adapter; it never creates a provider or performs network I/O
-except when an explicit, separately authorized smoke mode supplies bounded
-non-scientific provider operations through the canonical adapter.
+except when an explicitly requested engineering smoke or separately authorized
+campaign supplies bounded provider operations through the canonical adapter.
 """
 
 from __future__ import annotations
@@ -111,6 +111,7 @@ CBL_NOTEBOOK_SMOKE_MODE = "cbl_construct_engineering"
 S06_PQ_NOTEBOOK_SMOKE_MODE = "s06_pq_provider_compatibility"
 S06_PQ_NOTEBOOK_SMOKE_ROUTE = "s06-pq"
 INTEGRATED_NOTEBOOK_SMOKE_MODE = "integrated_product_demo"
+ROUTINE_INTEGRATED_SMOKE_ID = "ROUTINE-ENGINEERING-SMOKE"
 INTEGRATED_PROFILE_PATH = Path("tests/fixtures/s06_pq/integrated.json")
 INTEGRATED_PROFILE_SHA256 = "514cdc9ae6625261bf10d87b62d224291a872632b4e866c2f3e8ea1dd675f265"
 INTEGRATED_ROLE_LIMITS = {
@@ -173,6 +174,10 @@ CBL_SCIENTIFIC_MODEL = "qwen4-35b-a3b-ud-q4_k_xl"
 CBL_SCIENTIFIC_MODEL_PATH_BASENAME = "Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf"
 CBL_SCIENTIFIC_MODEL_PATH_SHA256 = (
     "d1e1fcee8e4ed5e52f4cd8958e5440c95cf1a9079d8090736156b61e63ad08c5"
+)
+# User-accepted operational pin for the descriptor-free integrated smoke only.
+INTEGRATED_ROUTINE_MODEL_PATH_SHA256 = (
+    "4be6443d028d44538ba85859706f620770c36f84b44f8bcd7f464ce37dddde5f"
 )
 CBL_SCIENTIFIC_BUILD_INFO = "PolyStrata 0.1.66"
 CBL_SCIENTIFIC_CHAT_TEMPLATE_SHA256 = (
@@ -2168,7 +2173,12 @@ def _integrated_schema_sha256() -> str:
     )
 
 
-def _load_integrated_profile(repo_root: Path, authorization: D5Authorization) -> dict[str, Any]:
+def _load_integrated_profile(
+    repo_root: Path,
+    authorization: D5Authorization,
+    *,
+    allow_routine_engineering_smoke: bool = False,
+) -> dict[str, Any]:
     path = repo_root / INTEGRATED_PROFILE_PATH
     _assert_hash(path, INTEGRATED_PROFILE_SHA256, "frozen integrated profile")
     _assert_hash(path, authorization.notebook_smoke_proposal_sha256, "integrated profile")
@@ -2177,6 +2187,11 @@ def _load_integrated_profile(repo_root: Path, authorization: D5Authorization) ->
     _assert_hash(pq_path, S06_PQ_PROFILE_SHA256, "runtime foundation")
     profile["runtime"] = json.loads(pq_path.read_text(encoding="utf-8"))["runtime"]
     runtime = profile["runtime"]
+    expected_endpoint_identity = dict(runtime["endpoint_identity"])
+    if allow_routine_engineering_smoke:
+        expected_endpoint_identity["model_path_fingerprint_sha256"] = (
+            INTEGRATED_ROUTINE_MODEL_PATH_SHA256
+        )
     _assert_hash(
         repo_root / d4.D5_PRODUCTION_MANIFEST_PATH,
         profile["production_manifest_sha256"],
@@ -2187,20 +2202,75 @@ def _load_integrated_profile(repo_root: Path, authorization: D5Authorization) ->
         _assert_hash(repo_root / artifact["path"], artifact["sha256"], key)
     if authorization.notebook_smoke_mode != INTEGRATED_NOTEBOOK_SMOKE_MODE:
         raise D5StaticPreflightError("authority is not for the integrated profile")
+    valid_run_identity = bool(
+        re.fullmatch(r"HA-INTEGRATED-PRODUCT-[A-Z0-9-]+", authorization.authorization_id)
+    ) or (
+        allow_routine_engineering_smoke
+        and authorization.authorization_id == ROUTINE_INTEGRATED_SMOKE_ID
+    )
     if (
         authorization.notebook_smoke_harness_sha256 != _notebook_smoke_harness_sha256(repo_root)
         or authorization.minimum_context_size != runtime["context_tokens"]
-        or dict(authorization.endpoint_identity) != runtime["endpoint_identity"]
+        or dict(authorization.endpoint_identity) != expected_endpoint_identity
         or authorization.runtime_defaults_sha256 != runtime["runtime_defaults_sha256"]
-        or not re.fullmatch(r"HA-INTEGRATED-PRODUCT-[A-Z0-9-]+", authorization.authorization_id)
+        or not valid_run_identity
         or not re.fullmatch(r"wellplot-integrated-product-[a-z0-9-]+", authorization.campaign_id)
     ):
         raise D5StaticPreflightError("integrated profile authority mismatch")
     return profile
 
 
+def _routine_integrated_smoke_authorization(repo_root: Path) -> D5Authorization:
+    """Bind a user-requested routine smoke to the frozen profile in memory."""
+    profile_path = repo_root / INTEGRATED_PROFILE_PATH
+    _assert_hash(profile_path, INTEGRATED_PROFILE_SHA256, "frozen integrated profile")
+    profile = json.loads(profile_path.read_text(encoding="utf-8"))
+    if not isinstance(profile, Mapping) or profile.get("profile_id") != "PD-F01-INTEGRATED":
+        raise D5StaticPreflightError("integrated profile identity drifted")
+    runtime_path = repo_root / S06_PQ_PROFILE_PATH
+    _assert_hash(runtime_path, S06_PQ_PROFILE_SHA256, "integrated runtime foundation")
+    runtime = json.loads(runtime_path.read_text(encoding="utf-8")).get("runtime")
+    if not isinstance(runtime, Mapping):
+        raise D5StaticPreflightError("integrated runtime profile is malformed")
+
+    project_config = load_project_config(repo_root)
+    _validate_project_config(project_config)
+    campaign_id = f"wellplot-integrated-product-routine-{uuid.uuid4().hex}"
+    worktree_digest = hashlib.sha256(_git_porcelain_raw(repo_root).encode("utf-8")).hexdigest()
+    endpoint_identity = dict(runtime["endpoint_identity"])
+    endpoint_identity["model_path_fingerprint_sha256"] = INTEGRATED_ROUTINE_MODEL_PATH_SHA256
+    return D5Authorization(
+        implementation_checkpoint=_git(repo_root, "rev-parse", "HEAD"),
+        authorization_id=ROUTINE_INTEGRATED_SMOKE_ID,
+        campaign_id=campaign_id,
+        project_config_fingerprint_sha256=project_config.fingerprint_sha256,
+        provider=str(runtime["provider"]),
+        model=str(runtime["model"]),
+        endpoint_identity=endpoint_identity,
+        minimum_context_size=int(runtime["context_tokens"]),
+        runtime_defaults_sha256=str(runtime["runtime_defaults_sha256"]),
+        thinking_off=True,
+        thinking_control_options=dict(runtime["thinking_controls"]),
+        thinking_control_options_sha256=_sha256_json(runtime["thinking_controls"]),
+        structured_output_contract=str(runtime["structured_output_contract"]),
+        sdk_max_retries=0,
+        artifact_root=str(Path("workspace/evaluations") / campaign_id),
+        notebook_smoke_mode=INTEGRATED_NOTEBOOK_SMOKE_MODE,
+        notebook_smoke_proposal_sha256=INTEGRATED_PROFILE_SHA256,
+        notebook_smoke_harness_sha256=_notebook_smoke_harness_sha256(repo_root),
+        notebook_smoke_worktree_porcelain_sha256=worktree_digest,
+        notebook_smoke_logical_call_ceiling=S06_PQ_LOGICAL_CALL_CEILING,
+        notebook_smoke_physical_attempt_ceiling=S06_PQ_PHYSICAL_ATTEMPT_CEILING,
+        notebook_smoke_role_call_limits=INTEGRATED_ROLE_LIMITS,
+    )
+
+
 def _default_integrated_static_checks(
-    repo_root: Path, authorization: D5Authorization, paths: EvidencePaths
+    repo_root: Path,
+    authorization: D5Authorization,
+    paths: EvidencePaths,
+    *,
+    allow_routine_engineering_smoke: bool = False,
 ) -> dict[str, Any]:
     canonical = Path("/home/user/projects/well_log_os")
     if (
@@ -2209,7 +2279,11 @@ def _default_integrated_static_checks(
         or paths.root.resolve() != canonical / "workspace/evaluations" / authorization.campaign_id
     ):
         raise D5StaticPreflightError("integrated demonstration must use canonical custody")
-    _load_integrated_profile(repo_root, authorization)
+    _load_integrated_profile(
+        repo_root,
+        authorization,
+        allow_routine_engineering_smoke=allow_routine_engineering_smoke,
+    )
     return _default_smoke_static_checks(
         repo_root,
         authorization,
@@ -8358,6 +8432,7 @@ def execute_live_notebook_smoke(
     api_key_loader: Callable[[], str] | None = None,
     static_checker: Callable[[Path, D5Authorization, EvidencePaths], dict[str, Any]] | None = None,
     provider_factory: Callable[[Path, Path, str], object] | None = None,
+    routine_integrated_smoke: bool = False,
 ) -> dict[str, Any]:
     """Run the authorized notebook-smoke profile through the canonical workflow."""
     smoke_mode = authorization.notebook_smoke_mode
@@ -8368,6 +8443,10 @@ def execute_live_notebook_smoke(
     }:
         raise D5StaticPreflightError("authorization is not for notebook-smoke execution")
     integrated = smoke_mode == INTEGRATED_NOTEBOOK_SMOKE_MODE
+    if routine_integrated_smoke and (
+        not integrated or authorization.authorization_id != ROUTINE_INTEGRATED_SMOKE_ID
+    ):
+        raise D5StaticPreflightError("routine mode is limited to the integrated smoke profile")
     is_s06_pq = smoke_mode in {S06_PQ_NOTEBOOK_SMOKE_MODE, INTEGRATED_NOTEBOOK_SMOKE_MODE}
     if artifact_root.resolve() != _authorized_artifact_root(repo_root, authorization):
         raise D5StaticPreflightError("notebook-smoke artifact root is not authorized")
@@ -8376,20 +8455,29 @@ def execute_live_notebook_smoke(
     if authorization.project_config_fingerprint_sha256 != project_config.fingerprint_sha256:
         raise D5StaticPreflightError("project configuration fingerprint mismatch")
     paths = EvidencePaths(artifact_root, authorization.campaign_id)
-    checker = static_checker or (
-        _default_integrated_static_checks
-        if integrated
-        else _default_s06_pq_notebook_smoke_static_checks
-        if is_s06_pq
-        else _default_cbl_notebook_smoke_static_checks
-    )
-    static = checker(repo_root, authorization, paths)
+    if static_checker is not None:
+        static = static_checker(repo_root, authorization, paths)
+    elif integrated:
+        static = _default_integrated_static_checks(
+            repo_root,
+            authorization,
+            paths,
+            allow_routine_engineering_smoke=routine_integrated_smoke,
+        )
+    elif is_s06_pq:
+        static = _default_s06_pq_notebook_smoke_static_checks(repo_root, authorization, paths)
+    else:
+        static = _default_cbl_notebook_smoke_static_checks(repo_root, authorization, paths)
     if static.get("status") != "PASS":
         raise D5StaticPreflightError("notebook-smoke static preflight failed")
     if paths.root.exists() or any(path.exists() for path in paths.all_paths()):
         raise D5StaticPreflightError("notebook-smoke namespace is not fresh")
     proposal = (
-        _load_integrated_profile(repo_root, authorization)
+        _load_integrated_profile(
+            repo_root,
+            authorization,
+            allow_routine_engineering_smoke=routine_integrated_smoke,
+        )
         if integrated
         else _load_s06_pq_notebook_smoke_profile(repo_root, authorization, paths)
         if is_s06_pq
@@ -12125,7 +12213,8 @@ def main() -> int:
     )
     parser.add_argument("--artifact-root", type=Path)
     parser.add_argument("--integrated-notebook-profile", action="store_true")
-    parser.add_argument("--authorization-json", type=Path, required=True)
+    parser.add_argument("--authorization-json", type=Path)
+    parser.add_argument("--routine-integrated-smoke", action="store_true")
     parser.add_argument(
         "--planner-case-id",
         help="select a case pinned by the planner-only authorization",
@@ -12134,7 +12223,20 @@ def main() -> int:
     if args.planner_case_id is not None and not args.execute_planner_smoke:
         parser.error("--planner-case-id requires --execute-planner-smoke")
     repo_root = args.repo_root.resolve()
-    authorization = _load_authorization(args.authorization_json.resolve())
+    if args.routine_integrated_smoke:
+        if (
+            args.authorization_json is not None
+            or not args.execute_notebook_smoke
+            or not args.integrated_notebook_profile
+        ):
+            parser.error(
+                "routine integrated smoke requires its canonical notebook route and no descriptor"
+            )
+        authorization = _routine_integrated_smoke_authorization(repo_root)
+    else:
+        if args.authorization_json is None:
+            parser.error("this execution mode requires --authorization-json")
+        authorization = _load_authorization(args.authorization_json.resolve())
     if args.integrated_notebook_profile != (
         authorization.notebook_smoke_mode == INTEGRATED_NOTEBOOK_SMOKE_MODE
         and args.execute_notebook_smoke
@@ -12219,6 +12321,7 @@ def main() -> int:
                 repo_root=repo_root,
                 authorization=authorization,
                 artifact_root=artifact_root,
+                routine_integrated_smoke=args.routine_integrated_smoke,
             )
         except D5StaticPreflightError as error:
             print(
