@@ -33,6 +33,7 @@ from ..providers.base import (
 )
 from ..providers.response_diagnostics import (
     COMPACT_BOOKKEEPING_REASON,
+    MISSING_WORK_UNIT_REASON,
     SECTION_OPERATION_INVENTORY_REASON,
     ProviderResponseFailureReason,
     StructuredResponseProviderError,
@@ -3202,13 +3203,13 @@ def _schema_failure_diagnostic(error: Exception) -> dict[str, object]:
     if isinstance(error, StructuredResponseProviderError):
         shape = error.validation_shape
         if shape is not None and any(
-            issue.error_type == "value_error" and issue.location == ("$root",)
+            issue.reason == MISSING_WORK_UNIT_REASON and issue.location == ("$root",)
             for issue in shape.issues
         ):
             root_issue = next(
                 issue
                 for issue in shape.issues
-                if issue.error_type == "value_error" and issue.location == ("$root",)
+                if issue.reason == MISSING_WORK_UNIT_REASON and issue.location == ("$root",)
             )
             root_diagnostic: dict[str, object] = {
                 "location": ["$root"],

@@ -93,7 +93,7 @@ class OpenAICompatibleBackendV2:
             "type": "json_schema",
             "json_schema": {
                 "name": _schema_name(response_model),
-                "schema": schema,
+                "schema": request.wire_schema if request.wire_schema is not None else schema,
                 "strict": True,
             },
         }

@@ -79,6 +79,7 @@ from .semantic_actions import (
     SparseOperationInvocation,
     UpdateCurveScaleAction,
     lower_section_action,
+    sparse_invocation_wire_schema,
 )
 from .worker_contracts import (
     _PRIVATE_DIAGNOSTIC_TEXT,
@@ -641,6 +642,9 @@ class CanonicalSectionWorker:
                         "explicit scientist requirements or operation scope."
                     ),
                     user_prompt=_json_payload(correction_payload),
+                    wire_schema=sparse_invocation_wire_schema(
+                        correction_payload["operation_descriptors"]
+                    ),
                     timeout_seconds=timeout_seconds,
                     temperature=temperature,
                     max_output_tokens=max_output_tokens,
@@ -1136,6 +1140,11 @@ class CanonicalSectionWorker:
         request = StructuredGenerationRequest(
             system_prompt=system_prompt,
             user_prompt=_json_payload(payload),
+            wire_schema=(
+                sparse_invocation_wire_schema(payload["operation_descriptors"])
+                if sparse_invocation_mode
+                else None
+            ),
             timeout_seconds=timeout_seconds,
             temperature=temperature,
             max_output_tokens=max_output_tokens,

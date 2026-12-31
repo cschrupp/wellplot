@@ -195,6 +195,41 @@ class SparseOperationBatchResponse(_SemanticActionModel):
     )
 
 
+def sparse_invocation_wire_schema(
+    descriptors: list[dict[str, object]] | tuple[dict[str, object], ...],
+) -> dict[str, object]:
+    """Advertise issued argument restrictions without moving local admission."""
+    alternatives = []
+    for descriptor in descriptors:
+        arguments = descriptor["arguments_schema"]
+        required = ["operation_handle"]
+        if isinstance(arguments, dict) and arguments.get("required"):
+            required.append("arguments")
+        alternatives.append(
+            {
+                "type": "object",
+                "properties": {
+                    "operation_handle": {"type": "string", "const": descriptor["operation_handle"]},
+                    "arguments": arguments,
+                },
+                "required": required,
+                "additionalProperties": False,
+            }
+        )
+    if not 1 <= len(alternatives) <= MAX_SEMANTIC_OPERATIONS:
+        raise ValueError("Sparse wire schema requires a bounded nonempty descriptor set.")
+    schema = SparseOperationBatchResponse.model_json_schema()
+    schema.pop("$defs", None)
+    schema["required"] = ["outcome", "invocations"]
+    schema["properties"]["invocations"] = {
+        "type": "array",
+        "minItems": len(alternatives),
+        "maxItems": len(alternatives),
+        "items": alternatives[0] if len(alternatives) == 1 else {"anyOf": alternatives},
+    }
+    return schema
+
+
 SectionSemanticAction: TypeAlias = Annotated[
     ReconstructSectionAction
     | UpdateCurveScaleAction

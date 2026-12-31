@@ -21,6 +21,7 @@ class StructuredGenerationRequest:
     timeout_seconds: float
     temperature: float | None = None
     max_output_tokens: int | None = None
+    wire_schema: dict[str, object] | None = None
 
     def __post_init__(self) -> None:
         """Reject malformed request values before provider dispatch."""

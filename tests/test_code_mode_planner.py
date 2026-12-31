@@ -2820,7 +2820,11 @@ def test_schema_correction_reports_missing_work_unit_without_answer_injection() 
         response_reason=ProviderResponseFailureReason.SCHEMA_VALIDATION,
         validation_shape=ProviderSchemaValidationShape(
             issue_count=1,
-            issues=(ProviderSchemaValidationIssue("value_error", ("$root",)),),
+            issues=(
+                ProviderSchemaValidationIssue(
+                    "value_error", ("$root",), planner_module.MISSING_WORK_UNIT_REASON
+                ),
+            ),
             truncated=False,
         ),
     )
@@ -2843,6 +2847,23 @@ def test_schema_correction_reports_missing_work_unit_without_answer_injection() 
 
 
 def test_schema_correction_contains_bounded_validation_location_and_type() -> None:
+def test_schema_correction_preserves_unknown_local_reference_reason() -> None:
+    """Do not diagnose a bad relationship as a missing work unit."""
+    reason = "Semantic operation references an unknown local object ref."
+    failure = StructuredResponseProviderError(
+        "Invalid structured output.",
+        response_reason=ProviderResponseFailureReason.SCHEMA_VALIDATION,
+        validation_shape=ProviderSchemaValidationShape(
+            issue_count=1,
+            issues=(ProviderSchemaValidationIssue("value_error", ("$root",), reason),),
+            truncated=False,
+        ),
+    )
+    diagnostic = planner_module._schema_failure_diagnostic(failure)
+    assert diagnostic["code"] == "schema_validation"
+    assert diagnostic["issues"][0]["reason"] == reason
+
+
     """Schema feedback carries sanitized field paths and bounded constraints."""
     failure = StructuredResponseProviderError(
         "Invalid structured output.",

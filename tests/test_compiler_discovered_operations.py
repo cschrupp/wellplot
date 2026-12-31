@@ -1204,6 +1204,20 @@ def test_notebook_mixed_report_delegation_and_sparse_scale_updates(
         if "section_scope" in json.loads(request_item.user_prompt)
     )
     section_response = backend.responses[section_call_index]
+    from jsonschema import Draft202012Validator
+
+    wire_schema = backend.calls[section_call_index][0].wire_schema
+    assert wire_schema is not None
+    Draft202012Validator.check_schema(wire_schema)
+    validator = Draft202012Validator(wire_schema)
+    assert not validator.is_valid(section_response)
+    valid_invocations = [
+        {key: value for key, value in invocation.items() if key != "arguments"}
+        if invocation["operation_handle"] == corrected_descriptor["operation_handle"]
+        else invocation
+        for invocation in section_response["invocations"]
+    ]
+    assert validator.is_valid({"outcome": "invoke", "invocations": valid_invocations})
     assert {item["operation_handle"] for item in section_response["invocations"]} == set(
         section_handle_channels
     )
@@ -1219,6 +1233,18 @@ def test_notebook_mixed_report_delegation_and_sparse_scale_updates(
         if "operation_issues" in json.loads(request_item.user_prompt)
     )
     assert backend.responses[correction_call_index]["invocations"][0]["arguments"] == {}
+    correction_schema = backend.calls[correction_call_index][0].wire_schema
+    assert correction_schema is not None
+    correction_validator = Draft202012Validator(correction_schema)
+    assert correction_validator.is_valid(backend.responses[correction_call_index])
+    assert not correction_validator.is_valid(
+        {
+            "outcome": "invoke",
+            "invocations": [
+                {"operation_handle": next(iter(initial_handles - {issue["operation_handle"]}))}
+            ],
+        }
+    )
 
     actual_user_prompt_sizes = {
         "report": len(

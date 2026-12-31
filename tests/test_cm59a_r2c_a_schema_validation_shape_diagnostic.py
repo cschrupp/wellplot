@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -110,6 +111,24 @@ def test_missing_field_shape_retains_only_declared_location() -> None:
     assert error.diagnostic_metadata() == {"response_reason": "schema_validation"}
 
 
+def test_wire_schema_override_does_not_replace_local_response_model() -> None:
+    """Advertise restrictions without preventing local semantic correction."""
+    completions = _FakeCompletions('{"title":"locally valid"}')
+    backend = OpenAICompatibleBackendV2(
+        model="local-test",
+        client=_FakeClient(completions),
+        structured_output="json_schema",
+    )
+    wire_schema = {"type": "object", "properties": {"title": {"const": "expected"}}}
+    result = asyncio.run(
+        backend.generate_structured(
+            replace(_request(), wire_schema=wire_schema), response_model=_Plan
+        )
+    )
+    assert completions.calls[0]["response_format"]["json_schema"]["schema"] == wire_schema
+    assert result.value.title == "locally valid"
+
+
 def test_compact_bookkeeping_feedback_is_actionable_without_candidate_data() -> None:
     """Surface only the canonical compact-form rule after adapter validation."""
     error = _run(
@@ -169,7 +188,11 @@ def test_list_index_is_normalized_and_root_location_is_supported() -> None:
     root_error = _run({"summary": "only"}, SemanticPlan)
     assert root_error.validation_shape is not None
     assert root_error.validation_shape.to_json()["issues"] == [
-        {"error_type": "value_error", "location": ["$root"]}
+        {
+            "error_type": "value_error",
+            "location": ["$root"],
+            "reason": "SemanticPlan must contain a report task or section tasks.",
+        }
     ]
 
 

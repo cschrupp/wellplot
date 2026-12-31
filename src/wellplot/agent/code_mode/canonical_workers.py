@@ -41,7 +41,11 @@ from .obligations import (
     verify_worker_correction_scope,
 )
 from .planner import MAX_SEMANTIC_OPERATIONS, ReportTask
-from .semantic_actions import SectionSemanticAction, SparseOperationBatchResponse
+from .semantic_actions import (
+    SectionSemanticAction,
+    SparseOperationBatchResponse,
+    sparse_invocation_wire_schema,
+)
 from .worker_contracts import (
     CanonicalWorkerResult,
     ReportOperationContract,
@@ -344,6 +348,11 @@ class CanonicalReportWorker:
                 "containing only explicit report semantics requested by the user."
             ),
             user_prompt=_json_payload(payload),
+            wire_schema=(
+                sparse_invocation_wire_schema(payload["operation_descriptors"])
+                if sparse_report_mode
+                else None
+            ),
             timeout_seconds=timeout_seconds,
             temperature=temperature,
             max_output_tokens=max_output_tokens,
@@ -636,6 +645,9 @@ async def _compile_sparse_report_batch(
                         "handles with empty arguments. The compiler owns every report value."
                     ),
                     user_prompt=_json_payload(correction_payload),
+                    wire_schema=sparse_invocation_wire_schema(
+                        correction_payload["operation_descriptors"]
+                    ),
                     timeout_seconds=timeout_seconds,
                     temperature=temperature,
                     max_output_tokens=max_output_tokens,
