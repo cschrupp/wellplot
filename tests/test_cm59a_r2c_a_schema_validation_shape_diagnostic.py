@@ -15,8 +15,13 @@ from scripts import cm59a_r2c_a_schema_validation_shape_diagnostic as r2c
 
 from wellplot.agent.code_mode.planner import SemanticPlan, _PlannerWirePlan
 from wellplot.agent.providers import openai_compat_v2
-from wellplot.agent.providers.base import ProviderFailureCategory, StructuredGenerationRequest
+from wellplot.agent.providers.base import (
+    ProviderFailureCategory,
+    ProviderRequestError,
+    StructuredGenerationRequest,
+)
 from wellplot.agent.providers.openai_compat_v2 import OpenAICompatibleBackendV2
+from wellplot.agent.providers.openai_v2 import OpenAIBackendV2
 from wellplot.agent.providers.response_diagnostics import (
     ProviderResponseFailureReason,
     StructuredResponseProviderError,
@@ -127,6 +132,24 @@ def test_wire_schema_override_does_not_replace_local_response_model() -> None:
     )
     assert completions.calls[0]["response_format"]["json_schema"]["schema"] == wire_schema
     assert result.value.title == "locally valid"
+
+
+def test_native_openai_rejects_unsupported_wire_override_before_transport() -> None:
+    """Never silently substitute a wider schema in native structured output."""
+
+    async def unexpected_parse(**kwargs: object) -> object:
+        pytest.fail("Unsupported schema must never reach transport.")
+
+    backend = OpenAIBackendV2(
+        model="local-test",
+        client=SimpleNamespace(responses=SimpleNamespace(parse=unexpected_parse)),
+    )
+    with pytest.raises(ProviderRequestError, match="does not support a separate wire schema"):
+        asyncio.run(
+            backend.generate_structured(
+                replace(_request(), wire_schema={"type": "object"}), response_model=_Plan
+            )
+        )
 
 
 def test_compact_bookkeeping_feedback_is_actionable_without_candidate_data() -> None:

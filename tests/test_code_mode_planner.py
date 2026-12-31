@@ -2846,7 +2846,6 @@ def test_schema_correction_reports_missing_work_unit_without_answer_injection() 
     assert '"scale_minimum"' not in retry_prompt
 
 
-def test_schema_correction_contains_bounded_validation_location_and_type() -> None:
 def test_schema_correction_preserves_unknown_local_reference_reason() -> None:
     """Do not diagnose a bad relationship as a missing work unit."""
     reason = "Semantic operation references an unknown local object ref."
@@ -2864,6 +2863,7 @@ def test_schema_correction_preserves_unknown_local_reference_reason() -> None:
     assert diagnostic["issues"][0]["reason"] == reason
 
 
+def test_schema_correction_contains_bounded_validation_location_and_type() -> None:
     """Schema feedback carries sanitized field paths and bounded constraints."""
     failure = StructuredResponseProviderError(
         "Invalid structured output.",

@@ -44,7 +44,7 @@
     "src/wellplot/agent/providers/_v2_client.py": "a68155ea3f9812ec23ce7175efb3a0c6d39a9355f6f3ef09468df8e4b32fbf9f",
     "src/wellplot/agent/providers/base.py": "ab449983e8fa24541108a8aa96c64a54ab964e8f96104af5ad8de877a7483647",
     "src/wellplot/agent/providers/openai_compat_v2.py": "e061e7a7b78725fa464f2130cd4f54bb769392e5449f7d16950bc5e1e00d7a09",
-    "src/wellplot/agent/providers/openai_v2.py": "a810c4f5a8cd76e3f7e0ae5f502fbc90520b6b7df5e028587cac51d813d972ab",
+    "src/wellplot/agent/providers/openai_v2.py": "b3e08ff3fa8bcb03f77acabb05b7e3054919bbab4cdb69b9d7057a8c01a46eda",
     "src/wellplot/agent/providers/response_diagnostics.py": "1158584083db34030e29432dbb670c96f8f01fb873f95d9a46312a69924bc6c2",
     "src/wellplot/agent/response_agent.py": "61bdd68ee079c0d957480652a028fdfc42c03565aa1d7ec9a8f299cbb33ab169",
     "src/wellplot/agent/results.py": "b8f6f575ded949cbb458e4cd7ae52424469554c58c255c3e9c0e5da020929a6e",

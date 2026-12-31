@@ -49,6 +49,12 @@ class OpenAIStructuredBackend:
                 "OpenAI structured output requires a Pydantic response model.",
             )
 
+        if request.wire_schema is not None:
+            raise ProviderRequestError(
+                ProviderFailureCategory.CONFIGURATION,
+                "Native OpenAI responses.parse does not support a separate wire schema.",
+            )
+
         responses = getattr(self.client, "responses", None)
         parse = getattr(responses, "parse", None)
         if not callable(parse):
