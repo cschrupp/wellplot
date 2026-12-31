@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 from collections.abc import Callable, Iterable, Mapping
 from contextlib import suppress
 from dataclasses import dataclass
@@ -27,7 +28,12 @@ from ..providers.response_diagnostics import (
     StructuredResponseProviderError,
 )
 from ..semantic_runtime import SemanticDiagnostic, SemanticMetrics, SemanticStageEvidence
-from .capability_safety import CapabilitySafetyFailure, enforce_capability_safety
+from .capability_safety import (
+    CapabilitySafetyFailure,
+    ReferenceIntent,
+    classify_reference_intent,
+    enforce_capability_safety,
+)
 from .enrichment import (
     EnrichedSemanticContext,
     ReportContext,
@@ -44,10 +50,12 @@ from .planner import (
     SectionTask,
     SemanticPlan,
     SemanticPlanner,
+    uses_existing_scale_parent,
     validate_semantic_plan,
 )
 from .report_boundary_safety import ReportBoundarySafetyFailure, enforce_report_boundary_safety
 from .section_leaf_safety import SectionLeafSafetyFailure, enforce_section_leaf_safety
+from .semantic_actions import ExistingCurveSelector, SemanticActionError, resolve_existing_curve
 from .state import (
     CodeModeGraphState,
     CodeModeWorkerState,
@@ -60,6 +68,7 @@ from .worker_contracts import (
     SectionOperationContract,
     SectionWorkContract,
     SectionWorkContractError,
+    _exact_existing_curve_handle,
     _is_host_default_solid_line_style,
     build_preworker_semantic_publication_contract,
     build_report_operation_contract,
@@ -484,6 +493,67 @@ def build_compile_graph(dependencies: CodeModeGraphDependencies) -> CompiledStat
                             ),
                         }
                     )
+                    if uses_existing_scale_parent(task) and operation_contract.operations:
+                        entry = operation_contract.operations[0]
+                        handle = entry.target_handle or ""
+                        if not re.fullmatch(r"curve-[1-9][0-9]*", handle):
+                            raise SectionWorkContractError(
+                                "existing_curve_handle_invalid",
+                                "The grounded curve handle is invalid.",
+                            )
+                        if operation_contract.snapshot_id != section_context.snapshot_id:
+                            raise SectionWorkContractError(
+                                "existing_curve_snapshot_stale",
+                                "The grounded curve snapshot is stale.",
+                            )
+                        try:
+                            curve = resolve_existing_curve(
+                                ExistingCurveSelector(handle=handle), section_context
+                            )
+                        except SemanticActionError as error:
+                            raise SectionWorkContractError(
+                                "existing_curve_handle_invalid",
+                                "The grounded curve handle is invalid.",
+                            ) from error
+                        if curve.snapshot_id != section_context.snapshot_id:
+                            raise SectionWorkContractError(
+                                "existing_curve_snapshot_stale",
+                                "The grounded curve snapshot is stale.",
+                            )
+                        target_clue = task.operations[0].target_clue
+                        if not target_clue or (
+                            _exact_existing_curve_handle(target_clue, section_context) != handle
+                        ):
+                            raise SectionWorkContractError(
+                                "existing_curve_handle_invalid",
+                                "The grounded curve target does not match.",
+                            )
+                        registry = getattr(dependencies.planner, "registry", None)
+                        if registry is None:
+                            registry = create_builtin_registry()
+                        parents = registry.get("binding.curve").allowed_parents
+                        parent = f"track.{curve.track_kind}"
+                        declared = set(task.capability_ids).intersection(parents)
+                        if (
+                            parent not in parents
+                            or (declared and declared != {parent})
+                            or (
+                                parent == "track.reference"
+                                and classify_reference_intent(state["request"])
+                                in {
+                                    ReferenceIntent.EXPLICITLY_FORBIDDEN,
+                                    ReferenceIntent.CONFLICTING,
+                                }
+                            )
+                        ):
+                            raise SectionWorkContractError(
+                                "existing_curve_capability_parent_conflict",
+                                "Selected track capability does not match the resolved curve.",
+                            )
+                        if not declared:
+                            active_task = active_task.model_copy(
+                                update={"capability_ids": (*active_task.capability_ids, parent)}
+                            )
                 if operation_contract is not None and not operation_contract.operations:
                     sends.append(
                         Send(

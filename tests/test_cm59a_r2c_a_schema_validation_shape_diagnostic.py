@@ -15,8 +15,12 @@ from scripts import cm59a_r2c_a_schema_validation_shape_diagnostic as r2c
 
 from wellplot.agent.code_mode.planner import SemanticPlan, _PlannerWirePlan
 from wellplot.agent.providers import openai_compat_v2
-from wellplot.agent.providers.base import ProviderFailureCategory, StructuredGenerationRequest
+from wellplot.agent.providers.base import (
+    ProviderFailureCategory,
+    StructuredGenerationRequest,
+)
 from wellplot.agent.providers.openai_compat_v2 import OpenAICompatibleBackendV2
+from wellplot.agent.providers.openai_v2 import OpenAIBackendV2
 from wellplot.agent.providers.response_diagnostics import (
     ProviderResponseFailureReason,
     StructuredResponseProviderError,
@@ -111,6 +115,77 @@ def test_missing_field_shape_retains_only_declared_location() -> None:
     assert error.diagnostic_metadata() == {"response_reason": "schema_validation"}
 
 
+@pytest.mark.parametrize(
+    ("parent_ref", "local_ref", "code", "reason"),
+    [
+        (
+            "unknown",
+            "binding",
+            "schema_validation",
+            "Semantic operation references an unknown local object ref.",
+        ),
+        (
+            "heading",
+            "binding",
+            "schema_validation",
+            "Semantic operation references cannot cross work-unit scopes.",
+        ),
+        (
+            None,
+            None,
+            "missing_executable_work_unit",
+            "SemanticPlan must contain a report task or section tasks.",
+        ),
+        ("heading", "report", "schema_validation", None),
+    ],
+)
+def test_provider_root_errors_reach_planner_with_correct_diagnostic(
+    parent_ref: str | None,
+    local_ref: str | None,
+    code: str,
+    reason: str | None,
+) -> None:
+    """Exercise real transport adapter validation and planner projection."""
+    from wellplot.agent.code_mode.planner import _schema_failure_diagnostic
+
+    payload = {"version": "wellplot.semantic-plan.v2", "summary": "Edit the log."}
+    if parent_ref is not None:
+        payload["report_task"] = {
+            "goal": "Keep heading.",
+            "operations": [
+                {
+                    "local_ref": "report",
+                    "scope_ref": "report",
+                    "verb": "ENSURE",
+                    "object_kind": "report_field",
+                    "semantic_ref": "heading",
+                }
+            ],
+        }
+        payload["section_tasks"] = [
+            {
+                "goal": "Add curve.",
+                "scope_ref": "main",
+                "existing_section_hint": "Main",
+                "capability_ids": ["section.log_plot", "track.normal", "binding.curve"],
+                "operations": [
+                    {
+                        "local_ref": local_ref,
+                        "scope_ref": "main",
+                        "verb": "CREATE",
+                        "object_kind": "binding",
+                        "semantic_ref": "curve",
+                        "parent_ref": parent_ref,
+                    }
+                ],
+            }
+        ]
+    diagnostic = _schema_failure_diagnostic(_run(payload, _PlannerWirePlan))
+    assert diagnostic["code"] == code
+    assert diagnostic["issues"][0]["location"] == ["$root"]
+    assert diagnostic["issues"][0].get("reason") == reason
+
+
 def test_wire_schema_override_does_not_replace_local_response_model() -> None:
     """Advertise restrictions without preventing local semantic correction."""
     completions = _FakeCompletions('{"title":"locally valid"}')
@@ -127,6 +202,55 @@ def test_wire_schema_override_does_not_replace_local_response_model() -> None:
     )
     assert completions.calls[0]["response_format"]["json_schema"]["schema"] == wire_schema
     assert result.value.title == "locally valid"
+
+
+def test_native_openai_submits_strict_wire_override_and_validates_locally() -> None:
+    """Use Responses create for a separate schema, preserving typed ingestion."""
+    from wellplot.agent.code_mode.semantic_actions import (
+        SparseOperationBatchResponse,
+        sparse_invocation_wire_schema,
+    )
+
+    schema = sparse_invocation_wire_schema(
+        [
+            {
+                "operation_handle": "issued",
+                "arguments_schema": {
+                    "type": "object",
+                    "properties": {},
+                    "additionalProperties": False,
+                },
+            }
+        ]
+    )
+    replies = [{"operation_handle": "issued", "arguments": {}}, {"operation_handle": "issued"}]
+
+    async def create(**kwargs: object) -> object:
+        wire = kwargs["text"]["format"]
+        assert wire["strict"] is True
+        items = wire["schema"]["properties"]["invocations"]["items"]
+        assert items["required"] == ["operation_handle", "arguments"]
+        assert items["properties"]["arguments"]["additionalProperties"] is False
+        return SimpleNamespace(
+            status="completed",
+            output_text=json.dumps({"outcome": "invoke", "invocations": [replies.pop(0)]}),
+            usage=SimpleNamespace(input_tokens=11, output_tokens=7, total_tokens=18),
+        )
+
+    backend = OpenAIBackendV2(
+        model="local-test",
+        client=SimpleNamespace(responses=SimpleNamespace(create=create)),
+    )
+    for _ in range(2):
+        result = asyncio.run(
+            backend.generate_structured(
+                replace(_request(), wire_schema=schema),
+                response_model=SparseOperationBatchResponse,
+            )
+        )
+        assert result.value.invocations[0].arguments.model_fields_set == set()
+        assert result.metrics.total_tokens == 18
+    assert schema["properties"]["invocations"]["items"]["required"] == ["operation_handle"]
 
 
 def test_compact_bookkeeping_feedback_is_actionable_without_candidate_data() -> None:

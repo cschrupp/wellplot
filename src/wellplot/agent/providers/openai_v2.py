@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
+from copy import deepcopy
 from dataclasses import dataclass, field
 from time import perf_counter
 from typing import TypeVar
@@ -50,20 +51,32 @@ class OpenAIStructuredBackend:
             )
 
         responses = getattr(self.client, "responses", None)
-        parse = getattr(responses, "parse", None)
-        if not callable(parse):
+        explicit_schema = request.wire_schema is not None
+        method_name = "create" if explicit_schema else "parse"
+        submit = getattr(responses, method_name, None)
+        if not callable(submit):
             raise ProviderRequestError(
                 ProviderFailureCategory.CONFIGURATION,
-                "OpenAI structured output requires responses.parse.",
+                f"OpenAI structured output requires responses.{method_name}.",
             )
 
         arguments: dict[str, object] = {
             "model": self.model,
             "instructions": request.system_prompt,
             "input": request.user_prompt,
-            "text_format": response_model,
             "timeout": request.timeout_seconds,
         }
+        if request.wire_schema is not None:
+            arguments["text"] = {
+                "format": {
+                    "type": "json_schema",
+                    "name": response_model.__name__.lstrip("_"),
+                    "schema": _strict_wire_schema(request.wire_schema),
+                    "strict": True,
+                },
+            }
+        else:
+            arguments["text_format"] = response_model
         if request.temperature is not None:
             arguments["temperature"] = request.temperature
         if request.max_output_tokens is not None:
@@ -71,13 +84,17 @@ class OpenAIStructuredBackend:
 
         started = perf_counter()
         try:
-            response = await parse(**arguments)
+            response = await submit(**arguments)
         except ProviderRequestError:
             raise
         except Exception as exc:
             raise _map_provider_exception(exc) from None
 
         parsed = getattr(response, "output_parsed", None)
+        if explicit_schema:
+            parsed = None
+            if getattr(response, "status", None) == "completed" and not _contains_refusal(response):
+                parsed = getattr(response, "output_text", None) or None
         if parsed is None:
             category = (
                 ProviderFailureCategory.PROVIDER_REJECTED
@@ -92,11 +109,14 @@ class OpenAIStructuredBackend:
             raise ProviderRequestError(category, message)
 
         try:
-            value = (
-                parsed
-                if isinstance(parsed, response_model)
-                else response_model.model_validate(parsed)
-            )
+            if explicit_schema:
+                value = response_model.model_validate_json(parsed)
+            else:
+                value = (
+                    parsed
+                    if isinstance(parsed, response_model)
+                    else response_model.model_validate(parsed)
+                )
         except (TypeError, ValidationError):
             raise ProviderRequestError(
                 ProviderFailureCategory.INVALID_RESPONSE,
@@ -112,6 +132,41 @@ class OpenAIStructuredBackend:
             latency_ms=latency_ms,
         )
         return StructuredGenerationResult(value=value, metrics=metrics)
+
+
+def _strict_wire_schema(schema: dict[str, object]) -> dict[str, object]:
+    """Require explicit empty argument objects on the native strict wire."""
+    result = deepcopy(schema)
+
+    def visit(node: object) -> None:
+        if isinstance(node, list):
+            for child in node:
+                visit(child)
+        elif isinstance(node, dict):
+            properties = node.get("properties")
+            if node.get("type") == "object" and isinstance(properties, dict):
+                required = node.get("required", [])
+                optional = set(properties) - set(required)
+                if optional:
+                    arguments = properties.get("arguments")
+                    if (
+                        optional != {"arguments"}
+                        or not isinstance(arguments, dict)
+                        or (
+                            arguments.get("properties") != {}
+                            or arguments.get("additionalProperties") is not False
+                        )
+                    ):
+                        raise ProviderRequestError(
+                            ProviderFailureCategory.CONFIGURATION,
+                            "OpenAI strict wire schema has unsupported optional fields.",
+                        )
+                    node["required"] = [*required, "arguments"]
+            for child in node.values():
+                visit(child)
+
+    visit(result)
+    return result
 
 
 def _map_provider_exception(exc: Exception) -> ProviderRequestError:
@@ -208,5 +263,6 @@ class OpenAIBackendV2:
     ) -> StructuredGenerationResult[TModel]:
         """Delegate structured generation to the unchanged CM-31 transport."""
         return await self._structured.generate_structured(request, response_model=response_model)
+
 
 __all__ = ["OpenAIBackendV2", "OpenAIStructuredBackend"]

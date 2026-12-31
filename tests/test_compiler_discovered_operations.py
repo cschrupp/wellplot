@@ -155,6 +155,25 @@ class _SparseNotebookBackend:
                             {"operation_handle": handle, "arguments": {}},
                         ],
                     }
+                elif raw.get("test_handle_from_stale_snapshot") is True:
+                    descriptor = descriptors[0]
+                    operation_ref = self.planner_response["section_tasks"][0]["operations"][0][
+                        "local_ref"
+                    ]
+                    stale_identity = (
+                        f"{descriptor['scope_handle']}:{descriptor['request_sha256']}:"
+                        f"{'0' * 64}:{operation_ref}"
+                    )
+                    raw = {
+                        "outcome": "invoke",
+                        "invocations": [
+                            {
+                                "operation_handle": hashlib.sha256(
+                                    stale_identity.encode()
+                                ).hexdigest()[:24],
+                            }
+                        ],
+                    }
         else:
             raise AssertionError(f"Unexpected canonical response schema: {response_model.__name__}")
         self.responses.append(raw)
@@ -268,8 +287,10 @@ def test_scoped_scalar_addition_keeps_track_target_out_of_section_scope() -> Non
     ]
 
 
+@pytest.mark.parametrize("compact", [False, True])
 def test_notebook_sparse_scalar_addition_uses_compiler_owned_facts(
     repo_tmp_root: Path,
+    compact: bool,
 ) -> None:
     """Use the public notebook path to add a physical GR binding exactly once."""
     fixture = create_mcp_fixture_paths(repo_tmp_root / "fixture")
@@ -300,6 +321,19 @@ def test_notebook_sparse_scalar_addition_uses_compiler_owned_facts(
             }
         ]
     )
+    if compact:
+        planner["section_tasks"] = [
+            {
+                "goal": "Add GR to Main.",
+                "existing_section_hint": "Main Log",
+                "scalar_intent": {
+                    "action": "plot_curve",
+                    "channel_kind": "physical",
+                    "channel_clue": "GR",
+                    "target_clue": "Main",
+                },
+            }
+        ]
     backend = _SparseNotebookBackend(
         planner,
         arguments_by_family_sequence={"add_scalar_curve": [{"GR": {"minimum": 0.0}}, {"GR": {}}]},
@@ -1266,8 +1300,23 @@ def test_notebook_mixed_report_delegation_and_sparse_scale_updates(
     assert actual_user_prompt_sizes["section"] > 0
 
 
+@pytest.mark.parametrize(
+    "case",
+    [
+        "valid",
+        "conflicting_parent",
+        "invalid",
+        "zero",
+        "out_of_bounds",
+        "wrong_target",
+        "stale",
+        "stale_curve",
+    ],
+)
 def test_notebook_scale_descriptor_retains_model_owned_interpretation(
     repo_tmp_root: Path,
+    case: str,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """An unresolved scale interpretation is model-owned only within its host scope."""
     fixture = create_mcp_fixture_paths(repo_tmp_root / "scale-fixture")
@@ -1356,6 +1405,41 @@ def test_notebook_scale_descriptor_retains_model_owned_interpretation(
             ]
         },
     )
+    planner["section_tasks"][0]["capability_ids"] = ["section.log_plot", "binding.curve"]
+    if case == "conflicting_parent":
+        planner["section_tasks"][0]["capability_ids"].append("track.reference")
+    if case in {"invalid", "zero", "out_of_bounds", "wrong_target", "stale"}:
+        from wellplot.agent.code_mode import workflow
+
+        build_contract = workflow.build_section_operation_contract
+
+        def tamper_contract(task: object, context: object, **kwargs: object) -> object:
+            contract = build_contract(task, context, **kwargs)
+            if case == "stale":
+                return contract.model_copy(update={"snapshot_id": "stale-snapshot"})
+            handles = {
+                "invalid": "curve-bad",
+                "zero": "curve-0",
+                "out_of_bounds": "curve-99999",
+                "wrong_target": next(
+                    f"curve-{index}"
+                    for index in range(1, len(context.existing_curves) + 1)
+                    if f"curve-{index}" != contract.operations[0].target_handle
+                ),
+            }
+            entry = contract.operations[0].model_copy(update={"target_handle": handles[case]})
+            return contract.model_copy(update={"operations": (entry,)})
+
+        monkeypatch.setattr(workflow, "build_section_operation_contract", tamper_contract)
+    if case == "stale_curve":
+        from wellplot.agent.code_mode import workflow
+
+        resolve_curve = workflow.resolve_existing_curve
+
+        def stale_curve(selector: object, context: object) -> object:
+            return resolve_curve(selector, context).model_copy(update={"snapshot_id": "stale"})
+
+        monkeypatch.setattr(workflow, "resolve_existing_curve", stale_curve)
     compile_results: list[object] = []
     facade = create_canonical_compile_facade(
         backend=backend,
@@ -1372,7 +1456,35 @@ def test_notebook_scale_descriptor_retains_model_owned_interpretation(
         credential_source=None,
         server_root=REPO_ROOT,
     )
-    result = asyncio.run(notebook.revise(feedback=request, logfile_path=output))
+    output_bytes = output.read_bytes()
+    publications: list[Path] = []
+    persist = mcp_service.persist_authoring_document
+
+    def observe_persist(*args: object, logfile_path: Path, **kwargs: object) -> object:
+        result = persist(*args, logfile_path=logfile_path, **kwargs)
+        publications.append(logfile_path)
+        return result
+
+    with patch.object(mcp_service, "persist_authoring_document", observe_persist):
+        result = asyncio.run(notebook.revise(feedback=request, logfile_path=output))
+
+    if case != "valid":
+        assert result.report_facts["success"] is False
+        expected = (
+            "existing_curve_capability_parent_conflict"
+            if case == "conflicting_parent"
+            else "existing_curve_snapshot_stale"
+            if case in {"stale", "stale_curve"}
+            else "existing_curve_handle_invalid"
+        )
+        assert expected in {
+            item["code"] for item in result.report_facts["compilation"]["diagnostics"]
+        }
+        assert len(backend.calls) == 1
+        assert output.read_bytes() == output_bytes
+        assert fixture.single_logfile.read_bytes() == source_bytes
+        assert not publications
+        return
 
     assert result.report_facts["success"] is True, json.dumps(result.report_facts, indent=2)
     assert result.response_agent_status == "not_requested"
@@ -1666,6 +1778,8 @@ def test_notebook_unresolved_or_invalid_scale_request_clarifies_without_generati
 @pytest.mark.parametrize(
     ("sparse_response", "expected_code"),
     [
+        ({"outcome": "invoke", "invocations": []}, "operation_correction_incomplete"),
+        ({"test_handle_from_stale_snapshot": True}, "operation_handle_unauthorized"),
         (
             {"test_duplicate_first_handle": True},
             "operation_handle_duplicate",
@@ -1714,7 +1828,7 @@ def test_notebook_rejects_unauthorized_or_redundant_sparse_requests(
     )
     backend = _SparseNotebookBackend(
         planner,
-        sparse_response_overrides=[sparse_response],
+        sparse_response_overrides=[sparse_response, sparse_response],
     )
     facade = create_canonical_compile_facade(backend=backend, server_root=REPO_ROOT)
     notebook = DirectNotebookSession(
@@ -1742,10 +1856,15 @@ def test_notebook_rejects_unauthorized_or_redundant_sparse_requests(
     assert expected_code in {
         item["code"] for item in result.report_facts["compilation"]["diagnostics"]
     }
-    assert [model.__name__ for _, model in backend.calls] == [
+    expected_models = [
         "_PlannerWirePlan",
         "SparseOperationBatchResponse",
     ]
+    if expected_code == "operation_correction_incomplete":
+        expected_models.append("SparseOperationBatchResponse")
+        correction = json.loads(backend.calls[-1][0].user_prompt)
+        assert correction["operation_issues"][0]["code"] == "operation_invocation_missing"
+    assert [model.__name__ for _, model in backend.calls] == expected_models
     assert publications == []
     assert output.read_bytes() == output_bytes
     assert fixture.single_logfile.read_bytes() == source_bytes

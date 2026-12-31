@@ -10,7 +10,13 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 from ...capabilities import CapabilityRegistry
-from .planner import PlannerSemanticError, SectionTask, SemanticPlan, validate_semantic_plan
+from .planner import (
+    PlannerSemanticError,
+    SectionTask,
+    SemanticPlan,
+    uses_existing_scale_parent,
+    validate_semantic_plan,
+)
 
 REFERENCE_POLICY_VERSION = "cm58.reference-admissibility.v2"
 _REFERENCE_CAPABILITY = "track.reference"
@@ -223,6 +229,10 @@ def enforce_capability_safety(
         if _REFERENCE_CAPABILITY not in task.capability_ids:
             repaired_tasks.append(task)
             continue
+        if uses_existing_scale_parent(task):
+            # An existing curve's parent is checked after resolution, not rewritten.
+            repaired_tasks.append(task)
+            continue
         repaired_task, action = _replace_task_capabilities(
             task,
             section_index=section_index,
@@ -242,7 +252,7 @@ def enforce_capability_safety(
     return CapabilitySafetyResult(
         safe_plan=repaired_plan,
         reference_intent=intent,
-        changed=True,
+        changed=bool(actions),
         actions=tuple(actions),
     )
 
