@@ -26,7 +26,12 @@ from ..providers.response_diagnostics import (
     StructuredResponseProviderError,
 )
 from ..semantic_runtime import SemanticDiagnostic, SemanticMetrics, SemanticStageEvidence
-from .capability_safety import CapabilitySafetyFailure, enforce_capability_safety
+from .capability_safety import (
+    CapabilitySafetyFailure,
+    ReferenceIntent,
+    classify_reference_intent,
+    enforce_capability_safety,
+)
 from .enrichment import (
     EnrichedSemanticContext,
     ReportContext,
@@ -42,6 +47,7 @@ from .planner import (
     SectionTask,
     SemanticPlan,
     SemanticPlanner,
+    uses_existing_scale_parent,
 )
 from .report_boundary_safety import ReportBoundarySafetyFailure, enforce_report_boundary_safety
 from .section_leaf_safety import SectionLeafSafetyFailure, enforce_section_leaf_safety
@@ -416,6 +422,38 @@ def build_compile_graph(dependencies: CodeModeGraphDependencies) -> CompiledStat
                             ),
                         }
                     )
+                    if uses_existing_scale_parent(task) and operation_contract.operations:
+                        entry = operation_contract.operations[0]
+                        handle = entry.target_handle or ""
+                        curve = section_context.existing_curves[
+                            int(handle.removeprefix("curve-")) - 1
+                        ]
+                        registry = getattr(dependencies.planner, "registry", None)
+                        if registry is None:
+                            registry = create_builtin_registry()
+                        parents = registry.get("binding.curve").allowed_parents
+                        parent = f"track.{curve.track_kind}"
+                        declared = set(task.capability_ids).intersection(parents)
+                        if (
+                            parent not in parents
+                            or (declared and declared != {parent})
+                            or (
+                                parent == "track.reference"
+                                and classify_reference_intent(state["request"])
+                                in {
+                                    ReferenceIntent.EXPLICITLY_FORBIDDEN,
+                                    ReferenceIntent.CONFLICTING,
+                                }
+                            )
+                        ):
+                            raise SectionWorkContractError(
+                                "existing_curve_capability_parent_conflict",
+                                "Selected track capability does not match the resolved curve.",
+                            )
+                        if not declared:
+                            active_task = active_task.model_copy(
+                                update={"capability_ids": (*active_task.capability_ids, parent)}
+                            )
                 if operation_contract is not None and not operation_contract.operations:
                     sends.append(
                         Send(

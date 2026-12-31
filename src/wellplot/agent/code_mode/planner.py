@@ -1841,6 +1841,33 @@ class SemanticPlanner:
             operation_contract = _project_existing_scale_operation_contract(compilation)
             if operation_contract is not None:
                 context["compiled_operation_contract"] = operation_contract
+            scopes = compilation.requirements.scopes.scopes
+            if (
+                len(scopes) == 1
+                and scopes[0].kind == "EXISTING_SECTION"
+                and not compilation.requirements.shared_scope_rules
+                and all(fact.state is ObligationState.SET for fact in facts)
+                and sum(
+                    fact.owner_kind == OwnerKind.BINDING and fact.field == "channel"
+                    for fact in facts
+                )
+                == 1
+                and all(
+                    (fact.owner_kind, fact.field)
+                    in {
+                        (OwnerKind.SECTION, "target"),
+                        (OwnerKind.SOURCE, "source"),
+                        (OwnerKind.BINDING, "channel"),
+                        (OwnerKind.TRACK, "target"),
+                    }
+                    for fact in facts
+                )
+            ):
+                context["compiled_request_guidance"] += (
+                    " Use scalar_intent with action plot_curve for this existing-section "
+                    "addition. Use the compiled track target as target_clue, if supplied; "
+                    "an existing track title is not a request-local parent_ref."
+                )
         if (
             _h1_case is None
             and mode == "revise"
@@ -2876,6 +2903,20 @@ def _validate_extraction_coverage(plan: SemanticPlan) -> None:
                 )
 
 
+def uses_existing_scale_parent(task: SectionTask) -> bool:
+    """Identify the bounded existing-binding edit eligible for contextual closure."""
+    return (
+        task.scope_id is not None
+        and task.scope_id.startswith("existing:")
+        and len(task.operations) == 1
+        and task.operations[0].verb == "SET"
+        and task.operations[0].object_kind == "binding"
+        and "binding.curve" in task.capability_ids
+        and set(task.capability_ids)
+        <= {"section.log_plot", "track.normal", "track.reference", "binding.curve"}
+    )
+
+
 def validate_semantic_plan(
     plan: SemanticPlan,
     registry: CapabilityRegistry,
@@ -2934,6 +2975,7 @@ def validate_semantic_plan(
             task.capability_ids,
             registry,
             task_path="/section_tasks/*/capability_ids",
+            defer_curve_parent=uses_existing_scale_parent(task),
         )
         closed_specs = _validate_capabilities(
             closed_capabilities,
@@ -3010,6 +3052,7 @@ def _close_capability_parents(
     registry: CapabilityRegistry,
     *,
     task_path: str,
+    defer_curve_parent: bool = False,
 ) -> tuple[str, ...]:
     """Add only uniquely determined parents while preserving provider order."""
     ordered = list(capability_ids)
@@ -3022,6 +3065,9 @@ def _close_capability_parents(
         allowed_parents = tuple(getattr(spec, "allowed_parents", ()))
         if allowed_parents and not selected.intersection(allowed_parents):
             if len(allowed_parents) != 1:
+                if defer_curve_parent and capability_id == "binding.curve":
+                    cursor += 1
+                    continue
                 parent_text = ", ".join(allowed_parents)
                 raise PlannerSemanticError(
                     "ambiguous_capability_parent",
