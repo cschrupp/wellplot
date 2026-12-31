@@ -3542,6 +3542,107 @@ def test_semantic_planner_does_not_require_a_specific_registry_implementation() 
     assert validate_semantic_plan(plan, registry) == plan
 
 
+def test_correction_context_retains_scalar_explicit_and_delegated_wire_forms() -> None:
+    """The model sees its own form, not host materializations."""
+    payload = _plan_payload()
+    explicit = _PlannerWirePlan.model_validate(payload)
+    assert _PlannerWirePlan.model_validate(_safe_plan_for_correction(explicit)) == explicit
+    payload["report_task"] = {
+        "goal": "Use compiled facts.",
+        "delegation": "compiled_obligations",
+        "operations": [],
+    }
+    payload["section_tasks"] = [
+        {
+            "goal": "Add GR.",
+            "existing_section_hint": "Main",
+            "scalar_intent": {
+                "action": "plot_curve",
+                "channel_kind": "physical",
+                "channel_clue": "GR",
+            },
+        }
+    ]
+    compact = _PlannerWirePlan.model_validate(payload)
+    projected = _safe_plan_for_correction(compact)
+    assert _PlannerWirePlan.model_validate(projected) == compact
+    assert "operations" not in projected["section_tasks"][0]
+    assert "capability_ids" not in projected["section_tasks"][0]
+
+
+@pytest.mark.parametrize(
+    "mutation",
+    [None, "source", "target", "channel", "quote", "presentation", "preservation", "erase", "add"],
+)
+def test_compact_outcome_repair_keeps_request_authority(mutation: str | None) -> None:
+    """An earlier inclusion shifts indices; only the rejected item may change."""
+    request = (
+        "Create a section named Main Pass from well.las with a GR curve. "
+        "Use the RHOB channel. Keep all other content unchanged."
+    )
+    inclusion = {"kind": "include_channel", "channel": "RHOB", "evidence": "Use the RHOB channel"}
+    curve = {"kind": "scalar_curve", "channel": "GR", "evidence": "GR curve"}
+    initial = {
+        "version": "wellplot.semantic-plan.v2",
+        "summary": "Add raster.",
+        "section_tasks": [
+            {
+                "goal": "Add raster.",
+                "existing_section_hint": None,
+                "composition_intent": {
+                    "objectives": [inclusion, curve, {**inclusion, "kind": "raster"}]
+                },
+            }
+        ],
+    }
+    corrected = json.loads(json.dumps(initial))
+    task = corrected["section_tasks"][0]
+    task["goal"] = corrected["summary"] = "Delete unrelated content."
+    objectives = task["composition_intent"]["objectives"]
+    objectives.pop()
+    if mutation == "source":
+        task["source_hints"] = ["other.las"]
+    elif mutation == "target":
+        task["existing_section_hint"] = "Other"
+    elif mutation == "channel":
+        objectives[0]["channel"] = "DT"
+    elif mutation == "quote":
+        objectives.append({**inclusion, "evidence": "RHOB channel"})
+    elif mutation == "presentation":
+        objectives[1]["kind"] = "raster"
+    elif mutation == "preservation":
+        task["constraints"] = ["Delete existing sections."]
+    elif mutation == "erase":
+        objectives.pop(0)
+    elif mutation == "add":
+        objectives.append(curve)
+    backend = _SequenceBackend(responses=[initial, corrected])
+    planner = SemanticPlanner(backend=backend, registry=create_builtin_registry())
+    call = planner.plan(request=request, mode="reconstruct", timeout_seconds=5)
+    if mutation is None:
+        result = asyncio.run(call)
+        assert result.summary == result.section_tasks[0].goal == request
+        assert "binding.raster" not in result.section_tasks[0].capability_ids
+        assert any(item.value == "RHOB" for item in result.section_tasks[0].obligations)
+    elif mutation in {"source", "target", "preservation"}:
+        with pytest.raises(ValidationError):
+            asyncio.run(call)
+    else:
+        with pytest.raises(PlannerSemanticFailure) as error:
+            asyncio.run(call)
+        assert error.value.code in {
+            "composition_intent_not_authorized",
+            "unauthorized_correction_change",
+        }
+    assert len(backend.requests) == 2
+    context = json.loads(backend.requests[1].user_prompt.split("Correction context:\n")[1])
+    diagnostic = context["diagnostic"]
+    assert diagnostic["affected_paths"] == ["/section_tasks/0/composition_intent/objectives/2"]
+    issue = diagnostic["rejected_outcomes"][0]
+    assert issue["outcome_index"] == 2
+    assert issue["rejected_outcome"] == {**inclusion, "kind": "raster"}
+
+
 def test_compact_composition_schema_and_host_binding() -> None:
     """The provider does not choose source identities, operations, or capabilities."""
     request = (

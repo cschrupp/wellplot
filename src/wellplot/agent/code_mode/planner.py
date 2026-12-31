@@ -1186,6 +1186,18 @@ def _canonical_plan_from_wire(
     return SemanticPlan.model_validate(payload)
 
 
+def _compiled_composition_channels(facts: tuple[RequestObligation, ...]) -> set[str]:
+    """Use the same binding authority for composition admission and repair."""
+    return {
+        normalize_request_term(item.value)
+        for item in facts
+        if item.owner_kind is OwnerKind.BINDING
+        and item.field == "channel"
+        and item.state is ObligationState.SET
+        and isinstance(item.value, str)
+    }
+
+
 def _canonical_composition_task(
     task: _PlannerWireSectionTask,
     compilation: RequestCompilationResult | None,
@@ -1220,14 +1232,7 @@ def _canonical_composition_task(
     if len(sources) > 1 or any(not isinstance(item.value, str) for item in sources):
         raise reject()
     source_labels = [re.split(r"[/\\]", str(item.value))[-1] for item in sources]
-    channels = {
-        normalize_request_term(str(item.value))
-        for item in facts
-        if item.owner_kind is OwnerKind.BINDING
-        and item.field == "channel"
-        and item.state is ObligationState.SET
-        and isinstance(item.value, str)
-    }
+    channels = _compiled_composition_channels(facts)
     outcomes = []
     capabilities = ["section.log_plot"]
     for objective in intent.objectives:
@@ -2211,7 +2216,7 @@ class SemanticPlanner:
                     request=request,
                     current_document_summary=current_document_summary,
                     source_summary=source_summary,
-                    previous_plan=plan,
+                    previous_plan=generated.value,
                     diagnostic=attachment_error,
                     registry=self.registry,
                     timeout_seconds=timeout_seconds,
@@ -2233,7 +2238,19 @@ class SemanticPlanner:
             self._trace("WIRE_TO_CANONICAL_PASS", attempt=2)
             try:
                 if attachment_error.code == "ungrounded_composition_outcome":
-                    _assert_outcome_correction_scope(plan, corrected_plan, attachment_error)
+                    _assert_outcome_correction_scope(
+                        generated.value, corrected.value, attachment_error
+                    )
+                    if plan.section_tasks[0].host_composition_intent:
+                        # The specialist consumes the goal. Neither the rejected prose nor
+                        # free-text rewrites may direct this single request-owned section.
+                        description = _safe_correction_text(request)
+                        task = corrected_plan.section_tasks[0].model_copy(
+                            update={"goal": description}
+                        )
+                        corrected_plan = corrected_plan.model_copy(
+                            update={"summary": description, "section_tasks": (task,)}
+                        )
                 else:
                     _assert_duplicate_scope_consolidation_preserves_semantics(
                         plan,
@@ -2285,7 +2302,7 @@ class SemanticPlanner:
                     request=request,
                     current_document_summary=current_document_summary,
                     source_summary=source_summary,
-                    previous_plan=plan,
+                    previous_plan=generated.value,
                     diagnostic=first_error,
                     registry=self.registry,
                     timeout_seconds=timeout_seconds,
@@ -2361,56 +2378,54 @@ def _safe_trace_failure(error: Exception) -> dict[str, object]:
 
 
 def _assert_outcome_correction_scope(
-    before: SemanticPlan, after: SemanticPlan, diagnostic: PlannerSemanticError
+    before: _PlannerWirePlan, after: _PlannerWirePlan, diagnostic: PlannerSemanticError
 ) -> None:
-    """Preserve every grounded outcome and all unrelated plan fields."""
+    """Check the ordered wire objectives before comparing any host-derived fields."""
+    index = diagnostic.repair_details["task_index"]
     expected = before.model_dump(mode="json")
-    task_index = diagnostic.repair_details["task_index"]
     actual = after.model_dump(mode="json")
-    if task_index >= len(actual["section_tasks"]):
-        raise PlannerSemanticFailure(
-            "unauthorized_correction_change", "Correction removed the affected section task."
-        )
-    original = expected["section_tasks"][task_index]["scientific_outcomes"]
-    repaired = actual["section_tasks"][task_index]["scientific_outcomes"] or []
-    required = []
-    rejected = {
+    failure = PlannerSemanticFailure(
+        "unauthorized_correction_change",
+        "Only the indicated objective repairs are authorized.",
+    )
+    if index >= len(after.section_tasks):
+        raise failure
+    task = expected["section_tasks"][index]
+    candidate = actual["section_tasks"][index]
+    if task["composition_intent"] is not None:
+        if candidate["composition_intent"] is None:
+            raise failure
+        original = task["composition_intent"]["objectives"]
+        repaired = candidate["composition_intent"]["objectives"]
+        # These two values are replaced with the scientist's request before attachment.
+        actual["summary"] = expected["summary"]
+        candidate["goal"] = task["goal"]
+    else:
+        original = task["scientific_outcomes"]
+        repaired = candidate["scientific_outcomes"]
+        if repaired is None:
+            raise failure
+
+    issues = {
         item["outcome_index"]: item for item in diagnostic.repair_details["rejected_outcomes"]
     }
-    cursor = 0
-    for index, item in enumerate(original):
-        issue = rejected.get(index)
+    required = []
+    for position, item in enumerate(original):
+        issue = issues.get(position)
         if issue is None:
             required.append(item)
-            cursor += 1
-        elif issue["missing_channel"]:
-            candidate = repaired[cursor] if cursor < len(repaired) else {}
-            required.append({**item, "channel": candidate.get("channel")})
-            cursor += 1
-    expected["section_tasks"][task_index]["scientific_outcomes"] = required
-    original_task = expected["section_tasks"][task_index]
-    actual_task = actual["section_tasks"][task_index]
-    if original_task.get("host_composition_intent"):
-        projected = []
-        outcome_index = 0
-        required_index = 0
-        for item in original_task["host_composition_objectives"]:
-            if item["kind"] == "include_channel":
-                projected.append(item)
-                continue
-            issue = rejected.get(outcome_index)
-            if issue is None or issue["missing_channel"]:
-                projected.append(required[required_index])
-                required_index += 1
-            outcome_index += 1
-        original_task["host_composition_objectives"] = projected
-        # These capabilities are deterministically derived from the checked objectives.
-        original_task["capability_ids"] = actual_task["capability_ids"]
+            continue
+        replacement = repaired[len(required)] if len(required) < len(repaired) else {}
+        if issue["missing_channel"]:
+            if not replacement.get("channel"):
+                raise failure
+            required.append({**item, "channel": replacement["channel"]})
+        elif issue["allow_include_channel"] and replacement == {**item, "kind": "include_channel"}:
+            required.append(replacement)
+        # Otherwise the rejected objective must have been removed.
+    original[:] = required
     if _semantic_plan_changed_paths(expected, actual):
-        raise PlannerSemanticFailure(
-            "unauthorized_correction_change",
-            "Correction may only remove rejected outcomes or fill their missing channel.",
-        )
+        raise failure
 
 
 def _bind_composition_outcomes(
@@ -2428,7 +2443,10 @@ def _bind_composition_outcomes(
         and task.operations[0].verb in {"CREATE", "ENSURE"}
         and scope.startswith("new:")
     )
-    path = ("/section_tasks/*/scientific_outcomes",)
+    field = (
+        "composition_intent/objectives" if task.host_composition_intent else "scientific_outcomes"
+    )
+    path = (f"/section_tasks/{task_index}/{field}",)
     if declaration_form and task.scientific_outcomes is None:
         raise PlannerSemanticError(
             "missing_composition_outcomes",
@@ -2449,7 +2467,17 @@ def _bind_composition_outcomes(
     facts: list[RequestObligation] = []
     keys: set[tuple[str, str]] = set()
     rejected: list[dict[str, object]] = []
-    for outcome_index, outcome in enumerate(task.scientific_outcomes):
+    # Lowering skips compiled inclusions. Keep the wire positions for diagnostics.
+    positions = (
+        [
+            i
+            for i, obj in enumerate(task.host_composition_objectives)
+            if obj.kind != "include_channel"
+        ]
+        if task.host_composition_intent
+        else range(len(task.scientific_outcomes))
+    )
+    for outcome_index, outcome in zip(positions, task.scientific_outcomes, strict=True):
         quote = outcome.evidence.encode()
         start = request_bytes.find(quote)
         end = start + len(quote)
@@ -2475,7 +2503,6 @@ def _bind_composition_outcomes(
                 and (not preceding_scopes or max(preceding_scopes)[1] != declaration.declaration_id)
             )
             or (outcome.kind == "reference_track" and outcome.channel is not None)
-            or not composition_outcome_matches_evidence(outcome.kind, value, outcome.evidence)
             or any(
                 item.owner_kind is OwnerKind.BINDING
                 and item.field == "channel"
@@ -2485,10 +2512,22 @@ def _bind_composition_outcomes(
             )
         )
         key = (outcome.kind, str(value).casefold())
-        if invalid or key in keys:
+        grounded = composition_outcome_matches_evidence(outcome.kind, value, outcome.evidence)
+        if invalid or not grounded or key in keys:
+            allow_inclusion = (
+                task.host_composition_intent
+                and not invalid
+                and not grounded
+                and outcome.kind in {"scalar_curve", "raster"}
+                and outcome.channel is not None
+                and outcome.channel.casefold() in outcome.evidence.casefold()
+                and normalize_request_term(outcome.channel)
+                in _compiled_composition_channels(compiled)
+            )
             rejected.append(
                 {
                     "outcome_index": outcome_index,
+                    "allow_include_channel": allow_inclusion,
                     "rejected_outcome": _safe_outcome_for_correction(outcome),
                     "missing_channel": outcome.channel is None
                     and outcome.kind in {"scalar_curve", "raster"},
@@ -2522,10 +2561,16 @@ def _bind_composition_outcomes(
     if rejected:
         raise PlannerSemanticError(
             "ungrounded_composition_outcome",
-            "Keep all other fields and grounded outcomes unchanged. Fill only the missing "
-            "channel from its quoted evidence where indicated; remove other rejected outcomes. "
-            "Channel inclusion does not mandate a presentation; leave it to the specialist.",
-            affected_paths=(f"/section_tasks/{task_index}/scientific_outcomes",),
+            "Preserve grounded objectives and their order. Fill missing_channel from the "
+            "same quote. Where allow_include_channel is true, change only kind to "
+            "include_channel, retaining channel and evidence, or remove the rejected item. "
+            "Remove other rejected items. Preserve all other fields."
+            + (
+                " The host derives summary and goal from the original request."
+                if task.host_composition_intent
+                else ""
+            ),
+            affected_paths=tuple(f"{path[0]}/{issue['outcome_index']}" for issue in rejected),
             repair_details={"task_index": task_index, "rejected_outcomes": rejected},
         )
     return tuple(facts)
@@ -3684,7 +3729,7 @@ def _correction_request(
     request: str,
     current_document_summary: Mapping[str, object] | None = None,
     source_summary: Mapping[str, object] | None = None,
-    previous_plan: SemanticPlan,
+    previous_plan: SemanticPlan | _PlannerWirePlan,
     diagnostic: PlannerSemanticError,
     registry: CapabilityRegistry,
     timeout_seconds: float,
@@ -3757,12 +3802,13 @@ def _scope_consolidation_instruction(code: str) -> str:
     )
 
 
-def _safe_plan_for_correction(plan: SemanticPlan) -> dict[str, object]:
+def _safe_plan_for_correction(plan: SemanticPlan | _PlannerWirePlan) -> dict[str, object]:
     """Project semantic intent without host identities or canonical source IDs."""
     report_task = None if plan.report_task is None else _safe_task_for_correction(plan.report_task)
     return {
         "version": plan.version,
         "summary": _safe_correction_text(plan.summary),
+        "unresolved_requirements": [_safe_correction_text(v) for v in plan.unresolved_requirements],
         "report_task": report_task,
         "section_tasks": [_safe_task_for_correction(task) for task in plan.section_tasks],
         "unresolved_semantics": [
@@ -3777,7 +3823,9 @@ def _safe_plan_for_correction(plan: SemanticPlan) -> dict[str, object]:
     }
 
 
-def _safe_outcome_for_correction(outcome: _ScientificOutcome) -> dict[str, object]:
+def _safe_outcome_for_correction(
+    outcome: _ScientificOutcome | _CompositionObjective,
+) -> dict[str, object]:
     return {
         "kind": outcome.kind,
         "channel": outcome.channel,
@@ -3785,21 +3833,23 @@ def _safe_outcome_for_correction(outcome: _ScientificOutcome) -> dict[str, objec
     }
 
 
-def _safe_task_for_correction(task: ReportTask | SectionTask) -> dict[str, object]:
-    """Preserve semantic text and safe natural-language target clues for correction."""
-    if isinstance(task, SectionTask) and task.host_composition_intent:
+def _safe_task_for_correction(
+    task: ReportTask | SectionTask | _PlannerWireReportTask | _PlannerWireSectionTask,
+) -> dict[str, object]:
+    """Project the selected wire form, never its host-generated operations."""
+    section = isinstance(task, (SectionTask, _PlannerWireSectionTask))
+    if isinstance(task, _PlannerWireSectionTask) and task.composition_intent is not None:
+        objectives = task.composition_intent.objectives
+    elif isinstance(task, SectionTask) and task.host_composition_intent:
+        objectives = task.host_composition_objectives
+    else:
+        objectives = None
+    if objectives is not None:
         return {
             "goal": _safe_correction_text(task.goal),
             "existing_section_hint": None,
             "composition_intent": {
-                "objectives": [
-                    {
-                        "kind": item.kind,
-                        "channel": item.channel,
-                        "evidence": _safe_correction_text(item.evidence),
-                    }
-                    for item in task.host_composition_objectives
-                ]
+                "objectives": [_safe_outcome_for_correction(obj) for obj in objectives]
             },
         }
     payload: dict[str, object] = {
@@ -3807,7 +3857,7 @@ def _safe_task_for_correction(task: ReportTask | SectionTask) -> dict[str, objec
         "capability_ids": list(task.capability_ids),
         "existing_section_hint": (
             None
-            if not isinstance(task, SectionTask) or task.existing_section_hint is None
+            if not section or task.existing_section_hint is None
             else _safe_correction_text(task.existing_section_hint)
         ),
         "requirements": [_safe_correction_text(value) for value in task.requirements],
@@ -3817,15 +3867,27 @@ def _safe_task_for_correction(task: ReportTask | SectionTask) -> dict[str, objec
             item.model_dump(mode="json") for item in task.presentation_constraints
         ],
     }
-    if isinstance(task, SectionTask) and task.scientific_outcomes is not None:
+    if section and task.scientific_outcomes is not None:
         payload["scientific_outcomes"] = [
             _safe_outcome_for_correction(outcome) for outcome in task.scientific_outcomes
         ]
-    if isinstance(task, SectionTask):
+    if section:
         payload["source_hints"] = [_safe_correction_text(value) for value in task.source_hints]
-        payload["scope_ref"] = task.scope_ref
+        if isinstance(task, _PlannerWireSectionTask) and task.scalar_intent is not None:
+            intent = task.scalar_intent.model_dump(mode="json")
+            for key in ("channel_clue", "target_clue"):
+                if intent[key] is not None:
+                    intent[key] = _safe_correction_text(intent[key])
+            payload["scalar_intent"] = intent
+            for key in ("operations", "capability_ids", "presentation_constraints"):
+                payload.pop(key)
+        else:
+            payload["scope_ref"] = task.scope_ref
     else:
         payload.pop("existing_section_hint")
+        if task.delegation is not None:
+            payload["delegation"] = task.delegation
+            payload["operations"] = []
     return payload
 
 

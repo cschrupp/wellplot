@@ -982,6 +982,7 @@ def test_cbl_template_optional_vdl_role_uses_canonical_raster_path(
     [
         ("captured-ensure", None),
         ("compact-grounded", None),
+        ("captured-reclassification", None),
         ("native-recovery", None),
         ("native-recovery", "erase-outcomes"),
         ("native-recovery", "unchanged"),
@@ -1002,6 +1003,7 @@ def test_cbl_template_optional_vdl_role_uses_canonical_raster_path(
     ids=[
         "captured-ensure-prose-only",
         "compact-grounded-complete",
+        "captured-reclassification",
         "native-recovery",
         "native-recovery-erasure-rejected",
         "native-recovery-unchanged-rejected",
@@ -1164,7 +1166,19 @@ def test_captured_new_section_delegation_uses_canonical_template(
             "evidence": "GR curve",
         }
     plans = [plan]
-    if planner_form == "native-recovery":
+    if planner_form == "captured-reclassification":
+        # Assistant content from routine 0c27db4b784f4773a9864606bfed9598.
+        plans = [
+            _captured_option_b_response(
+                "option_b_outcome_attempt_1.json",
+                "17da57a25ebd801919e34a3d279854ec5ad5dea6f8d4abf77b21dd3ac5f42029",
+            ),
+            _captured_option_b_response(
+                "option_b_outcome_attempt_2.json",
+                "2b42670fa87af55725807418d3374383adbed97b3382f97e1b9c0230dffb87ca",
+            ),
+        ]
+    elif planner_form == "native-recovery":
         wire = (
             REPO_ROOT / "tests/fixtures/s06_pq/integrated_routine_ungrounded_planner_response.json"
         ).read_bytes()
@@ -1247,7 +1261,19 @@ def test_captured_new_section_delegation_uses_canonical_template(
     ], json.dumps(result.report_facts["compilation"]["diagnostics"])
     worker_prompt = json.loads(backend.calls[worker_index][1])
     assert worker_prompt["authoritative_request"] == request
-    assert worker_prompt["section_task"]["goal"] == plan["section_tasks"][0]["goal"]
+    if planner_form == "captured-reclassification":
+        correction = json.loads(backend.calls[1][1].split("Correction context:\n", 1)[1])
+        diagnostic = correction["diagnostic"]
+        assert (
+            diagnostic["affected_paths"]
+            == diagnostic["authorized_repair_scope"]
+            == ["/section_tasks/0/composition_intent/objectives/2"]
+        )
+        assert diagnostic["rejected_outcomes"][0]["allow_include_channel"]
+    if planner_form in {"captured-reclassification", "native-recovery"}:
+        assert worker_prompt["section_task"]["goal"] == request
+    else:
+        assert worker_prompt["section_task"]["goal"] == plan["section_tasks"][0]["goal"]
     assert worker_prompt["section_work_contract"]["target"]["kind"] == "new_section"
     assert worker_prompt["section_work_contract"]["target"]["title"] == "Main Pass"
     assert worker_prompt["section_work_contract"]["source_handle"] == "source-1"
