@@ -1522,6 +1522,18 @@ class CanonicalSectionWorker:
                         normalization="PASS",
                         worker_obligation="FAIL",
                     )
+                outcome_ids = {
+                    item.requirement_id
+                    for item in obligations
+                    if item.kind is ObligationKind.REQUIRED_OUTCOME
+                }
+                if any(issue.requirement_id in outcome_ids for issue in issues.issues):
+                    return _canonical_failure(
+                        "worker_obligation_unsatisfied",
+                        "The proposed section omits a required scientific outcome.",
+                        normalization="PASS",
+                        worker_obligation="FAIL",
+                    )
                 correction_baseline = action
                 try:
                     correction_contract = _build_repair_contract(
@@ -3463,17 +3475,19 @@ def _expand_template_selection(
         and item.state is ObligationState.SET
         and isinstance(item.value, str)
     )
-    authorized_title = next(
-        (
-            item.value
-            for item in task.obligations
-            if item.owner_kind is OwnerKind.SECTION
-            and item.field == "title"
-            and item.state is ObligationState.SET
-            and isinstance(item.value, str)
-        ),
-        None,
-    )
+    authorized_title = work_contract.target.title
+    if authorized_title is None or work_contract.target.kind != "new_section":
+        authorized_title = next(
+            (
+                item.value
+                for item in task.obligations
+                if item.owner_kind is OwnerKind.SECTION
+                and item.field == "title"
+                and item.state is ObligationState.SET
+                and isinstance(item.value, str)
+            ),
+            authorized_title,
+        )
     draft = instantiate_section_template(
         action.section,
         source_handle=source.handle,

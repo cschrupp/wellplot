@@ -3762,3 +3762,136 @@ ordinary operational defect, and the run was not retried. Context fit remains
 `UNVERIFIED`; `well_log_os-bdn.7` remains IN_PROGRESS and
 `well_log_os-bdn.7.4` remains OPEN/deferred. DRIFT_CHECK: PASS — one canonical
 notebook workflow; no retry, fallback or parallel verification path.
+
+### Integrated Composition Contract Investigation (2026-12-29)
+
+SOL's review corrected the original planner attribution: the captured response
+retains the new Main Pass, source, depth-reference, CBL-curve and VDL intent in
+its goal and summary and supplies the relevant capabilities. Its sole operation
+is `ENSURE section`. `DirectNotebookSession.run()` selects reconstruct mode;
+host compilation assigns the request to a `NEW_SECTION` scope. Dispatch accepts
+`ENSURE section` as delegated reconstruction for an existing section but
+requires `CREATE section` for a new one, so the captured form instead reaches
+the sparse operation contract and fails `section_operation_unsupported` before
+the section worker runs. The successful provider-free template fixture used
+`CREATE section` and a mocked template selection.
+
+An experimental dispatch-only alignment reached the existing worker and CBL
+template, and a complete synthetic CBL/VDL transaction passed. A negative test
+then exposed a pre-existing completeness gap: for the exact request, the
+request compiler records the section target, source and VDL channel, but not
+the depth-reference and CBL-curve objectives as independent obligations. Under
+the unchanged `CREATE section` path, a generic VDL-only worker action passed
+canonical checks and published without those requested components. Template
+selection enforces its own required CBL role and reference track, but generic
+reconstruction is also permitted. Therefore capability allowlists or template
+success alone do not establish complete request coverage.
+
+The provisional dispatch change was withdrawn rather than extending that
+unsafe behavior to `ENSURE`; no production source or manifest was changed and
+no successor live smoke was run. The captured response and failing positive
+and negative regressions remain uncommitted for review. The focused new tests
+report 11 passed and 3 failed: two expose the unsupported new-section
+delegation, and one exposes the incomplete `CREATE` publication. The existing
+workflow, work-contract, enrichment and template tests report 158 passed with
+the new tests deselected. Bead
+`well_log_os-bdn.7.5` tracks the unresolved completeness boundary;
+`well_log_os-bdn.7` remains IN_PROGRESS and the separate scale-language defect
+`.7.4` remains OPEN. A decision is needed on how the existing canonical
+obligation and validation mechanisms can enforce uncompiled scientific intent
+without a CBL-specific rule, duplicated parser, or reassignment of specialist
+responsibility. DRIFT_CHECK: PASS — retain the single canonical workflow and
+stop before broadening incomplete-intent publication or replaying live work.
+
+### Delegated Composition Outcome Corrective
+
+ADAPTED: New-section declarations must carry a typed scientific-outcome
+inventory; an explicit empty inventory asserts that no residual outcomes were
+requested. Supported outcomes are depth reference presentation, named scalar
+curve and named raster. The host binds each positive request excerpt to its
+section and records model-interpretation provenance. The existing obligation
+pipeline checks minimum outcomes both after template expansion or generic
+construction and on the reconciled candidate before publication. Exact-layout
+constraints and physical-channel resolution remain authoritative and unchanged.
+The historical prose-only ENSURE remains a negative regression. A typed
+successor can use either bare CREATE or ENSURE in a host-grounded new section
+with a current inspection snapshot.
+
+This closes the represented-objective enforcement gap, not general natural
+language completeness: an omitted planner objective is not independently
+discovered, and an exact quote is not proof of unrestricted semantic
+entailment. Unsupported interpretations are outside the bounded outcome
+vocabulary. The descriptor-free integrated smoke attests the current
+manifest; formal integrated executions still require the frozen manifest
+binding. Historical profiles and evidence are unchanged.
+
+Provider-free results: 177 composition/workflow/worker-contract/enrichment
+tests, 236 planner/obligation tests and six focused integrated runner tests
+passed. The long mocked integrated success case did not reach a terminal
+pytest result in the bounded local run; its disposition is indeterminate.
+The routine live run
+`wellplot-integrated-product-routine-3a8d0678dcf84e4687798d7e41a6f0a3`
+passed fresh readiness but stopped at composition after one logical and one
+physical attempt. The provider returned HTTP 502 `structured_output_failed`
+and reported invalid JSON. No usable planner response, worker execution or
+publication occurred; scale and addition were NOT_RUN. This does not
+establish a provider schema incompatibility or qualify the corrective live.
+The raw exchanges and terminal custody are retained in the run namespace.
+
+The single unchanged routine retry
+`wellplot-integrated-product-routine-6ba26f0ac01b42078ff0d52d29fa365f`
+passed readiness and did not reproduce the 502. The first HTTP 200 contained
+`{}` and failed local schema validation. The existing bounded correction
+returned a typed ENSURE with reference, CBL and raster outcomes. Host grounding
+rejected the raster assertion: the quoted “Use the VDL channel.” establishes
+channel selection, not an explicit raster presentation. Two planner attempts,
+zero worker calls and zero publication attempts; later turns NOT_RUN. The
+retry establishes schema transport and a typed planner response, not
+successful grounding or general provider reliability. The original discarded
+output and cause of the provider's malformed JSON remain unverified.
+
+SOL refinement kept the bounded literal grounding vocabulary and clarified
+that compiled channel selection does not mandate presentation. The empty
+inventory regression demonstrates the limitation: a VDL-only generic result
+publishes if the planner declares no residual outcomes, unlike the same
+result with the depth and CBL outcomes represented. This is a planner
+omission, not failure to enforce an attached obligation.
+
+The existing native repair contract addresses a bound track or binding slot.
+An absent minimum outcome establishes neither a unique target nor authority
+to add a track, so the worker retains fail-closed behavior. Catalog-backed
+measurement aliases can ground channel identity but cannot establish that a
+presentation was explicitly requested. No vocabulary expansion or new
+repair mechanism was introduced.
+
+The refined live smoke
+`wellplot-integrated-product-routine-a71c70f282504b64b0e4795612744c18`
+returned a typed plan on the first call (HTTP 200; 7,188 input and 280 output
+tokens), but repeated the unsupported raster requirement. It stopped with
+zero workers or publications. Later turns were NOT_RUN. Focused verification:
+13 composition/physical tests and 236 planner/obligation tests passed.
+The unchanged full mocked integrated success case completed all three turns:
+1 passed in 513.67 seconds. This supersedes the indeterminate disposition for
+the current candidate, not the historical interrupted run. DLIS decoding
+during staged validation remains a profiling lead, not an established defect.
+
+### Native planner recovery (2026-12-30)
+
+Ungrounded outcomes now qualify for the existing single native planner
+correction if its budget remains. The correction may remove identified
+unsupported outcomes or supply a missing channel against unchanged evidence.
+It must preserve grounded siblings and all other plan fields. The corrected
+plan is reattached to the original compiled facts and admitted again.
+The exact a71c captured response also omitted the scalar outcome's channel;
+the mocked recovery fills it and removes the unsupported raster outcome.
+Sixteen notebook cases and 236 planner/obligation tests passed.
+
+The canonical live run
+`wellplot-integrated-product-routine-ad19296f6ef049f8be8079f7f340a8b9`
+stopped with no worker calls or publications. First HTTP 200 was classified
+locally as a section-operation inventory schema error, although captured
+assistant content visibly contains that inventory; cause not established.
+The existing schema correction used the remaining planner attempt and
+repeated the unsupported raster requirement, which grounding rejected.
+No third attempt or replay. Per SOL's stop rule, further case-specific
+adaptation is deferred for review.

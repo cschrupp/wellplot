@@ -2173,6 +2173,34 @@ def _integrated_schema_sha256() -> str:
     )
 
 
+def _notebook_smoke_custody_provenance(
+    repo_root: Path,
+    authorization: D5Authorization,
+    proposal: Mapping[str, Any],
+    static: Mapping[str, Any],
+    *,
+    is_s06_pq: bool,
+) -> dict[str, Any]:
+    """Bind custody to the actual manifest and already-validated worktree."""
+    provenance: dict[str, Any] = {
+        "execution_kind": "canonical_notebook_smoke",
+        "implementation_checkpoint": authorization.implementation_checkpoint,
+        "proposal_sha256": authorization.notebook_smoke_proposal_sha256,
+        "harness_sha256": authorization.notebook_smoke_harness_sha256,
+        "production_manifest_sha256": _sha256_file(repo_root / d4.D5_PRODUCTION_MANIFEST_PATH),
+        "worktree_porcelain_sha256": authorization.notebook_smoke_worktree_porcelain_sha256,
+        "static_preflight_status": static["status"],
+    }
+    if is_s06_pq:
+        provenance.update(
+            {
+                "profile_id": proposal["profile_id"],
+                "profile_sha256": S06_PQ_PROFILE_SHA256,
+            }
+        )
+    return provenance
+
+
 def _load_integrated_profile(
     repo_root: Path,
     authorization: D5Authorization,
@@ -2192,11 +2220,14 @@ def _load_integrated_profile(
         expected_endpoint_identity["model_path_fingerprint_sha256"] = (
             INTEGRATED_ROUTINE_MODEL_PATH_SHA256
         )
-    _assert_hash(
-        repo_root / d4.D5_PRODUCTION_MANIFEST_PATH,
-        profile["production_manifest_sha256"],
-        "production manifest",
-    )
+    # Routine smoke attests the current manifest in _default_smoke_static_checks.
+    # Formal executions must also match the profile's historical binding.
+    if not allow_routine_engineering_smoke:
+        _assert_hash(
+            repo_root / d4.D5_PRODUCTION_MANIFEST_PATH,
+            profile["production_manifest_sha256"],
+            "production manifest",
+        )
     for key in ("source", "seed", "template"):
         artifact = profile[key]
         _assert_hash(repo_root / artifact["path"], artifact["sha256"], key)
@@ -8746,27 +8777,13 @@ def execute_live_notebook_smoke(
     custody = D5CampaignCustody.prepare(
         paths,
         authorization=authorization,
-        provenance={
-            "execution_kind": "canonical_notebook_smoke",
-            "implementation_checkpoint": authorization.implementation_checkpoint,
-            "proposal_sha256": authorization.notebook_smoke_proposal_sha256,
-            "harness_sha256": authorization.notebook_smoke_harness_sha256,
-            "production_manifest_sha256": str(
-                proposal.get(
-                    "production_manifest_sha256",
-                    _sha256_file(repo_root / d4.D5_PRODUCTION_MANIFEST_PATH),
-                )
-            ),
-            "static_preflight_status": static["status"],
-            **(
-                {
-                    "profile_id": proposal["profile_id"],
-                    "profile_sha256": S06_PQ_PROFILE_SHA256,
-                }
-                if is_s06_pq
-                else {}
-            ),
-        },
+        provenance=_notebook_smoke_custody_provenance(
+            repo_root,
+            authorization,
+            proposal,
+            static,
+            is_s06_pq=is_s06_pq,
+        ),
         readiness=readiness.projection,
         live=True,
         endpoint_call_count=len(readiness.endpoint_calls),

@@ -51,6 +51,7 @@ class ObligationKind(StrEnum):
     TARGET_REFERENCE = "target_reference"
     PRESERVATION = "preservation"
     STRUCTURAL_DEFAULT = "structural_default"
+    REQUIRED_OUTCOME = "required_outcome"
 
 
 class ObligationState(StrEnum):
@@ -149,7 +150,22 @@ FieldName = Literal[
     "forbidden",
     "preservation",
 ]
-RequestFieldName = FieldName | Literal["baseline"]
+RequestFieldName = FieldName | Literal["baseline", "reference_track", "scalar_curve", "raster"]
+
+
+def composition_outcome_matches_evidence(field: str, value: object, evidence: str) -> bool:
+    """Check literal anchors for the supported interpreted composition roles."""
+    words = set(re.findall(r"[\w]+(?:[-.][\w]+)*", evidence.casefold()))
+    if words & {"no", "not", "without", "except", "omit", "exclude", "instead", "or"}:
+        return False
+    if field == "reference_track":
+        return value == "reference" and {"reference", "depth"} <= words
+    roles = {"scalar_curve": {"curve"}, "raster": {"raster", "array", "waveform"}}
+    return (
+        isinstance(value, str)
+        and value.casefold() in words
+        and bool(words & roles.get(field, set()))
+    )
 
 
 class RequirementProvenance(BaseModel):
@@ -2832,6 +2848,25 @@ def verify_obligation_spans(request: str, obligations: tuple[RequestObligation, 
         span = data[obligation.start_byte : obligation.end_byte]
         if hashlib.sha256(span).hexdigest() != obligation.span_sha256:
             raise ValueError("Obligation span digest mismatch.")
+        if obligation.kind is ObligationKind.REQUIRED_OUTCOME:
+            if (
+                obligation.owner_kind is not OwnerKind.SECTION
+                or obligation.state is not ObligationState.SET
+                or not obligation.provenance
+                or any(
+                    evidence.derivation != "MODEL_SCIENTIFIC_INTERPRETATION"
+                    or evidence.request_sha256 != request_sha256
+                    or evidence.start_byte != obligation.start_byte
+                    or evidence.end_byte != obligation.end_byte
+                    or evidence.span_sha256 != obligation.span_sha256
+                    for evidence in obligation.provenance
+                )
+                or not composition_outcome_matches_evidence(
+                    obligation.field, obligation.value, span.decode("utf-8")
+                )
+            ):
+                raise ValueError("Invalid scientific composition obligation evidence.")
+            continue
         if obligation.kind is ObligationKind.STRUCTURAL_DEFAULT:
             continue
         if obligation.state is ObligationState.SET and obligation.value is not None:
@@ -3878,6 +3913,22 @@ def is_model_interpreted_scale_endpoint(
     return item.requirement_id in model_interpreted_scale_endpoint_ids(obligations)
 
 
+def _verify_composition_outcome(
+    item: RequestObligation, tracks: Sequence[Mapping[str, object]]
+) -> None:
+    if item.field == "reference_track":
+        satisfied = any(track.get("kind") == "reference" for track in tracks)
+    else:
+        kind = {"scalar_curve": "curve", "raster": "raster"}.get(item.field)
+        satisfied = kind is not None and any(
+            binding.get("kind") == kind and binding.get("channel") == item.value
+            for track in tracks
+            for binding in track.get("bindings", ())
+        )
+    if not satisfied:
+        raise ValueError(f"Required composition outcome {item.field} was not satisfied.")
+
+
 def validate_section_obligations(
     action: SectionSemanticAction,
     obligations: tuple[RequestObligation, ...],
@@ -4022,6 +4073,9 @@ def validate_section_obligations(
         ]
 
     for item in obligations:
+        if item.kind is ObligationKind.REQUIRED_OUTCOME:
+            _verify_composition_outcome(item, [track.model_dump(mode="json") for track in tracks])
+            continue
         if item.state in {ObligationState.CONFLICTING, ObligationState.UNRESOLVED}:
             raise ValueError("Request obligation is unresolved or conflicting.")
         if item.state is ObligationState.FORBIDDEN:
@@ -4746,6 +4800,9 @@ def verify_document_obligations(
         if item.owner_kind is OwnerKind.REPORT:
             continue
         scoped_sections = _document_sections_for_obligation(sections, item)
+        if item.kind is ObligationKind.REQUIRED_OUTCOME:
+            _verify_composition_outcome(item, scoped_sections[0].get("tracks", ()))
+            continue
         if item.state is ObligationState.CONFLICTING:
             raise ValueError("Candidate contains unresolved request obligations.")
         if item.state is ObligationState.UNRESOLVED and (
@@ -5384,7 +5441,11 @@ def _document_sections_for_obligation(
     ]
     if len(matches) == 1:
         return matches
-    if not matches and len(normalized_sections) == 1:
+    if (
+        not matches
+        and len(normalized_sections) == 1
+        and obligation.kind is not ObligationKind.REQUIRED_OUTCOME
+    ):
         return normalized_sections
     raise ValueError("Post-lowering obligation scope did not resolve to one section.")
 

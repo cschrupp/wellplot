@@ -1,7 +1,7 @@
 # Planner and Worker Responsibility Realignment
 
-**Status:** Design candidate for independent review. No implementation or live
-authority. **Base:** `c6a183f918003261bae4e7f4858acc7cf90a419b`.
+**Status:** Revised design candidate for independent review (R1/R2). No
+implementation or live authority. **Base:** `c6a183f918003261bae4e7f4858acc7cf90a419b`.
 
 **Decision (ADAPTED):** Change what crosses the planner boundary, not who
 owns authoring. The planner proposes ordered outcomes; existing workers are
@@ -102,29 +102,122 @@ on conflicting obligations rather than letting the last task win.
    track or create an authorized normal track with host identity/width. Do not
    invent a source or section when no lawful scope exists. Do not ask for a
    color, width, or scale merely because the user omitted it.
-4. **Act** by selecting from the existing typed worker actions and lowerers.
+4. **Choose and act.** Treat `SectionWorkContract.required_action` as a
+   **per-step lock**, not a prescription for the whole task. Today
+   [`CanonicalSectionWorker.compile`](../../src/wellplot/agent/code_mode/typed_section_worker.py#L406)
+   selects its response model from that value, and
+   [`validate_section_action_contract`](../../src/wellplot/agent/code_mode/worker_contracts.py#L1821)
+   rejects a different action. The host derives viable next choices from
+   unmet obligations, verified state and the prerequisite rule below. If
+   exactly one is safe, bind its contract directly. If several are safe and
+   equivalent with respect to scientific meaning and user constraints, the
+   worker may select one by a snapshot-local option handle and nothing else.
+   This is a bounded selection field on the existing worker boundary, not
+   another operation DTO, action-schema union or tool API. Revalidate the
+   selection, bind `required_action` and exact targets, then reuse the
+   existing typed response and lowerer. Reject out-of-menu or stale handles;
+   clarify consequential ambiguity instead of letting the model break ties.
+
    The worker receives authoritative host results, not filesystem write
    tools, a generic Python executor, or public MCP authoring endpoints that
    can persist per call. The [stable MCP tool contract](../../src/wellplot/mcp/assets/defaults/stable_tool_contract.yaml)
    documents the existing track and curve edit capabilities; use it to avoid
    rediscovery, not as a worker write interface. Reuse typed in-memory service
-   contracts; inspect, lower, reconcile, apply and verify through the host. Worker-selected
-   prerequisites must be recorded as allowed changes, verified as necessary
-   for the request, and never broaden scientific scope.
-5. **Verify and recover.** Require success from canonical private execution,
-   operation readback, validation and task postconditions. For an explicitly
-   recognized recoverable proposal error, allow at most one corrected
-   attempt within the existing worker correction budget, not an extra retry
-   layer. Use authoritative errors and fresh task context, restore/discard the
-   tentative task copy first, and leave the target, source and obligations
-   frozen. No repeat after unknown effects, stale external state, trust or
-   semantic rejection, ambiguity, unexpected failure, or cancellation.
-   Budget exhaustion stops the turn; no automatic whole-turn retry or resume.
+   contracts; inspect, lower, reconcile, apply and verify through the host.
+5. **Verify and continue.** Canonical execution, readback and validation
+   must prove the authorized step effect. Refresh the snapshot and check
+   whether the full task outcome is satisfied. If not, recompute choices
+   for the remaining obligations and take the next step. A successful action
+   is not a correction. A repeated action with no verified progress is
+   blocked, unless the host verifies the objective is already satisfied and
+   records a no-op. The worker cannot declare completion.
 6. **Clarify** a material source, channel or target ambiguity with a precise
    question and only safe, inspected options. Distinguish no inspected
    evidence, unsupported capability, missing channel and multiple eligible
    channels. A new user answer starts a new turn against freshly inspected
    persisted state; the failed draft is not conversational authority.
+
+**Proposed provider-free ceilings:** Four action steps per task and sixteen
+per turn. A step starts with one bounded typed proposal. Each attempt,
+including any permitted correction, may execute at most one reconciled plan
+on a private copy. Compound actions still obey existing operation limits.
+At most one optional selection call per step, only for multiple safe
+options, with no selection retry. Keep at most one corrective proposal per
+task via the existing worker repair path, not a fresh repair budget per step.
+Charge each step before attempting it; only an authorized correction can
+reuse that step slot. Inspect at step entry and after verified change; reuse
+the refreshed view at the next step only if still current. No budget reset,
+unbounded polling, whole-turn retry or resume. Existing limits and deadlines
+still apply; stop at the first bound. Prove these proposed ceilings do not
+truncate protected behavior before production adoption.
+
+On a recognized recoverable error, discard the tentative step copy (not
+prior verified private steps), refresh and rebind the same frozen target,
+source and allowed delta, then use the one repair allowance. Do not retry
+after ambiguous or unknown effects, external drift, trust or semantic
+rejection, cancellation or unexpected failure. Exhaustion stops the turn
+without publication.
+
+### Host authority for implied prerequisites
+
+Authorize only the smallest necessary parent creation for a grounded,
+unsatisfied user outcome. Before any mutation the host must establish:
+
+1. A byte-bound task obligation authorizes the intended effect, such as
+   ensuring a binding for exact physical `GR`. The section and unique
+   inspected, addressable scalar channel are grounded under existing rules.
+2. The verified snapshot shows no admissible reusable parent under the
+   user's constraints. Missing inspection, competing sources or ambiguous
+   scope do not prove a parent is needed. A user-requested new track is
+   ordinary explicit authority, not implied authority.
+3. The existing typed capability can create the smallest prerequisite
+   with a fixed parent, kind, cardinality and permitted fields. No new
+   section/source by default, no unrelated depth track, no substituted
+   measurement or unrelated existing-object changes. An orphan track is
+   not a successful end state.
+
+Carry the derivation in the existing host-side work/operation contract and
+reconciliation evidence: original obligation ID and scope, verified
+snapshot/source identity, reason no parent qualified, exact authorized
+operation kind/target/limited payload, and the child effect it serves. This
+is bounded authorization of canonical operations, not a fabricated user
+obligation or a model-supplied permit. Final proof is in F.
+
+**GR example:** A bound section has one exact scalar `GR` and no eligible
+normal track. Admit one normal track with one GR binding, not a depth track
+or arbitrary scaffold. Existing
+[`AddTrackAction` and `_lower_added_track`](../../src/wellplot/agent/code_mode/semantic_actions.py)
+require a binding. Use that compound action rather than inventing an
+empty-track action or bypassing its validator. Canonical execution verifies
+track creation and binding creation as separate operations. The worker then
+re-observes the result. If the same outcome explicitly requests fill to a
+baseline on that curve, a second successful worker action can bind the
+newly observed curve and use existing `AddFillAction`, subject to the same
+authorization and verification. Defaults belong in the authorized creation
+payload, not a separate unsolicited patch.
+
+### No document is open
+
+This is a bootstrap case, not evidence that a section lacks a track.
+[`create_logfile_draft`](../../src/wellplot/mcp/service.py#L4773) can seed from
+one shipped example or explicitly selected existing logfile, with allowed-root
+and path checks. [`DirectNotebookSession.run`](../../src/wellplot/agent/direct_notebook.py#L434)
+uses that service with an explicit output and seed, and writes the seed
+before compilation (currently `overwrite=True`). The graph-backed MCP
+transaction [loads a supplied logfile first](../../src/wellplot/mcp/agentic.py#L411).
+Neither path proves safe implicit bootstrap inside a one-publication turn.
+Do not call a public bootstrap mutator from the worker.
+
+First implementation requires an open or explicitly supplied document.
+Otherwise ask which plot to open or point to the existing explicit draft
+workflow. A later gate may reuse canonical seed loading/normalization
+privately, but requires host-confirmed create authority, an allowed
+destination, an explicit or policy-approved seed, and source selection and
+inspection independent of seed metadata. Prove no-clobber publication (an
+absent revision hash is not a no-clobber condition), no seed write before
+final commit, preservation against the approved seed, and no unrelated
+seed content or invented sources. Do not change existing bootstrap behavior
+in this revision.
 
 **Trust is separate from defaults.** Use only the host-selected trusted
 deployment and its approved catalog applicability, including the CAT-03
@@ -140,26 +233,33 @@ calibration, unit conversion or sentinel handling is implied.
 Replace fan-out in the existing graph at cutover. Do not merely serialize old
 `Send` payloads: they already contain stale enriched context. Use one cursor
 and a bounded queue in existing graph state. Bind one task, refresh context
-against the latest verified draft, rebuild affected contracts, invoke the
-existing typed worker, then advance only after the host verifies the effect.
+against the latest verified draft, then run the action cycle for that task
+inside the existing graph. Use a conditional edge back to the worker
+observation step while the objective remains unmet and the budget permits.
+The same task cursor owns the loop; a step counter is accounting, not a
+second scheduler. Advance the cursor only after the host verifies the full
+task objective.
 Report and section tasks share the cursor; report-first must not override
 explicit user ordering. Initially use serial execution for independent tasks
 too; no DAG inference, dual scheduler or parallel optimization.
 
 ```text
 one plan + authoritative request / source gates
-  -> select next grounded task -> inspect current private candidate
-  -> existing worker -> existing lowerer -> reconcile -> private apply -> verify
-  -> advance with verified candidate, or stop without publication
+  -> select next grounded task -> inspect latest verified private candidate
+  -> derive next choices -> existing worker / bound typed action
+  -> existing lowerer -> reconcile -> private apply -> verify step effect
+  -> refresh -> same task if incomplete; next task only if objective verified
+  -> blocked, exhausted or clarification: stop without publication
   -> verify final candidate against original turn -> canonical publication once
 ```
 
 Split two kinds of custody: immutable original turn authority (original
 document, byte obligations, external file/dependency revisions and release),
-and per-task private snapshot (draft revision, source-bound handles and task
+and per-step private snapshot (draft revision, source-bound handles and task
 evidence). Rebuild document-derived projections and handles after each
-verified task; reuse inspected source metadata only if existing freshness and
-content checks allow, never rebase external authority onto a changed file.
+verified state-changing step; reuse inspected source metadata only if
+existing freshness and content checks allow. Never rebase external authority
+onto a changed file.
 Do not retain handles across snapshots. Retain one canonical graph entry per
 turn; no graph re-entry per task, no durable graph checkpoint or graph
 interrupt-based resume in the first implementation.
@@ -174,7 +274,8 @@ Notebook can display events as they arrive; MCP should expose progress when
 the transport supports it and return the same ordered result otherwise. No
 second progress service. Distinguish: `planned` (intent), `inspecting`,
 `retrying` (bounded), `verified_in_draft`, `blocked`/ `needs_clarification`,
-`not_attempted`, `not_published`, `no_change`, and `published`. Only the
+`not_attempted`, `not_published`, `no_change`, and `published`. A verified
+step is progress within a task, not task completion. Only the
 adapter can emit `published` after canonical persistence and reload checks.
 
 Example private progress: "Found one GR curve and verified the revised scale
@@ -189,8 +290,9 @@ Render/preview is a separate outcome, not inferred from successful authoring.
 
 - **One turn, one private candidate.** Start from the authorized canonical
   document. The existing service performs one copy-and-validate mutation at a
-  time; the executor does not undo an already applied prefix. Make each task's
-  tentative in-memory service discardable and advance only verified copies.
+  time; the executor does not undo an already applied prefix. Make each
+  step's tentative in-memory service discardable and advance only verified
+  copies. Keep earlier verified steps private until the whole turn succeeds.
   A later-task failure discards the whole private turn. Do not publish a
   partial success by default or implement interactive undo.
 - **Final verification is mandatory.** Preserve one shared
@@ -204,6 +306,21 @@ Render/preview is a separate outcome, not inferred from successful authoring.
   semantic evidence only through trusted resolver/reconciler checks; never
   edit it to fit the candidate. If exact final expected/observed evidence
   cannot be validated using the shared authority, stop the slice.
+- **Account for implied operations explicitly.** Before executing, check the
+  reconciler's action, parent, identity, fields and cardinality against the
+  grounded per-step authorization, not just whether the plan is ready.
+  Verify the step effects and retain their provenance for final
+  `verify_document_postconditions`. The final candidate must contain the
+  requested child in the authorized scope and no extra parent, orphan or
+  unrelated change. Do not infer necessity retroactively, mint a fake
+  request span, or treat the whole modified collection as a grant.
+  [`verify_document_preservation`](../../src/wellplot/agent/code_mode/obligations.py#L2156)
+  currently allows collection prefixes for creates/removes/moves. Its
+  success alone is therefore not proof of narrow authorization. Require
+  before/after tests for sibling mutations, duplicate or orphan parents and
+  unrelated depth work, including injection into an otherwise valid private
+  candidate. If the existing shared authorization/verification boundary
+  cannot reject them, stop for review; do not add a parallel verifier.
 - **Snapshot and publication.** Recheck original external revision tokens,
   content SHA constraints, release trust and existing dependency revisions at
   established gates, including immediately before publication. Optimistic
@@ -225,8 +342,8 @@ Render/preview is a separate outcome, not inferred from successful authoring.
 | Existing files / functions | Proposed change and boundary |
 |---|---|
 | `planner.py: SemanticPlanner.plan, _attach_compiled_requirements`; `obligations.py: compile_request_contract` | Replace the provider-facing task inventory at cutover. Reuse canonical request facts and derive scoped contracts before dispatch; retain typed abstention and rejection distinctions. Extend compiler coverage only with reviewed causal fixtures. No translation to a second semantic engine. |
-| `workflow.py: build_compile_graph, dispatch_workers, compile_worker_node, merge_node`; `state.py`; `facade.py` | Rework dispatch and final projection in place. Keep existing safety and semantic-publication preparation attached to refreshed task context and retain identity-boundary checks. Add only cursor, original/current snapshot and typed task outcome projection. No second graph or batch-vs-sequential runtime switch. |
-| `enrichment.py`, `agent/inspection.py`, `worker_contracts.py`; `typed_section_worker.py: CanonicalSectionWorker.compile` and `canonical_workers.py: CanonicalReportWorker.compile` | Reuse inspection and contract builders, action verification and repair at the task boundary. Broaden worker choices only within host-grounded options. A host-managed feedback step is enough initially; no arbitrary worker tool harness. |
+| `workflow.py: build_compile_graph, dispatch_workers, compile_worker_node, merge_node`; `state.py`; `facade.py` | Rework dispatch and final projection in place. Keep existing safety and semantic-publication preparation attached to refreshed step context. Use one task cursor, step/repair accounting, original/current snapshot and typed outcome evidence. No second graph or batch-vs-sequential runtime switch. |
+| `enrichment.py`, `agent/inspection.py`, `worker_contracts.py`; `typed_section_worker.py: CanonicalSectionWorker.compile` and `canonical_workers.py: CanonicalReportWorker.compile` | Reuse inspection, contract builders, action verification and repair per step. Ground implied prerequisites in existing host contracts; build a refreshed next-choice projection only where needed. Lock the chosen action with the existing contract validation. No arbitrary worker tool harness. |
 | `semantic_actions.py`, `semantic_section_compiler.py`, `authoring_defaults.py` | Reuse intent lowering and generic width; wire only approved omitted-field presentation defaults at one canonical merge/creation point if tests demonstrate the gap. Do not change numerical loaders, source-resolution or renderer logic. |
 | `direct_notebook.py: _apply_result`; `mcp/agentic.py: _apply_session_result`; `session.py: _project_result` | Extract existing reconcile/private apply/verify orchestration into one shared internal boundary callable by the existing graph. This extraction replaces duplicated private apply ownership; it is not a service or new executor. Pass a host-produced verified candidate/authority result through existing facade/session contracts; adapters must not reapply it or accept arbitrary candidate documents. Publication stays behind final shared verification and the existing persistence service. Preserve compile-only consumers' no-publication contract; inventory all consumers before changing result types. |
 | `authoring_reconciler.py`, `authoring_executor.py`, `authoring_service.py`, `model/intent.py`, `obligations.py` | No routine mechanics rewrite. Only if a scoped capability or cumulative authority cannot be expressed, return for review before expanding these contracts. Attestation hash/reachability updates follow approved production changes only. |
@@ -268,12 +385,14 @@ reconciliation, verification or publication.
 | Scenario | Required observation |
 |---|---|
 | Create GR, presentation unspecified | Unique inspected exact GR is bound; existing compatible placement or approved defaults selected and reported. No request for cosmetic details. |
-| No suitable track | One authorized normal-track prerequisite and one curve; no unrelated depth work. With no lawful scope/source, no mutation. |
+| No suitable track | One authorized normal-track prerequisite and exact GR binding via the existing compound action. Verify separate canonical operation outcomes and one final publication. Reject injected sibling changes, orphan or duplicate prerequisites, a depth track and substituted channels before publication; with no lawful scope/source, no mutation. |
+| One task, multiple successful actions | In one outcome, request GR with a fill to a specified baseline. After the canonical track+binding step, observe a new snapshot and ground the fill against the newly visible binding. Reject a stale or fabricated choice handle. Verify two successful worker actions, zero repairs, one task completion, one publication and exact final binding/fill. A failed second action discards both changes. |
+| No open document | First cut: request an existing plot or explicit draft workflow; no filesystem creation. Later bootstrap gate: an approved seed and exact inspected source in private state, one no-clobber publication, zero writes on ambiguity, failure or competing destination creation. |
 | Reuse/update existing GR | Equivalent ensure is a no-op and does not rewrite YAML; explicit patch updates the exact binding only; explicit duplicate request is not silently coalesced. |
 | Later turn moves GR to first track | Reload the saved revision, resolve exact binding and actual first target; preserve identity, source, style and unrelated contents. Incompatible target or unresolved dependent references fail closed. Positive case is gated on the relocation proof in G. |
 | Explicit settings vs defaults | User scale, units and color override defaults; explicit clear remains clear; updates to unrelated defaults are rejected. |
 | Multiple ordered tasks | Task two observes task one's verified object under a new snapshot. Cover mixed report/section order, external source change between tasks, and a later operation that breaks an earlier obligation. |
-| Recoverable failure | One recognized repair from a clean task checkpoint; authoritative error and success trace; no budget extension or repeated task effect. Unknown failure, exhaustion and cancellation stop with no publication. |
+| Recoverable failure | One recognized repair from a clean step checkpoint; prior verified draft steps remain private. A successful next action does not spend a correction. Enforce action, selection and repair ceilings separately; a second invalid proposal after the repair allowance, no progress, unknown failure and cancellation stop without publication. |
 | Scientific ambiguity | Two compatible-looking sources/measurements and no selector produce a precise clarification with safe options; no guess, substitution or execution. |
 | Partial task failure | Show an earlier task verified privately, later task blocked, subsequent task not attempted, original YAML unchanged; no claim of successful publication. |
 | Notebook/MCP parity | Both use one graph, compare canonical final document/bytes and task status, verifier before persistence, same no-publication on trust/staleness/preservation failure, and honest publication-recovery failure. |
@@ -286,23 +405,26 @@ reconciliation, verification or publication.
    no new public apply path and attestation. Rollback: revert this isolated
    extraction; no persisted schema change.
 2. **Provider-free sequential boundary proof.** In the same graph use a
-   bounded ordered cursor; test with host-grounded synthetic tasks at the
-   graph's existing planner dependency boundary. Show stale handles rejected,
-   task two observes a verified effect, and final whole-turn obligations and
-   semantic evidence are complete. Inventory compile-only callers before
+   bounded ordered cursor and inner action cycle; inject synthetic replies
+   at the existing provider boundary. Show two successful actions in one
+   task, stale handles rejected, separate action/repair accounting, task two
+   observing a verified effect, and complete final whole-turn obligations
+   and semantic evidence. Prove implicit prerequisite authorization rejects
+   extraneous deltas. Inventory compile-only callers before
    moving apply ownership. This proof and the wire cutover are one activation
    gate; no alternate production entry point or settings toggle for the proof.
    If custody composition fails, revert the scheduler/ownership change
    together, retaining only an independently accepted extraction.
 3. **Planner cutover and worker behavior.** Replace the old model-facing
    inventory in place, not alongside a fallback. Qualify defaults,
-   clarification, bounded repair, and progress projection incrementally in
-   the same path. Run H/I and provider-free prompt/schema/typed/host contract
+   clarification, bounded action selection and repair, and progress projection
+   incrementally in the same path. Run H/I and provider-free prompt/schema/typed/host contract
    checks. Rollback: revert the coupled planner/contract changes to the last
    accepted checkpoint; no live prompt trial or corpus consumption.
 4. **Relocation if needed, then adoption review.** Land the positive later-turn
-   test only after capability proof or separate narrow approval. Recheck full
-   preservation, attestation/reachability and no automatic publication from
+   relocation test only after capability proof or separate narrow approval.
+   No-document bootstrap remains a further gate, not part of initial
+   adoption. Recheck full preservation, attestation/reachability and no automatic publication from
    trace status. Record a Knowledge Delta only after acceptance. Any live
    qualification needs separate authority and the existing safety gate.
 
@@ -312,12 +434,14 @@ planner. A free-form worker with public file-mutating tools creates a
 competing authorization/publication path. Per-task publication offers earlier
 visibility but changes rollback behavior and user-visible failure semantics.
 
-**Review decisions and stop conditions:** Confirm the single-publish
-turn policy and accepted automatic presentation choices; decide how explicit
-in-turn supersession is represented by current obligations; prove final
-source/binding evidence survives dependent tasks; determine whether canonical
-relocation requires a new operation. Stop rather than adding a second
-authority, duplicating a lowerer, weakening preservation, claiming unsupported
+**Review decisions and stop conditions:** The single-publish policy stands.
+Qualify the proposed budgets against protected behavior and confirm the
+approved presentation choices. Prove the existing shared boundary can
+enforce exact prerequisite deltas, explicit in-turn supersession, and final
+source/binding evidence across dependent tasks. Determine whether canonical
+relocation needs a new capability; keep no-document bootstrap deferred
+until its authority and no-clobber conditions are proved. Stop rather than
+adding a second authority, duplicating a lowerer, weakening preservation, claiming unsupported
 atomicity or scheduling work against a stale snapshot. Reverse the proposed
 change if provider-free gates cannot hold; R1-R5 offer no reason to waive them.
 

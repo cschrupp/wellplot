@@ -168,6 +168,7 @@ def _plan_payload() -> dict[str, object]:
         "section_tasks": (
             {
                 "goal": "Show the main CBL and VDL interpretation.",
+                "scientific_outcomes": [],
                 "capability_ids": ("section.log_plot", "track.normal", "binding.curve"),
                 "existing_section_hint": "Main Pass",
                 "scope_ref": "main_pass",
@@ -2846,7 +2847,6 @@ def test_schema_correction_reports_missing_work_unit_without_answer_injection() 
     assert '"scale_minimum"' not in retry_prompt
 
 
-def test_schema_correction_contains_bounded_validation_location_and_type() -> None:
 def test_schema_correction_preserves_unknown_local_reference_reason() -> None:
     """Do not diagnose a bad relationship as a missing work unit."""
     reason = "Semantic operation references an unknown local object ref."
@@ -2864,6 +2864,7 @@ def test_schema_correction_preserves_unknown_local_reference_reason() -> None:
     assert diagnostic["issues"][0]["reason"] == reason
 
 
+def test_schema_correction_contains_bounded_validation_location_and_type() -> None:
     """Schema feedback carries sanitized field paths and bounded constraints."""
     failure = StructuredResponseProviderError(
         "Invalid structured output.",
@@ -3539,3 +3540,108 @@ def test_semantic_planner_does_not_require_a_specific_registry_implementation() 
     plan = SemanticPlan.model_validate(_plan_payload())
 
     assert validate_semantic_plan(plan, registry) == plan
+
+
+def test_compact_composition_schema_and_host_binding() -> None:
+    """The provider does not choose source identities, operations, or capabilities."""
+    request = (
+        "Create a cement-bond logging section named Main Pass from CBL_Main.dlis "
+        "with a depth reference track and a CBL amplitude curve. Use the VDL channel."
+    )
+    payload = {
+        "version": "wellplot.semantic-plan.v2",
+        "summary": "Create the requested section.",
+        "section_tasks": [
+            {
+                "goal": "Create the requested section.",
+                "existing_section_hint": None,
+                "composition_intent": {
+                    "objectives": [
+                        {"kind": "reference_track", "evidence": "depth reference track"},
+                        {
+                            "kind": "scalar_curve",
+                            "channel": "CBL",
+                            "evidence": "CBL amplitude curve",
+                        },
+                        {
+                            "kind": "include_channel",
+                            "channel": "VDL",
+                            "evidence": "Use the VDL channel.",
+                        },
+                    ]
+                },
+            }
+        ],
+    }
+    schema = _PlannerWirePlan.model_json_schema()
+    Draft202012Validator(schema).validate(payload)
+    wire = _PlannerWirePlan.model_validate(payload)
+    compilation = planner_module.compile_request_contract(request)
+    plan = _canonical_plan_from_wire(wire, compilation, request=request)
+    task = plan.section_tasks[0]
+    assert task.existing_section_hint == "Main Pass"
+    assert task.source_hints == ("CBL_Main.dlis",)
+    assert task.host_composition_intent
+    assert task.operations[0].scope_ref == task.scope_ref
+    assert "binding.raster" not in task.capability_ids
+    assert {item.kind for item in task.scientific_outcomes} == {"reference_track", "scalar_curve"}
+
+    for key, value in (
+        ("scope_ref", "invented"),
+        ("capability_ids", ["track.array"]),
+        ("source_hints", ["other.dlis"]),
+        ("scientific_outcomes", []),
+        ("requirements", ["unscoped requirement"]),
+        (
+            "operations",
+            [{"local_ref": "x", "scope_ref": "x", "verb": "CREATE", "object_kind": "section"}],
+        ),
+    ):
+        invalid = json.loads(json.dumps(payload))
+        invalid["section_tasks"][0][key] = value
+        assert list(Draft202012Validator(schema).iter_errors(invalid))
+        with pytest.raises(ValidationError):
+            _PlannerWirePlan.model_validate(invalid)
+
+    conditional = json.loads(json.dumps(payload))
+    conditional["section_tasks"][0]["composition_intent"]["objectives"][0]["when"] = (
+        "if a channel is available"
+    )
+    assert list(Draft202012Validator(schema).iter_errors(conditional))
+    with pytest.raises(ValidationError):
+        _PlannerWirePlan.model_validate(conditional)
+
+
+def test_compact_composition_rejects_legacy_fallback_and_foreign_channel() -> None:
+    """A failed new-section form cannot fall back to model-owned operations."""
+    request = "Create a section named Main Pass from CBL_Main.dlis. Use the VDL channel."
+    compilation = planner_module.compile_request_contract(request)
+    legacy = _plan_payload()
+    legacy["report_task"] = None
+    with pytest.raises(PlannerSemanticFailure, match="compact composition"):
+        _canonical_plan_from_wire(
+            _PlannerWirePlan.model_validate(legacy), compilation, request=request
+        )
+    compact = {
+        "version": "wellplot.semantic-plan.v2",
+        "summary": "Create a section.",
+        "section_tasks": [
+            {
+                "goal": "Create a section.",
+                "existing_section_hint": None,
+                "composition_intent": {
+                    "objectives": [
+                        {
+                            "kind": "include_channel",
+                            "channel": "OTHER",
+                            "evidence": "Use the VDL channel.",
+                        }
+                    ]
+                },
+            }
+        ],
+    }
+    with pytest.raises(PlannerSemanticFailure, match="request-owned new section"):
+        _canonical_plan_from_wire(
+            _PlannerWirePlan.model_validate(compact), compilation, request=request
+        )

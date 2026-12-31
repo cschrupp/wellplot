@@ -283,6 +283,99 @@ def _invoke(plan: SemanticPlan, workers: _Workers) -> dict[str, object]:
     return asyncio.run(_graph(plan, workers).ainvoke(_state(plan)))
 
 
+@pytest.mark.parametrize(
+    ("scope_id", "section_id", "mode", "snapshot_id", "extra_fields", "delegated"),
+    [
+        ("new:main", None, "reconstruct", "snapshot-1", {}, True),
+        ("existing:main", "existing", "reconstruct", "snapshot-1", {}, True),
+        ("new:main", None, "revise", "snapshot-1", {}, False),
+        ("new:main", None, "reconstruct", None, {}, False),
+        (None, None, "reconstruct", "snapshot-1", {}, False),
+        ("new:main", None, "reconstruct", "snapshot-1", {"target_clue": "other"}, False),
+        ("new:main", None, "reconstruct", "snapshot-1", {"parent_ref": "other"}, False),
+        (
+            "new:main",
+            None,
+            "reconstruct",
+            "snapshot-1",
+            {"field_values": [{"field": "title", "state": "SET", "value": "other"}]},
+            False,
+        ),
+        ("new:main", None, "reconstruct", "snapshot-1", {"scope_ref": "other"}, False),
+    ],
+    ids=[
+        "host-new",
+        "host-existing",
+        "revision",
+        "no-snapshot",
+        "no-host-scope",
+        "target-clue",
+        "parent-reference",
+        "field-assignment",
+        "cross-scope",
+    ],
+)
+def test_section_delegation_requires_host_scope_and_bare_operation(
+    scope_id: str | None,
+    section_id: str | None,
+    mode: str,
+    snapshot_id: str | None,
+    extra_fields: dict[str, object],
+    delegated: bool,
+) -> None:
+    """Only the bounded host-grounded section declaration reaches reconstruction."""
+    operation_data = {
+        "local_ref": "ensure-main",
+        "scope_ref": "main",
+        "verb": "ENSURE",
+        "object_kind": "section",
+        "semantic_ref": "main-section",
+        **extra_fields,
+    }
+    task = SectionTask(
+        goal="Build the requested section",
+        capability_ids=("section.log_plot",),
+        existing_section_hint=None,
+        scope_id=scope_id,
+        scope_ref="main",
+        operations=(SemanticOperation.model_validate(operation_data),),
+    )
+    if extra_fields.get("scope_ref") == "other":
+        with pytest.raises(ValueError, match="within their task scope_ref"):
+            SemanticPlan(summary="one section", section_tasks=(task,))
+        return
+    if extra_fields.get("parent_ref") == "other":
+        with pytest.raises(ValueError, match="unknown local object ref"):
+            SemanticPlan(summary="one section", section_tasks=(task,))
+        return
+    plan = SemanticPlan(summary="one section", section_tasks=(task,))
+
+    class SnapshotEnricher:
+        def enrich(self, *, plan: SemanticPlan, **_kwargs: object) -> EnrichedSemanticContext:
+            context = _context(plan)
+            section = context.sections[0].model_copy(
+                update={"section_id": section_id, "snapshot_id": snapshot_id}
+            )
+            return context.model_copy(update={"sections": (section,)})
+
+    workers = _Workers()
+    state = _state(plan)
+    state["mode"] = mode
+    result = asyncio.run(_graph(plan, workers, enricher=SnapshotEnricher()).ainvoke(state))
+    outcome = json.loads(result["worker_outcomes"][0])
+    if delegated:
+        assert workers.completion_order == ["section-1"]
+        assert outcome["success"] is True
+    else:
+        assert workers.completion_order == []
+        expected = (
+            "section_operation_snapshot_missing"
+            if snapshot_id is None
+            else "section_operation_unsupported"
+        )
+        assert outcome["diagnostics"][0]["code"] == expected
+
+
 def test_graph_merges_report_and_sections_in_plan_order() -> None:
     """Reversed asynchronous completion does not change canonical merge order."""
     plan = SemanticPlan(

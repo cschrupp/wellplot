@@ -30,50 +30,14 @@ from wellplot.agent.code_mode.semantic_actions import SparseOperationBatchRespon
 from wellplot.agent.composition import create_canonical_compile_facade
 from wellplot.agent.direct_notebook import DirectNotebookSession, _load_document_context
 from wellplot.agent.providers.base import ProviderMetrics, StructuredGenerationResult
+from wellplot.agent.providers.response_diagnostics import (
+    ProviderResponseFailureReason,
+    StructuredResponseProviderError,
+)
 from wellplot.agent.session import AgentSession, AgentSessionConfig
 from wellplot.logfile import load_datasets_for_logfile, load_logfile
 from wellplot.mcp import service as mcp_service
 from wellplot.model.channels import LASChannelAddress
-
-
-def _creation_plan(
-    source_name: str = "fixture.las",
-    *,
-    include_reference: bool = True,
-    include_vdl: bool = False,
-) -> dict[str, object]:
-    """Return the existing typed planner form for one new, source-bound section."""
-    scope = "main_pass"
-    capabilities = ["section.log_plot"]
-    if include_reference:
-        capabilities.append("track.reference")
-    capabilities.extend(("track.normal", "binding.curve"))
-    if include_vdl:
-        capabilities.extend(("track.array", "binding.raster"))
-    return {
-        "version": "wellplot.semantic-plan.v2",
-        "summary": "Construct the requested CBL section from its established composition.",
-        "section_tasks": [
-            {
-                "goal": "Build a CBL section with reference depth and CBL amplitude roles.",
-                "capability_ids": capabilities,
-                "existing_section_hint": "Main Pass",
-                "source_hints": [source_name],
-                "requirements": [],
-                "constraints": [],
-                "scope_ref": scope,
-                "operations": [
-                    {
-                        "local_ref": "create_main_pass",
-                        "scope_ref": scope,
-                        "verb": "CREATE",
-                        "object_kind": "section",
-                        "semantic_ref": "main_pass",
-                    }
-                ],
-            }
-        ],
-    }
 
 
 def _scale_plan() -> dict[str, object]:
@@ -132,6 +96,55 @@ def _creation_request(source_name: str = "fixture.las") -> str:
     )
 
 
+def _compact_creation_plan(
+    *, include_reference: bool = True, include_curve: bool = True
+) -> dict[str, object]:
+    objectives = []
+    if include_reference:
+        objectives.append({"kind": "reference_track", "evidence": "depth reference track"})
+    if include_curve:
+        objectives.append(
+            {"kind": "scalar_curve", "channel": "CBL", "evidence": "CBL amplitude curve"}
+        )
+    objectives.append(
+        {"kind": "include_channel", "channel": "VDL", "evidence": "Use the VDL channel."}
+    )
+    return {
+        "version": "wellplot.semantic-plan.v2",
+        "summary": "Create the requested section.",
+        "section_tasks": [
+            {
+                "goal": "Create the requested section.",
+                "existing_section_hint": None,
+                "composition_intent": {"objectives": objectives},
+            }
+        ],
+    }
+
+
+def _creation_plan(
+    source_name: str = "fixture.las",
+    *,
+    include_reference: bool = True,
+    include_vdl: bool = False,
+) -> dict[str, object]:
+    """Construct the new wire form; source and capabilities are host-owned."""
+    del source_name, include_vdl
+    plan = _compact_creation_plan(include_reference=include_reference)
+    objectives = plan["section_tasks"][0]["composition_intent"]["objectives"]
+    objectives[:] = [item for item in objectives if item["kind"] != "include_channel"]
+    return plan
+
+
+def _captured_option_b_response(filename: str, expected_sha256: str) -> dict[str, object]:
+    """Load an assistant-content fixture and verify its captured live digest."""
+    path = REPO_ROOT / "tests/fixtures/s06_pq" / filename
+    response = json.loads(path.read_text(encoding="utf-8"))
+    compact = json.dumps(response, separators=(",", ":")).encode()
+    assert hashlib.sha256(compact).hexdigest() == expected_sha256
+    return response
+
+
 class _TemplateNotebookBackend:
     """Mock provider responses while preserving the canonical notebook call path."""
 
@@ -179,7 +192,13 @@ class _TemplateNotebookBackend:
             }
         else:
             raise AssertionError(f"Unexpected canonical worker model: {model_name}")
-        value = response_model.model_validate(raw)
+        try:
+            value = response_model.model_validate(raw)
+        except ValidationError as error:
+            raise StructuredResponseProviderError(
+                "Mock response did not validate.",
+                response_reason=ProviderResponseFailureReason.SCHEMA_VALIDATION,
+            ) from error
         return StructuredGenerationResult(value=value, metrics=ProviderMetrics())
 
 
@@ -213,6 +232,175 @@ def _copy_seed(source: Path) -> Path:
     output = source.parent / "candidate.log.yaml"
     shutil.copyfile(source, output)
     return output
+
+
+@pytest.mark.parametrize(
+    (
+        "planner_reference",
+        "planner_curve",
+        "worker_reference",
+        "worker_curve",
+        "expected",
+        "vdl_kind",
+    ),
+    [
+        (True, True, True, True, True, "array"),
+        (True, True, False, True, False, "array"),
+        (True, True, True, False, False, "array"),
+        # The compiler does not independently discover the omitted curve.
+        (True, False, True, False, True, "array"),
+        (True, True, True, True, True, "scalar"),
+    ],
+)
+def test_compact_composition_notebook(
+    repo_tmp_root: Path,
+    planner_reference: bool,
+    planner_curve: bool,
+    worker_reference: bool,
+    worker_curve: bool,
+    expected: bool,
+    vdl_kind: str,
+) -> None:
+    """Use the canonical notebook transaction with inspected physical channels."""
+    fixture = create_mcp_fixture_paths(repo_tmp_root / "compact-composition")
+    source_path = fixture.fixture_dir / "CBL_Main.dlis"
+    vdl_values = (
+        [[1.0, 2.0, 3.0, 4.0], [5.0, 6.0, 7.0, 8.0], [9.0, 10.0, 11.0, 12.0]]
+        if vdl_kind == "array"
+        else [11.0, 12.0, 13.0]
+    )
+    source_path.write_bytes(
+        build_dlis(
+            [
+                (
+                    "PASS",
+                    0,
+                    [
+                        ("DEPTH", 0, 1, [1000.0, 1001.0, 1002.0]),
+                        ("CBL", 0, 1, [42.0, 41.0, 40.0]),
+                        (
+                            "VDL",
+                            0,
+                            4 if vdl_kind == "array" else 1,
+                            vdl_values,
+                        ),
+                        ("GR", 0, 1, [80.0, 81.0, 82.0]),
+                        ("CALI", 0, 1, [8.0, 8.1, 8.2]),
+                        ("RT", 0, 1, [2.0, 2.1, 2.2]),
+                    ],
+                )
+            ]
+        )
+    )
+    mapping = yaml.safe_load(fixture.single_logfile.read_text(encoding="utf-8"))
+    source = mapping["document"]["layout"]["log_sections"][0]["data"]
+    source.update({"source_path": "./CBL_Main.dlis", "source_format": "dlis"})
+    mapping["document"]["bindings"]["channels"] = [
+        item for item in mapping["document"]["bindings"]["channels"] if item["channel"] != "VDL"
+    ]
+    fixture.single_logfile.write_text(yaml.safe_dump(mapping, sort_keys=False), encoding="utf-8")
+    output = fixture.fixture_dir / "candidate.log.yaml"
+    before = _seed_output(output, fixture.single_logfile)
+    original = _load_document_context(output, root=REPO_ROOT).document
+    tracks = [
+        {
+            "semantic_id": "vdl-track",
+            "kind": "array" if vdl_kind == "array" else "normal",
+            "title": "VDL",
+            "width_mm": 28.0,
+            "bindings": [
+                {
+                    "semantic_id": "vdl-binding",
+                    "kind": "raster" if vdl_kind == "array" else "curve",
+                    "channel": "VDL",
+                }
+            ],
+        }
+    ]
+    if worker_curve:
+        tracks.insert(
+            0,
+            {
+                "semantic_id": "amplitude",
+                "kind": "normal",
+                "title": "Amplitude",
+                "width_mm": 43.0,
+                "bindings": [{"semantic_id": "curve", "kind": "curve", "channel": "CBL"}],
+            },
+        )
+    if worker_reference:
+        tracks.insert(
+            0,
+            {
+                "semantic_id": "reference",
+                "kind": "reference",
+                "title": "Depth",
+                "width_mm": 12.0,
+                "bindings": [],
+            },
+        )
+    selection = {
+        "action": "reconstruct",
+        "section": {
+            "title": "Main Pass",
+            "source_candidate": "source-1",
+            "tracks": tracks,
+        },
+    }
+    backend = _TemplateNotebookBackend(
+        [_compact_creation_plan(include_reference=planner_reference, include_curve=planner_curve)],
+        [selection],
+    )
+    publications: list[Path] = []
+    persist = mcp_service.persist_authoring_document
+
+    def observe(*args: object, logfile_path: Path, **kwargs: object) -> object:
+        result = persist(*args, logfile_path=logfile_path, **kwargs)
+        publications.append(logfile_path)
+        return result
+
+    with patch.object(mcp_service, "persist_authoring_document", observe):
+        result = asyncio.run(
+            _notebook(backend).run(
+                goal=_creation_request("CBL_Main.dlis") + " Use the VDL channel.",
+                source_logfile_path=fixture.single_logfile,
+                output_logfile=output,
+            )
+        )
+    assert result.report_facts["success"] is expected, json.dumps(result.report_facts, indent=2)
+    if not expected:
+        assert publications == []
+        assert output.read_bytes() == before
+        return
+    assert publications == [output]
+    assert result.report_facts["host_stage_evidence"]["reload"] == "PASS"
+    assert result.report_facts["host_stage_evidence"]["render"] == "PASS"
+    worker_payload = json.loads(backend.calls[1][1])
+    capabilities = worker_payload["section_task"]["capability_ids"]
+    assert ("binding.raster" in capabilities) is (vdl_kind == "array")
+    document = _load_document_context(output, root=REPO_ROOT).document
+    assert _without_legacy_mnemonic_migration(
+        document.sections[0]
+    ) == _without_legacy_mnemonic_migration(original.sections[0])
+    section = _new_section(document, "Main Pass")
+    bindings = {binding.channel: binding for track in section.tracks for binding in track.bindings}
+    assert set(bindings) == ({"CBL", "VDL"} if worker_curve else {"VDL"})
+    assert all(binding.physical_ref is not None for binding in bindings.values())
+    assert all(
+        binding.physical_ref.source_sha256 == hashlib.sha256(source_path.read_bytes()).hexdigest()
+        for binding in bindings.values()
+    )
+    loaded = load_logfile(output, allowed_root=REPO_ROOT)
+    datasets, _ = load_datasets_for_logfile(loaded, base_dir=output.parent, allowed_root=REPO_ROOT)
+    for name, values in (
+        ("CBL", [42.0, 41.0, 40.0]),
+        ("VDL", vdl_values),
+    ):
+        if name in bindings:
+            assert (
+                datasets[section.id].get_channel(bindings[name].physical_ref).values.tolist()
+                == values
+            )
 
 
 def _seed_output(output: Path, source: Path) -> bytes:
@@ -787,6 +975,334 @@ def test_cbl_template_optional_vdl_role_uses_canonical_raster_path(
     channel = datasets[section.id].get_channel(raster_binding.physical_ref)
     assert channel.depth.tolist() == depth
     assert channel.values.tolist() == vdl
+
+
+@pytest.mark.parametrize(
+    ("planner_form", "missing_role"),
+    [
+        ("captured-ensure", None),
+        ("compact-grounded", None),
+        ("native-recovery", None),
+        ("native-recovery", "erase-outcomes"),
+        ("native-recovery", "unchanged"),
+        ("native-recovery", "source-changed"),
+        ("native-recovery", "scope-changed"),
+        ("live-option-b", None),
+        ("live-option-b", "conflicting-title"),
+        ("fixture-create", None),
+        ("fixture-create", "vdl"),
+        ("fixture-create", "cbl"),
+        ("fixture-create", "vdl-only"),
+        ("empty-inventory", "vdl-only"),
+        ("fixture-create", "depth"),
+        ("fixture-create", "generic-complete"),
+        ("fixture-create", "non-cbl"),
+        ("fixture-create", "ungrounded"),
+    ],
+    ids=[
+        "captured-ensure-prose-only",
+        "compact-grounded-complete",
+        "native-recovery",
+        "native-recovery-erasure-rejected",
+        "native-recovery-unchanged-rejected",
+        "native-recovery-source-rejected",
+        "native-recovery-scope-rejected",
+        "live-option-b-captured-response",
+        "live-option-b-conflicting-title-rejected",
+        "fixture-create-complete",
+        "fixture-create-missing-vdl",
+        "fixture-create-missing-cbl",
+        "fixture-create-vdl-only",
+        "empty-inventory-does-not-detect-planner-omission",
+        "fixture-create-missing-depth",
+        "fixture-create-generic-complete",
+        "fixture-create-non-cbl",
+        "fixture-create-ungrounded",
+    ],
+)
+def test_captured_new_section_delegation_uses_canonical_template(
+    repo_tmp_root: Path, missing_role: str | None, planner_form: str
+) -> None:
+    """Replay the actual planner content with independently grounded synthetic data."""
+    captured = (
+        (REPO_ROOT / "tests/fixtures/s06_pq/integrated_routine_composition_planner_response.json")
+        .read_text(encoding="utf-8")
+        .rstrip("\n")
+    )
+    assert hashlib.sha256(captured.encode()).hexdigest() == (
+        "414fadbc109870dc286112b6f09dd4a7a92a974b47b7ca04aad5f21887e8e363"
+    )
+    request = (
+        "Create a cement-bond logging section named Main Pass from CBL_Main.dlis "
+        "with a depth reference track and a CBL amplitude curve. Use the VDL channel."
+    )
+    assert hashlib.sha256(request.encode()).hexdigest() == (
+        "2f26c39aeacc451b6cb6130acbc477b743f548fb93ee23024c4406217ce2c759"
+    )
+    scalar_channel = "GR" if missing_role == "non-cbl" else "CBL"
+    if missing_role == "non-cbl":
+        request = (
+            "Create a formation logging section named Main Pass from CBL_Main.dlis "
+            "with a depth reference track and a GR curve."
+        )
+    fixture = create_mcp_fixture_paths(repo_tmp_root / "captured-delegation")
+    source_path = fixture.fixture_dir / "CBL_Main.dlis"
+    depth = [1000.0, 1001.0, 1002.0]
+    cbl = [42.0, 41.0, 40.0]
+    vdl = [[1.0, 2.0, 3.0, 4.0], [5.0, 6.0, 7.0, 8.0], [9.0, 10.0, 11.0, 12.0]]
+    source_path.write_bytes(
+        build_dlis(
+            [
+                (
+                    "CBL-PASS",
+                    0,
+                    [
+                        ("DEPTH", 0, 1, depth),
+                        ("CBL", 0, 1, cbl),
+                        ("VDL", 0, 4, vdl),
+                        ("GR", 0, 1, [80.0, 81.0, 82.0]),
+                        ("CALI", 0, 1, [8.0, 8.1, 8.2]),
+                        ("RT", 0, 1, [2.0, 2.1, 2.2]),
+                    ],
+                )
+            ]
+        )
+    )
+    mapping = yaml.safe_load(fixture.single_logfile.read_text(encoding="utf-8"))
+    source = mapping["document"]["layout"]["log_sections"][0]["data"]
+    source["source_path"] = "./CBL_Main.dlis"
+    source["source_format"] = "dlis"
+    bindings = mapping["document"]["bindings"]["channels"]
+    mapping["document"]["bindings"]["channels"] = [
+        binding for binding in bindings if binding["channel"] != "VDL"
+    ]
+    fixture.single_logfile.write_text(yaml.safe_dump(mapping, sort_keys=False), encoding="utf-8")
+    output = fixture.fixture_dir / "candidate.log.yaml"
+    before = _seed_output(output, fixture.single_logfile)
+    original = _load_document_context(output, root=REPO_ROOT).document
+    roles = {}
+    if missing_role not in {"cbl", "vdl-only"}:
+        roles["cbl_amplitude"] = "CBL"
+    if missing_role != "vdl":
+        roles["vdl_waveform"] = "VDL"
+    selection = _selection(role_channels=roles)
+    if planner_form == "live-option-b":
+        selection = _captured_option_b_response(
+            "integrated_routine_option_b_section_worker_response.json",
+            "dfd73dfa258d0777fe472694915894044a0c85880bb3a4f53601f770f3a9afbf",
+        )
+        if missing_role == "conflicting-title":
+            selection["section"]["title"] = "Repeat Pass"
+    if missing_role in {"vdl-only", "depth", "generic-complete", "non-cbl"}:
+        selection = {
+            "action": "reconstruct",
+            "section": {
+                "title": "Main Pass",
+                "source_candidate": "source-1",
+                "tracks": [
+                    {
+                        "semantic_id": "vdl-track",
+                        "kind": "array",
+                        "title": "VDL",
+                        "width_mm": 28.0,
+                        "bindings": [
+                            {"semantic_id": "vdl-binding", "kind": "raster", "channel": "VDL"}
+                        ],
+                    }
+                ],
+            },
+        }
+        tracks = selection["section"]["tracks"]
+        if missing_role != "vdl-only":
+            tracks.insert(
+                0,
+                {
+                    "semantic_id": "amplitude",
+                    "kind": "normal",
+                    "title": "Acoustic amplitude",
+                    "width_mm": 43.0,
+                    "bindings": [
+                        {
+                            "semantic_id": "amplitude-curve",
+                            "kind": "curve",
+                            "channel": scalar_channel,
+                        }
+                    ],
+                },
+            )
+        if missing_role in {"generic-complete", "non-cbl"}:
+            tracks.insert(
+                0,
+                {
+                    "semantic_id": "depth-reference",
+                    "kind": "reference",
+                    "title": "Depth",
+                    "width_mm": 12.0,
+                    "bindings": [],
+                },
+            )
+        if missing_role == "non-cbl":
+            tracks.pop()
+    if planner_form == "live-option-b":
+        plan = _captured_option_b_response(
+            "integrated_routine_option_b_planner_response.json",
+            "5dded14e0f814878994bfea02103d2fde0e38e3c7f9cdb5119883dc785fcc3f6",
+        )
+    elif planner_form == "captured-ensure":
+        plan = json.loads(captured)
+    else:
+        plan = _creation_plan()
+    objectives = plan["section_tasks"][0].get("composition_intent", {}).get("objectives", [])
+    if missing_role == "ungrounded":
+        objectives[1]["channel"] = "GR"
+    if planner_form == "empty-inventory":
+        objectives.clear()
+    if missing_role == "non-cbl":
+        objectives[1] = {
+            "kind": "scalar_curve",
+            "channel": "GR",
+            "evidence": "GR curve",
+        }
+    plans = [plan]
+    if planner_form == "native-recovery":
+        wire = (
+            REPO_ROOT / "tests/fixtures/s06_pq/integrated_routine_ungrounded_planner_response.json"
+        ).read_bytes()
+        assert hashlib.sha256(wire).hexdigest() == (
+            "02307691e9d56b0a81d210cc56755f0bb52b36aba694210d6b08f8d5c6ed8448"
+        )
+        captured_outcomes = json.loads(wire)["section_tasks"][0]["scientific_outcomes"]
+        initial = _creation_plan()
+        initial["section_tasks"][0]["composition_intent"]["objectives"] = captured_outcomes
+        corrected = json.loads(json.dumps(initial))
+        task = corrected["section_tasks"][0]
+        corrected_outcomes = task["composition_intent"]["objectives"]
+        if missing_role != "unchanged":
+            corrected_outcomes.pop()
+            corrected_outcomes[1]["channel"] = "CBL"
+        if missing_role == "erase-outcomes":
+            corrected_outcomes.clear()
+        if missing_role == "source-changed":
+            task["source_hints"] = ["another.dlis"]
+        if missing_role == "scope-changed":
+            task["scope_ref"] = "other"
+        plans = [initial, corrected]
+        plan = corrected
+    elif missing_role == "ungrounded":
+        plans.append(plan)
+    backend = _TemplateNotebookBackend(plans, [selection])
+    publications: list[Path] = []
+    persist = mcp_service.persist_authoring_document
+
+    def observe_persist(*args: object, logfile_path: Path, **kwargs: object) -> object:
+        result = persist(*args, logfile_path=logfile_path, **kwargs)
+        publications.append(logfile_path)
+        return result
+
+    with patch.object(mcp_service, "persist_authoring_document", observe_persist):
+        result = asyncio.run(
+            _notebook(backend).run(
+                goal=request,
+                source_logfile_path=fixture.single_logfile,
+                output_logfile=output,
+            )
+        )
+
+    if planner_form == "native-recovery":
+        assert [name for name, _ in backend.calls[:2]] == ["_PlannerWirePlan"] * 2
+        correction = json.loads(backend.calls[1][1].split("Correction context:\n", 1)[1])
+        assert (
+            correction["diagnostic"]["rejected_outcomes"][1]["rejected_outcome"]["evidence"]
+            == "Use the VDL channel."
+        )
+        assert (
+            len(correction["previous_plan"]["section_tasks"][0]["composition_intent"]["objectives"])
+            == 3
+        )
+        if missing_role is not None:
+            assert len(backend.calls) == 2
+            assert not publications
+            assert output.read_bytes() == before
+            diagnostics = result.report_facts["compilation"]["diagnostics"]
+            if missing_role in {"source-changed", "scope-changed"}:
+                assert any(
+                    item["code"] == "structured_schema_validation_failure" for item in diagnostics
+                )
+            else:
+                assert any(
+                    item["code"] == "planner.unauthorized_correction_change" for item in diagnostics
+                )
+            return
+    if planner_form == "captured-ensure" or missing_role == "ungrounded":
+        assert [name for name, _ in backend.calls] == ["_PlannerWirePlan"] * len(plans)
+        assert not publications
+        assert output.read_bytes() == before
+        assert result.report_facts["success"] is False
+        return
+
+    worker_index = len(plans)
+    assert [name for name, _ in backend.calls][worker_index - 1 : worker_index + 1] == [
+        "_PlannerWirePlan",
+        "ReconstructSectionAction",
+    ], json.dumps(result.report_facts["compilation"]["diagnostics"])
+    worker_prompt = json.loads(backend.calls[worker_index][1])
+    assert worker_prompt["authoritative_request"] == request
+    assert worker_prompt["section_task"]["goal"] == plan["section_tasks"][0]["goal"]
+    assert worker_prompt["section_work_contract"]["target"]["kind"] == "new_section"
+    assert worker_prompt["section_work_contract"]["target"]["title"] == "Main Pass"
+    assert worker_prompt["section_work_contract"]["source_handle"] == "source-1"
+    assert worker_prompt["section_work_contract"]["snapshot_id"]
+    if planner_form == "empty-inventory":
+        # The host can enforce represented outcomes, not discover planner omissions.
+        assert result.report_facts["success"] is True
+        assert publications == [output]
+        document = _load_document_context(output, root=REPO_ROOT).document
+        section = _new_section(document, "Main Pass")
+        assert [track.kind for track in section.tracks] == ["array"]
+        assert [binding.channel for track in section.tracks for binding in track.bindings] == [
+            "VDL"
+        ]
+        return
+    if missing_role not in {None, "generic-complete", "non-cbl"}:
+        assert publications == []
+        assert output.read_bytes() == before
+        assert result.report_facts["success"] is False
+        if missing_role == "conflicting-title":
+            diagnostics = result.report_facts["compilation"]["diagnostics"]
+            assert "template_override_unsupported" in {item["code"] for item in diagnostics}
+        return
+
+    assert result.report_facts["success"] is True, json.dumps(result.report_facts, indent=2)
+    assert publications == [output]
+    assert result.report_facts["host_stage_evidence"]["reload"] == "PASS"
+    assert result.report_facts["host_stage_evidence"]["render"] == "PASS"
+    document = _load_document_context(output, root=REPO_ROOT).document
+    preserved = next(
+        section for section in document.sections if section.id == original.sections[0].id
+    )
+    assert _without_legacy_mnemonic_migration(preserved) == _without_legacy_mnemonic_migration(
+        original.sections[0]
+    )
+    section = _new_section(document, "Main Pass")
+    expected_tracks = ["reference", "normal"]
+    expected_channels = [(scalar_channel, cbl)]
+    if missing_role == "non-cbl":
+        expected_channels = [("GR", [80.0, 81.0, 82.0])]
+    else:
+        expected_tracks.append("array")
+        expected_channels.append(("VDL", vdl))
+    assert [track.kind for track in section.tracks] == expected_tracks
+    bindings = {binding.channel: binding for track in section.tracks for binding in track.bindings}
+    assert set(bindings) == {name for name, _ in expected_channels}
+    loaded = load_logfile(output, allowed_root=REPO_ROOT)
+    datasets, _ = load_datasets_for_logfile(loaded, base_dir=output.parent, allowed_root=REPO_ROOT)
+    for channel_name, expected in expected_channels:
+        reference = bindings[channel_name].physical_ref
+        assert reference is not None
+        assert reference.source_sha256 == hashlib.sha256(source_path.read_bytes()).hexdigest()
+        selected = datasets[section.id].get_channel(reference)
+        assert selected.depth.tolist() == depth
+        assert selected.values.tolist() == expected
 
 
 @pytest.mark.parametrize(

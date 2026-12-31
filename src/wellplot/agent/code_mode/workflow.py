@@ -15,6 +15,7 @@ from langgraph.graph.state import CompiledStateGraph
 from langgraph.runtime import Runtime
 from langgraph.types import Send
 
+from ...authoring_context import resolve_physical_channel
 from ...capabilities import create_builtin_registry
 from ...model.authoring import AuthoringDocumentSpec
 from ...model.intent import AuthoringDocumentIntent
@@ -34,14 +35,16 @@ from .enrichment import (
     SemanticEnricher,
     SemanticEnrichmentError,
     SourceCandidate,
+    _channel_candidate,
 )
-from .obligations import is_dependency_bearing_request
+from .obligations import ObligationState, OwnerKind, is_dependency_bearing_request
 from .planner import (
     PlannerSemanticFailure,
     ReportTask,
     SectionTask,
     SemanticPlan,
     SemanticPlanner,
+    validate_semantic_plan,
 )
 from .report_boundary_safety import ReportBoundarySafetyFailure, enforce_report_boundary_safety
 from .section_leaf_safety import SectionLeafSafetyFailure, enforce_section_leaf_safety
@@ -194,8 +197,71 @@ def build_compile_graph(dependencies: CodeModeGraphDependencies) -> CompiledStat
         except SemanticEnrichmentError as error:
             _trace(dependencies, "ENRICHMENT_FAIL", **_trace_failure(error))
             raise
+        if any(task.host_composition_intent for task in plan.section_tasks):
+            tasks = []
+            for task, section in zip(plan.section_tasks, context.sections, strict=True):
+                if not task.host_composition_intent:
+                    tasks.append(task)
+                    continue
+                if not section.sources or any(
+                    source.inspection_state != "inspected" for source in section.sources
+                ):
+                    raise PlannerSemanticFailure(
+                        "composition_inspection_incomplete",
+                        "Composition capabilities require inspected source context.",
+                    )
+                candidates = tuple(
+                    _channel_candidate(
+                        channel, source=source, inspection_snapshot_id=section.snapshot_id
+                    )
+                    for source in section.sources
+                    for channel in source.channels
+                )
+                capabilities = list(task.capability_ids)
+                for fact in task.obligations:
+                    if not (
+                        fact.owner_kind is OwnerKind.BINDING
+                        and fact.field == "channel"
+                        and fact.state is ObligationState.SET
+                        and isinstance(fact.value, str)
+                    ):
+                        continue
+                    resolution = resolve_physical_channel(
+                        fact.value, candidates, inventory_complete=True
+                    )
+                    if not resolution.candidates:
+                        raise PlannerSemanticFailure(
+                            "composition_channel_unavailable",
+                            "A requested channel is not in the inspected source inventory.",
+                        )
+                    for candidate in resolution.candidates:
+                        if candidate.kind == "scalar":
+                            capabilities.extend(("track.normal", "binding.curve"))
+                        elif candidate.kind == "array":
+                            capabilities.extend(("track.array", "binding.raster"))
+                        else:
+                            raise PlannerSemanticFailure(
+                                "composition_channel_unsupported",
+                                "A requested channel has an unsupported representation.",
+                            )
+                tasks.append(
+                    task.model_copy(update={"capability_ids": tuple(dict.fromkeys(capabilities))})
+                )
+            registry = getattr(dependencies.planner, "registry", None) or create_builtin_registry()
+            plan = validate_semantic_plan(
+                plan.model_copy(update={"section_tasks": tuple(tasks)}),
+                registry,
+                mode=state.get("mode", "reconstruct"),
+            )
+            plan = enforce_capability_safety(
+                request=state["request"], plan=plan, registry=registry
+            ).safe_plan
+            context = context.model_copy(update={"plan": plan})
         _trace(dependencies, "ENRICHMENT_PASS")
-        return {"enriched_context": context.model_dump(mode="json")}
+        return {
+            "plan": plan.model_dump(mode="json"),
+            "enriched_context": context.model_dump(mode="json"),
+        }
 
     async def report_boundary_safety_node(state: CodeModeGraphState) -> dict[str, object]:
         """Apply provider-free report-boundary rules after reference safety."""
@@ -367,12 +433,14 @@ def build_compile_graph(dependencies: CodeModeGraphDependencies) -> CompiledStat
                 )
                 section_declaration = task.operations[0] if len(task.operations) == 1 else None
                 reconstruct_new = (
-                    task.scope_id is not None
+                    state.get("mode") == "reconstruct"
+                    and task.scope_id is not None
                     and task.scope_id.startswith("new:")
                     and section_context.section_id is None
+                    and section_context.snapshot_id is not None
                     and task.scope_ref is not None
                     and section_declaration is not None
-                    and section_declaration.verb == "CREATE"
+                    and section_declaration.verb in {"CREATE", "ENSURE"}
                     and section_declaration.object_kind == "section"
                     and section_declaration.scope_ref == task.scope_ref
                     and not task.presentation_constraints

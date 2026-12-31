@@ -46,10 +46,12 @@ from .obligations import (
     RequestCompilationResult,
     RequestCompilationStatus,
     RequestObligation,
+    RequirementProvenance,
     ScopeBindingResult,
     ScopeBindingStatus,
     ScopeDeclaration,
     compile_request_contract,
+    composition_outcome_matches_evidence,
     extract_supported_anchors,
     is_bounded_baseline_split,
     is_dependency_bearing_request,
@@ -71,8 +73,9 @@ _SCHEMA_CORRECTION_INSTRUCTION = (
     "operations inventory. Keep task scope_ref distinct from each nested operation "
     "scope_ref and keep them aligned. Put semantic_ref only on a nested CREATE or "
     "ENSURE operation when required, never on the section task. These requirements "
-    "do not apply to scalar_intent compact tasks; preserve that form's separate "
-    "bookkeeping restrictions. Preserve requested work supported by the request "
+    "do not apply to scalar_intent compact tasks or composition_intent compact tasks; "
+    "preserve their separate bookkeeping restrictions and all compact objectives. "
+    "Preserve requested work supported by the request "
     "and context, and "
     "do not create unrelated report or section work, add undeclared fields, or "
     "include prose. Preserve established verb meanings; never change a verb "
@@ -247,6 +250,60 @@ def _require_section_hint_in_schema(schema: dict[str, object]) -> None:
         required.append("existing_section_hint")
 
 
+def _section_wire_schema(schema: dict[str, object]) -> None:
+    """Advertise the compact composition form's bookkeeping restrictions."""
+    _require_section_hint_in_schema(schema)
+    schema.setdefault("allOf", []).append(
+        {
+            "if": {
+                "properties": {"composition_intent": {"type": "object"}},
+                "required": ["composition_intent"],
+            },
+            "then": {
+                "properties": {
+                    "existing_section_hint": {"type": "null"},
+                    "scalar_intent": {"type": "null"},
+                    "scope_ref": {"type": "null"},
+                    "scientific_outcomes": {"type": "null"},
+                    **{
+                        key: {"maxItems": 0}
+                        for key in (
+                            "operations",
+                            "capability_ids",
+                            "source_hints",
+                            "requirements",
+                            "constraints",
+                            "presentation_constraints",
+                        )
+                    },
+                }
+            },
+        }
+    )
+
+
+class _ScientificOutcome(_SemanticModel):
+    """One minimum composition outcome supported by a literal request excerpt."""
+
+    kind: Literal["reference_track", "scalar_curve", "raster"]
+    evidence: str = Field(min_length=1, max_length=200)
+    channel: str | None = Field(default=None, pattern=r"^[\w][\w.-]{0,63}$")
+
+
+class _CompositionObjective(_SemanticModel):
+    """One scientist-requested objective, without host bookkeeping."""
+
+    kind: Literal["reference_track", "scalar_curve", "raster", "include_channel"]
+    evidence: str = Field(min_length=1, max_length=200)
+    channel: str | None = Field(default=None, pattern=r"^[\w][\w.-]{0,63}$")
+
+
+class _CompositionIntent(_SemanticModel):
+    """Scientific intent for one request-declared new section."""
+
+    objectives: tuple[_CompositionObjective, ...] = Field(max_length=MAX_SEMANTIC_OPERATIONS)
+
+
 class SectionTask(_SemanticModel):
     """Semantic requirements for one independently compilable section task."""
 
@@ -263,9 +320,12 @@ class SectionTask(_SemanticModel):
         default=(), max_length=MAX_SEMANTIC_OPERATIONS
     )
     presentation_constraints: tuple[PresentationConstraint, ...] = ()
+    scientific_outcomes: tuple[_ScientificOutcome, ...] | None = None
     obligations: tuple[RequestObligation, ...] = ()
     requirement_refs: tuple[str, ...] = ()
     scope_id: str | None = None
+    host_composition_intent: bool = False
+    host_composition_objectives: tuple[_CompositionObjective, ...] = ()
 
     model_config = ConfigDict(
         extra="forbid",
@@ -386,13 +446,17 @@ class _PlannerWireSectionTask(_SemanticModel):
         default=(), max_length=MAX_SEMANTIC_OPERATIONS
     )
     scalar_intent: _PlannerScalarIntent | None = None
+    composition_intent: _CompositionIntent | None = None
     presentation_constraints: tuple[PresentationConstraint, ...] = ()
+    scientific_outcomes: tuple[_ScientificOutcome, ...] | None = Field(
+        default=None, max_length=MAX_SEMANTIC_OPERATIONS
+    )
 
     model_config = ConfigDict(
         extra="forbid",
         frozen=True,
         str_strip_whitespace=True,
-        json_schema_extra=_require_section_hint_in_schema,
+        json_schema_extra=_section_wire_schema,
     )
 
     @classmethod
@@ -412,7 +476,21 @@ class _PlannerWireSectionTask(_SemanticModel):
     @model_validator(mode="after")
     def validate_representation(self) -> _PlannerWireSectionTask:
         """Admit either compact intent or the existing full operation contract."""
-        if self.scalar_intent is None:
+        if self.composition_intent is not None:
+            if (
+                self.scalar_intent is not None
+                or self.operations
+                or self.capability_ids
+                or self.scope_ref
+                or self.source_hints
+                or self.scientific_outcomes is not None
+                or self.presentation_constraints
+                or self.requirements
+                or self.constraints
+                or self.existing_section_hint is not None
+            ):
+                raise ValueError(COMPACT_BOOKKEEPING_REASON)
+        elif self.scalar_intent is None:
             if not (self.operations and self.capability_ids and self.scope_ref):
                 raise ValueError(SECTION_OPERATION_INVENTORY_REASON)
         elif (
@@ -1063,7 +1141,10 @@ def _validate_operation_references(
 
 
 def _canonical_plan_from_wire(
-    wire_plan: _PlannerWirePlan, compilation: RequestCompilationResult | None = None
+    wire_plan: _PlannerWirePlan,
+    compilation: RequestCompilationResult | None = None,
+    *,
+    request: str | None = None,
 ) -> SemanticPlan:
     """Convert one provider DTO into the canonical validated plan exactly once."""
     if wire_plan.abstention is not None:
@@ -1079,9 +1160,112 @@ def _canonical_plan_from_wire(
         zip(wire_plan.section_tasks, payload["section_tasks"], strict=True), start=1
     ):
         fields.pop("scalar_intent")
-        if task.scalar_intent is not None:
+        fields.pop("composition_intent")
+        if task.composition_intent is not None:
+            if wire_plan.report_task is not None or len(wire_plan.section_tasks) != 1:
+                raise PlannerHostRejection(
+                    "composition_intent_not_authorized",
+                    "Compact composition currently supports one section without report work.",
+                )
+            fields.update(
+                _canonical_composition_task(task, compilation, request=request, index=index)
+            )
+        elif (
+            compilation is not None
+            and len(compilation.requirements.scopes.scopes) == 1
+            and compilation.requirements.scopes.scopes[0].kind == "NEW_SECTION"
+            and len(wire_plan.section_tasks) == 1
+            and wire_plan.report_task is None
+        ):
+            raise PlannerHostRejection(
+                "composition_intent_required",
+                "A request-declared new section requires the compact composition form.",
+            )
+        elif task.scalar_intent is not None:
             fields.update(_canonical_scalar_task(task, compilation, index=index))
     return SemanticPlan.model_validate(payload)
+
+
+def _canonical_composition_task(
+    task: _PlannerWireSectionTask,
+    compilation: RequestCompilationResult | None,
+    *,
+    request: str | None,
+    index: int,
+) -> dict[str, object]:
+    """Bind one new-section intent to independently compiled scope and sources."""
+    intent = task.composition_intent
+    assert intent is not None
+
+    def reject() -> PlannerHostRejection:
+        return PlannerHostRejection(
+            "composition_intent_not_authorized",
+            "Composition intent does not match one request-owned new section.",
+        )
+
+    if (
+        request is None
+        or compilation is None
+        or compilation.status is not RequestCompilationStatus.EXTRACTION_COMPLETE
+        or compilation.requirements.dependencies
+        or compilation.requirements.shared_scope_rules
+        or len(compilation.requirements.scopes.scopes) != 1
+    ):
+        raise reject()
+    scope = compilation.requirements.scopes.scopes[0]
+    if scope.kind != "NEW_SECTION" or scope.origin != "REQUEST":
+        raise reject()
+    facts = compilation.requirements.requirements
+    sources = [item for item in facts if item.owner_kind is OwnerKind.SOURCE]
+    if len(sources) > 1 or any(not isinstance(item.value, str) for item in sources):
+        raise reject()
+    source_labels = [re.split(r"[/\\]", str(item.value))[-1] for item in sources]
+    channels = {
+        normalize_request_term(str(item.value))
+        for item in facts
+        if item.owner_kind is OwnerKind.BINDING
+        and item.field == "channel"
+        and item.state is ObligationState.SET
+        and isinstance(item.value, str)
+    }
+    outcomes = []
+    capabilities = ["section.log_plot"]
+    for objective in intent.objectives:
+        if objective.kind == "include_channel":
+            if (
+                objective.channel is None
+                or normalize_request_term(objective.channel) not in channels
+                or objective.evidence not in request
+                or objective.channel.casefold() not in objective.evidence.casefold()
+            ):
+                raise reject()
+            continue
+        outcomes.append(objective.model_dump())
+        if objective.kind == "reference_track":
+            capabilities.append("track.reference")
+        elif objective.kind == "scalar_curve":
+            capabilities.extend(("track.normal", "binding.curve"))
+        elif objective.kind == "raster":
+            capabilities.extend(("track.array", "binding.raster"))
+    scope_ref = f"section_{index}"
+    return {
+        "existing_section_hint": scope.selector_text,
+        "source_hints": source_labels,
+        "capability_ids": list(dict.fromkeys(capabilities)),
+        "scope_ref": scope_ref,
+        "scientific_outcomes": outcomes,
+        "host_composition_intent": True,
+        "host_composition_objectives": intent.objectives,
+        "operations": [
+            {
+                "local_ref": f"create_section_{index}",
+                "scope_ref": scope_ref,
+                "verb": "CREATE",
+                "object_kind": "section",
+                "semantic_ref": f"new_section_{index}",
+            }
+        ],
+    }
 
 
 def _is_compiled_scalar_track_creation(
@@ -1963,7 +2147,7 @@ class SemanticPlanner:
             generated = await generate(retry_request, attempt=2)
 
         def convert(wire_plan: _PlannerWirePlan) -> SemanticPlan:
-            plan = _canonical_plan_from_wire(wire_plan, compilation)
+            plan = _canonical_plan_from_wire(wire_plan, compilation, request=request)
             intent = wire_plan.section_tasks[0].scalar_intent if wire_plan.section_tasks else None
             return admit_scalar(plan, intent)
 
@@ -1982,7 +2166,7 @@ class SemanticPlanner:
         try:
             plan = attach(plan, attempt=wire_attempt)
         except PlannerSemanticError as error:
-            if error.code != "duplicate_scope_assignment":
+            if error.code not in {"duplicate_scope_assignment", "ungrounded_composition_outcome"}:
                 raise PlannerSemanticFailure(error.code, error.safe_message) from error
             attachment_error = error
 
@@ -1990,9 +2174,10 @@ class SemanticPlanner:
             if invalid_response_retry_used:
                 raise PlannerSemanticFailure(
                     attachment_error.code,
-                    "Planner returned an invalid scope assignment after one correction.",
+                    "Planner attachment failed after the correction budget was exhausted.",
                 ) from attachment_error
-            _assert_duplicate_scope_sources_unambiguous(plan, compilation)
+            if attachment_error.code == "duplicate_scope_assignment":
+                _assert_duplicate_scope_sources_unambiguous(plan, compilation)
             corrected = await generate(
                 _correction_request(
                     mode=mode,
@@ -2020,11 +2205,14 @@ class SemanticPlanner:
                 raise
             self._trace("WIRE_TO_CANONICAL_PASS", attempt=2)
             try:
-                _assert_duplicate_scope_consolidation_preserves_semantics(
-                    plan,
-                    corrected_plan,
-                    compilation,
-                )
+                if attachment_error.code == "ungrounded_composition_outcome":
+                    _assert_outcome_correction_scope(plan, corrected_plan, attachment_error)
+                else:
+                    _assert_duplicate_scope_consolidation_preserves_semantics(
+                        plan,
+                        corrected_plan,
+                        compilation,
+                    )
             except PlannerSemanticFailure as error:
                 self._trace(
                     "CORRECTION_SCOPE_FAIL",
@@ -2145,6 +2333,177 @@ def _safe_trace_failure(error: Exception) -> dict[str, object]:
     return result
 
 
+def _assert_outcome_correction_scope(
+    before: SemanticPlan, after: SemanticPlan, diagnostic: PlannerSemanticError
+) -> None:
+    """Preserve every grounded outcome and all unrelated plan fields."""
+    expected = before.model_dump(mode="json")
+    task_index = diagnostic.repair_details["task_index"]
+    actual = after.model_dump(mode="json")
+    if task_index >= len(actual["section_tasks"]):
+        raise PlannerSemanticFailure(
+            "unauthorized_correction_change", "Correction removed the affected section task."
+        )
+    original = expected["section_tasks"][task_index]["scientific_outcomes"]
+    repaired = actual["section_tasks"][task_index]["scientific_outcomes"] or []
+    required = []
+    rejected = {
+        item["outcome_index"]: item for item in diagnostic.repair_details["rejected_outcomes"]
+    }
+    cursor = 0
+    for index, item in enumerate(original):
+        issue = rejected.get(index)
+        if issue is None:
+            required.append(item)
+            cursor += 1
+        elif issue["missing_channel"]:
+            candidate = repaired[cursor] if cursor < len(repaired) else {}
+            required.append({**item, "channel": candidate.get("channel")})
+            cursor += 1
+    expected["section_tasks"][task_index]["scientific_outcomes"] = required
+    original_task = expected["section_tasks"][task_index]
+    actual_task = actual["section_tasks"][task_index]
+    if original_task.get("host_composition_intent"):
+        projected = []
+        outcome_index = 0
+        required_index = 0
+        for item in original_task["host_composition_objectives"]:
+            if item["kind"] == "include_channel":
+                projected.append(item)
+                continue
+            issue = rejected.get(outcome_index)
+            if issue is None or issue["missing_channel"]:
+                projected.append(required[required_index])
+                required_index += 1
+            outcome_index += 1
+        original_task["host_composition_objectives"] = projected
+        # These capabilities are deterministically derived from the checked objectives.
+        original_task["capability_ids"] = actual_task["capability_ids"]
+    if _semantic_plan_changed_paths(expected, actual):
+        raise PlannerSemanticFailure(
+            "unauthorized_correction_change",
+            "Correction may only remove rejected outcomes or fill their missing channel.",
+        )
+
+
+def _bind_composition_outcomes(
+    task: SectionTask,
+    request: str | None,
+    scope: str,
+    declaration: ScopeDeclaration,
+    scopes: tuple[ScopeDeclaration, ...],
+    compiled: tuple[RequestObligation, ...],
+    task_index: int,
+) -> tuple[RequestObligation, ...]:
+    declaration_form = (
+        len(task.operations) == 1
+        and task.operations[0].object_kind == "section"
+        and task.operations[0].verb in {"CREATE", "ENSURE"}
+        and scope.startswith("new:")
+    )
+    path = ("/section_tasks/*/scientific_outcomes",)
+    if declaration_form and task.scientific_outcomes is None:
+        raise PlannerSemanticError(
+            "missing_composition_outcomes",
+            "Declare residual scientific outcomes for the new section; use [] only "
+            "when the attached facts already cover every requested outcome.",
+            affected_paths=path,
+        )
+    if not task.scientific_outcomes:
+        return ()
+    if not declaration_form or request is None:
+        raise PlannerSemanticError(
+            "invalid_composition_outcome_scope",
+            "Scientific outcomes require a request-bound new section declaration.",
+            affected_paths=path,
+        )
+    request_bytes = request.encode()
+    request_digest = sha256(request_bytes).hexdigest()
+    facts: list[RequestObligation] = []
+    keys: set[tuple[str, str]] = set()
+    rejected: list[dict[str, object]] = []
+    for outcome_index, outcome in enumerate(task.scientific_outcomes):
+        quote = outcome.evidence.encode()
+        start = request_bytes.find(quote)
+        end = start + len(quote)
+        value = "reference" if outcome.kind == "reference_track" else outcome.channel
+        preceding_scopes = [
+            (evidence.start_byte, candidate.declaration_id)
+            for candidate in scopes
+            for evidence in candidate.provenance
+            if evidence.derivation == "DIRECT" and evidence.start_byte <= start
+        ]
+        # Reject partial-word quotations and locally negated fragments; a quote
+        # is evidence of a supported role, not authority to change the request.
+        before = request_bytes[: max(start, 0)].decode()
+        after = request_bytes[max(end, 0) :].decode(errors="replace")
+        invalid = (
+            start < 0
+            or request_bytes.find(quote, start + 1) >= 0
+            or (before and before[-1].isalnum() and outcome.evidence[0].isalnum())
+            or (after and after[0].isalnum() and outcome.evidence[-1].isalnum())
+            or re.search(r"\b(?:no|not|without|except|omit|exclude)\b[^.;,]*$", before, re.I)
+            or (
+                len(scopes) > 1
+                and (not preceding_scopes or max(preceding_scopes)[1] != declaration.declaration_id)
+            )
+            or (outcome.kind == "reference_track" and outcome.channel is not None)
+            or not composition_outcome_matches_evidence(outcome.kind, value, outcome.evidence)
+            or any(
+                item.owner_kind is OwnerKind.BINDING
+                and item.field == "channel"
+                and item.state is ObligationState.FORBIDDEN
+                and str(item.value).casefold() == str(value).casefold()
+                for item in compiled
+            )
+        )
+        key = (outcome.kind, str(value).casefold())
+        if invalid or key in keys:
+            rejected.append(
+                {
+                    "outcome_index": outcome_index,
+                    "rejected_outcome": _safe_outcome_for_correction(outcome),
+                    "missing_channel": outcome.channel is None
+                    and outcome.kind in {"scalar_curve", "raster"},
+                }
+            )
+            continue
+        keys.add(key)
+        evidence = RequirementProvenance(
+            request_sha256=request_digest,
+            start_byte=start,
+            end_byte=end,
+            span_sha256=sha256(quote).hexdigest(),
+            derivation="MODEL_SCIENTIFIC_INTERPRETATION",
+        )
+        facts.append(
+            RequestObligation(
+                kind=ObligationKind.REQUIRED_OUTCOME,
+                owner_kind=OwnerKind.SECTION,
+                owner_ref=f"{scope}:{outcome.kind}:{value}",
+                field=outcome.kind,
+                state=ObligationState.SET,
+                value=value,
+                scope_key=scope,
+                request_sha256=evidence.request_sha256,
+                start_byte=start,
+                end_byte=end,
+                span_sha256=evidence.span_sha256,
+                provenance=(evidence,),
+            )
+        )
+    if rejected:
+        raise PlannerSemanticError(
+            "ungrounded_composition_outcome",
+            "Keep all other fields and grounded outcomes unchanged. Fill only the missing "
+            "channel from its quoted evidence where indicated; remove other rejected outcomes. "
+            "Channel inclusion does not mandate a presentation; leave it to the specialist.",
+            affected_paths=(f"/section_tasks/{task_index}/scientific_outcomes",),
+            repair_details={"task_index": task_index, "rejected_outcomes": rejected},
+        )
+    return tuple(facts)
+
+
 def _attach_compiled_requirements(
     plan: SemanticPlan,
     compilation: RequestCompilationResult,
@@ -2217,7 +2576,9 @@ def _attach_compiled_requirements(
 
     sections: list[SectionTask] = []
     is_shared = bool(compilation.requirements.shared_scope_rules)
-    for task, assigned in zip(plan.section_tasks, assigned_scope_ids, strict=True):
+    for task_index, (task, assigned) in enumerate(
+        zip(plan.section_tasks, assigned_scope_ids, strict=True)
+    ):
         declaration = next(
             (scope for scope in scopes if _scope_id(scope) == assigned),
             None,
@@ -2283,6 +2644,9 @@ def _attach_compiled_requirements(
                 }
             )
             for item in relevant
+        )
+        scoped += _bind_composition_outcomes(
+            task, request, assigned, declaration, scopes, scoped, task_index
         )
         sections.append(
             task.model_copy(
@@ -3367,8 +3731,31 @@ def _safe_plan_for_correction(plan: SemanticPlan) -> dict[str, object]:
     }
 
 
+def _safe_outcome_for_correction(outcome: _ScientificOutcome) -> dict[str, object]:
+    return {
+        "kind": outcome.kind,
+        "channel": outcome.channel,
+        "evidence": _safe_correction_text(outcome.evidence),
+    }
+
+
 def _safe_task_for_correction(task: ReportTask | SectionTask) -> dict[str, object]:
     """Preserve semantic text and safe natural-language target clues for correction."""
+    if isinstance(task, SectionTask) and task.host_composition_intent:
+        return {
+            "goal": _safe_correction_text(task.goal),
+            "existing_section_hint": None,
+            "composition_intent": {
+                "objectives": [
+                    {
+                        "kind": item.kind,
+                        "channel": item.channel,
+                        "evidence": _safe_correction_text(item.evidence),
+                    }
+                    for item in task.host_composition_objectives
+                ]
+            },
+        }
     payload: dict[str, object] = {
         "goal": _safe_correction_text(task.goal),
         "capability_ids": list(task.capability_ids),
@@ -3384,6 +3771,10 @@ def _safe_task_for_correction(task: ReportTask | SectionTask) -> dict[str, objec
             item.model_dump(mode="json") for item in task.presentation_constraints
         ],
     }
+    if isinstance(task, SectionTask) and task.scientific_outcomes is not None:
+        payload["scientific_outcomes"] = [
+            _safe_outcome_for_correction(outcome) for outcome in task.scientific_outcomes
+        ]
     if isinstance(task, SectionTask):
         payload["source_hints"] = [_safe_correction_text(value) for value in task.source_hints]
         payload["scope_ref"] = task.scope_ref
@@ -3736,6 +4127,17 @@ the section specialist decides detailed presentation within those requirements.
 Preserve residual requirements in the task goal or constraints, including
 distinct requested presentations of the same physical channel. Do not enumerate
 track and binding operations for this delegated form. This is not sparse revision.
+For one request-declared NEW_SECTION in reconstruct mode, use composition_intent
+with objectives for the scientist's requested reference track, named curves,
+explicit raster presentations and included channels. Do not decide whether an
+objective is already compiled. Each objective contains kind and a short exact
+positive request excerpt; include the channel for curve, raster and channel
+inclusion. Select include_channel, not raster, when only channel inclusion was
+requested. Use existing_section_hint null and omit operations, capability_ids,
+scope_ref, source_hints, scientific_outcomes and presentation_constraints.
+The host binds the requested target and source. The specialist chooses unspecified
+presentation after inspection. An empty objective list does not prove completeness.
+Use the existing operation form for other section tasks.
 Report tasks have two mutually exclusive operation forms. When the supported
 report work is fully represented by the attached compiled requirements, set
 "delegation":"compiled_obligations", operations to an empty array, and omit

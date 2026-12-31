@@ -103,14 +103,45 @@ def test_routine_integrated_smoke_is_bound_to_frozen_profile() -> None:
     )
     assert auth.notebook_smoke_role_call_limits == d5.INTEGRATED_ROLE_LIMITS
     assert auth.artifact_root.endswith(auth.campaign_id)
+    frozen = json.loads((REPO_ROOT / d5.INTEGRATED_PROFILE_PATH).read_text())
+    local_manifest = d5._sha256_file(REPO_ROOT / d5.d4.D5_PRODUCTION_MANIFEST_PATH)
     assert (
         d5._load_integrated_profile(REPO_ROOT, auth, allow_routine_engineering_smoke=True)[
             "profile_id"
         ]
         == "PD-F01-INTEGRATED"
     )
-    with pytest.raises(d5.D5StaticPreflightError, match="integrated profile authority mismatch"):
+    rejection = (
+        "integrated profile authority mismatch"
+        if local_manifest == frozen["production_manifest_sha256"]
+        else "production manifest"
+    )
+    with pytest.raises(d5.D5StaticPreflightError, match=rejection):
         d5._load_integrated_profile(REPO_ROOT, auth)
+
+
+def test_notebook_smoke_custody_records_current_manifest_and_worktree() -> None:
+    """Future smoke custody records the admitted candidate, not a profile's old pin."""
+    auth = d5._routine_integrated_smoke_authorization(REPO_ROOT)
+    proposal = json.loads((REPO_ROOT / d5.INTEGRATED_PROFILE_PATH).read_text())
+    static = {"status": "PASS"}
+
+    provenance = d5._notebook_smoke_custody_provenance(
+        REPO_ROOT,
+        auth,
+        proposal,
+        static,
+        is_s06_pq=True,
+    )
+
+    assert provenance["implementation_checkpoint"] == auth.implementation_checkpoint
+    assert provenance["production_manifest_sha256"] == d5._sha256_file(
+        REPO_ROOT / d5.d4.D5_PRODUCTION_MANIFEST_PATH
+    )
+    assert provenance["production_manifest_sha256"] != proposal["production_manifest_sha256"]
+    assert provenance["worktree_porcelain_sha256"] == (
+        auth.notebook_smoke_worktree_porcelain_sha256
+    )
 
 
 def test_main_dispatches_descriptor_free_integrated_smoke(
@@ -174,14 +205,18 @@ def test_integrated_notebook_smoke(
     auth = replace(
         auth,
         campaign_id=namespace,
-        authorization_id="HA-INTEGRATED-PRODUCT-PROVIDER-FREE-TEST",
+        authorization_id=d5.ROUTINE_INTEGRATED_SMOKE_ID,
         artifact_root=str(root),
         notebook_smoke_mode=d5.INTEGRATED_NOTEBOOK_SMOKE_MODE,
         notebook_smoke_proposal_sha256=d5.INTEGRATED_PROFILE_SHA256,
         notebook_smoke_harness_sha256=d5._notebook_smoke_harness_sha256(REPO_ROOT),
         notebook_smoke_role_call_limits=d5.INTEGRATED_ROLE_LIMITS,
+        endpoint_identity={
+            **auth.endpoint_identity,
+            "model_path_fingerprint_sha256": d5.INTEGRATED_ROUTINE_MODEL_PATH_SHA256,
+        },
     )
-    profile = d5._load_integrated_profile(REPO_ROOT, auth)
+    profile = d5._load_integrated_profile(REPO_ROOT, auth, allow_routine_engineering_smoke=True)
     with pytest.raises(d5.D5StaticPreflightError):
         d5._load_integrated_profile(
             REPO_ROOT, replace(auth, notebook_smoke_proposal_sha256="0" * 64)
@@ -282,6 +317,7 @@ def test_integrated_notebook_smoke(
             provider_factory=provider,
             api_key_loader=lambda: "synthetic-provider-free-token",
             endpoint_get=lambda *_: {"data": [{"id": profile["runtime"]["model"]}]},
+            routine_integrated_smoke=True,
         )
     finally:
         os.umask(previous_umask)

@@ -1,0 +1,12 @@
+{
+  "action": "reconstruct",
+  "section": {
+    "template_id": "wellplot.cbl.section.v1",
+    "section_slot": "main",
+    "role_channels": {
+      "cbl_amplitude": "CBL",
+      "vdl_waveform": "VDL"
+    },
+    "title": "Main Pass"
+  }
+}
